@@ -1,0 +1,191 @@
+# Meety stack: the Meety application and its LiveKit media server, with optional Traefik.
+#
+# Every deployment shape is selected through environment variables in .env (start from a preset
+# in presets/): COMPOSE_FILE adds compose.build.yaml to build from source, COMPOSE_PROFILES=traefik
+# adds the bundled Traefik, MEETY_TRAEFIK_ENABLE / MEETY_EDGE_NETWORK* attach to an existing Traefik.
+# See doc/deployment.md for the scenarios and doc/configuration.md for every variable.
+#
+# Required variables use ${NAME:?message}: compose stops with a clear error when one is missing.
+
+name: ${COMPOSE_PROJECT_NAME:-meety}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  app:
+    image: ${MEETY_IMAGE:-registry.digixoil.se/digixoil/meety}:${MEETY_VERSION:?set MEETY_VERSION (image tag, for example 0.1.0)}
+    restart: unless-stopped
+    depends_on:
+      livekit:
+        condition: service_started
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${MEETY_ASPNETCORE_ENVIRONMENT:-Production}
+      Meety__PublicBaseUrl: ${MEETY_PUBLIC_BASE_URL:?set MEETY_PUBLIC_BASE_URL (for example https://meet.example.com)}
+      Meety__LiveKit__PublicUrl: ${MEETY_LIVEKIT_PUBLIC_URL:?set MEETY_LIVEKIT_PUBLIC_URL (for example wss://rtc.example.com)}
+      Meety__LiveKit__ApiUrl: http://livekit:7880
+      Meety__LiveKit__ApiKey: ${MEETY_LIVEKIT_API_KEY:?set MEETY_LIVEKIT_API_KEY}
+      Meety__LiveKit__ApiSecret: ${MEETY_LIVEKIT_API_SECRET:?set MEETY_LIVEKIT_API_SECRET (at least 32 characters)}
+      Meety__Proxy__TrustedNetworks__0: ${MEETY_TRUSTED_PROXY_NETWORK:-172.16.0.0/12}
+      Meety__DataProtection__KeysPath: /data/keys
+    volumes:
+      - app-keys:/data/keys
+    ports:
+      # Loopback by default: direct access for local use and diagnostics; public traffic goes through Traefik.
+      - "${MEETY_APP_BIND:-127.0.0.1}:${MEETY_APP_PORT:-8080}:8080"
+    networks:
+      - internal
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    logging: *logging
+    labels:
+      - "traefik.enable=${MEETY_TRAEFIK_ENABLE:-false}"
+      - "traefik.docker.network=${MEETY_EDGE_NETWORK:-meety-edge}"
+      # meet.<domain> -> Meety web application and API
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-meet.rule=Host(`${MEETY_MEET_HOST:-meet.localhost}`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-meet.entrypoints=${MEETY_TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-meet.tls=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-meet.tls.certresolver=${MEETY_TRAEFIK_CERTRESOLVER:-myresolver}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-meet.service=${COMPOSE_PROJECT_NAME:-meety}-meet"
+      - "traefik.http.services.${COMPOSE_PROJECT_NAME:-meety}-meet.loadbalancer.server.port=8080"
+
+  livekit:
+    image: ${MEETY_LIVEKIT_IMAGE:-livekit/livekit-server:v1.13.11}
+    restart: unless-stopped
+    # The whole LiveKit configuration is rendered here from .env values. LiveKit v1.13 ignores a
+    # mounted config file when LIVEKIT_CONFIG is set, and rejects LIVEKIT_KEYS, so keys are part of it.
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        logging:
+          level: ${MEETY_LIVEKIT_LOG_LEVEL:-info}
+          json: true
+          pion_level: error
+        keys:
+          "${MEETY_LIVEKIT_API_KEY:?set MEETY_LIVEKIT_API_KEY}": "${MEETY_LIVEKIT_API_SECRET:?set MEETY_LIVEKIT_API_SECRET}"
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+          use_external_ip: ${MEETY_RTC_USE_EXTERNAL_IP:-false}
+          node_ip: "${MEETY_RTC_NODE_IP:-}"
+        room:
+          auto_create: false
+          empty_timeout: ${MEETY_ROOM_EMPTY_TIMEOUT:-300}
+          departure_timeout: ${MEETY_ROOM_DEPARTURE_TIMEOUT:-60}
+          max_participants: ${MEETY_ROOM_MAX_PARTICIPANTS:-10}
+          enable_remote_unmute: false
+        turn:
+          enabled: ${MEETY_TURN_ENABLED:-false}
+          domain: "${MEETY_TURN_HOST:-turn.localhost}"
+          udp_port: 3478
+          tls_port: 5349
+          external_tls: true
+    user: "65532:65532"
+    ports:
+      # Signaling for local use without Traefik (loopback by default).
+      - "${MEETY_LIVEKIT_HTTP_BIND:-127.0.0.1}:${MEETY_LIVEKIT_HTTP_PORT:-7880}:7880/tcp"
+      # Media must be reachable directly by browsers: never through an HTTP proxy.
+      - "${MEETY_RTC_BIND:-127.0.0.1}:7881:7881/tcp"
+      - "${MEETY_RTC_BIND:-127.0.0.1}:7882:7882/udp"
+      - "${MEETY_RTC_BIND:-127.0.0.1}:3478:3478/udp"
+    networks:
+      - internal
+      - edge
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7880/"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    logging: *logging
+    labels:
+      - "traefik.enable=${MEETY_TRAEFIK_ENABLE:-false}"
+      - "traefik.docker.network=${MEETY_EDGE_NETWORK:-meety-edge}"
+      # rtc.<domain> -> LiveKit signaling (WebSocket upgrade is handled by Traefik automatically)
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-rtc.rule=Host(`${MEETY_RTC_HOST:-rtc.localhost}`)"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-rtc.entrypoints=${MEETY_TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-rtc.tls=true"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-rtc.tls.certresolver=${MEETY_TRAEFIK_CERTRESOLVER:-myresolver}"
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-rtc.service=${COMPOSE_PROJECT_NAME:-meety}-rtc"
+      - "traefik.http.services.${COMPOSE_PROJECT_NAME:-meety}-rtc.loadbalancer.server.port=7880"
+      # turn.<domain>:443 -> LiveKit TURN/TLS; Traefik terminates TLS (SNI) and forwards plain TCP (external_tls)
+      - "traefik.tcp.routers.${COMPOSE_PROJECT_NAME:-meety}-turn.rule=HostSNI(`${MEETY_TURN_HOST:-turn.localhost}`)"
+      - "traefik.tcp.routers.${COMPOSE_PROJECT_NAME:-meety}-turn.entrypoints=${MEETY_TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.tcp.routers.${COMPOSE_PROJECT_NAME:-meety}-turn.tls=true"
+      - "traefik.tcp.routers.${COMPOSE_PROJECT_NAME:-meety}-turn.tls.certresolver=${MEETY_TRAEFIK_CERTRESOLVER:-myresolver}"
+      - "traefik.tcp.routers.${COMPOSE_PROJECT_NAME:-meety}-turn.service=${COMPOSE_PROJECT_NAME:-meety}-turn"
+      - "traefik.tcp.services.${COMPOSE_PROJECT_NAME:-meety}-turn.loadbalancer.server.port=5349"
+
+  # Bundled Traefik (COMPOSE_PROFILES=traefik): for a host without a reverse proxy. Same entry point
+  # names (web, websecure) and labels as an existing Traefik, so the app and LiveKit labels do not change.
+  traefik:
+    image: ${MEETY_TRAEFIK_IMAGE:-traefik:v3.7.20}
+    profiles: [traefik]
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=${MEETY_EDGE_NETWORK:-meety-edge}
+      # Only containers of this compose project are routed.
+      - --providers.docker.constraints=Label(`com.docker.compose.project`,`${COMPOSE_PROJECT_NAME:-meety}`)
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      - --certificatesresolvers.${MEETY_TRAEFIK_CERTRESOLVER:-myresolver}.acme.email=${MEETY_ACME_EMAIL:-}
+      - --certificatesresolvers.${MEETY_TRAEFIK_CERTRESOLVER:-myresolver}.acme.storage=/data/acme.json
+      - --certificatesresolvers.${MEETY_TRAEFIK_CERTRESOLVER:-myresolver}.acme.tlschallenge=true
+      - --certificatesresolvers.${MEETY_TRAEFIK_CERTRESOLVER:-myresolver}.acme.caserver=${MEETY_ACME_CA_SERVER:-https://acme-v02.api.letsencrypt.org/directory}
+      - --ping=true
+      - --log.level=${MEETY_TRAEFIK_LOG_LEVEL:-INFO}
+      - --log.nocolor=true
+      # No access log: request paths contain invitation keys.
+      - --accesslog=false
+      - --global.checknewversion=false
+      - --global.sendanonymoususage=false
+    ports:
+      - "${MEETY_TRAEFIK_BIND:-0.0.0.0}:80:80/tcp"
+      - "${MEETY_TRAEFIK_BIND:-0.0.0.0}:443:443/tcp"
+    volumes:
+      # Read-only Docker API access for label discovery (see doc/security.md).
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - traefik-data:/data
+    networks:
+      - edge
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    logging: *logging
+
+networks:
+  # Private network between the app and LiveKit (room API, health checks).
+  internal:
+    internal: true
+  # Network shared with Traefik: an existing proxy network (MEETY_EDGE_NETWORK_EXTERNAL=true,
+  # for example "frontend") or one created by this stack.
+  edge:
+    name: ${MEETY_EDGE_NETWORK:-meety-edge}
+    external: ${MEETY_EDGE_NETWORK_EXTERNAL:-false}
+
+volumes:
+  # ASP.NET Core Data Protection key ring: keeps display-name cookies valid across app recreation.
+  app-keys:
+  # Bundled Traefik ACME certificates.
+  traefik-data:

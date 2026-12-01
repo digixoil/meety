@@ -1,0 +1,68 @@
+# Configuration
+
+## Server settings
+
+The server reads the `Meety` section of its configuration: `appsettings.json`,
+`appsettings.{Environment}.json`, then environment variables, where `__`
+separates levels (`Meety__LiveKit__ApiKey`). All settings are validated at
+startup; a missing or invalid value stops the server with a message that names
+the key.
+
+| Key | Required | Example | Meaning |
+| --- | --- | --- | --- |
+| `Meety:PublicBaseUrl` | yes | `https://meet.example.com` | Public origin of the application (http/https, no path). Invitation links are built from it, never from the request Host header. |
+| `Meety:LiveKit:PublicUrl` | yes | `wss://rtc.example.com` | Signaling URL browsers connect to (ws/wss). Also added to the Content-Security-Policy. |
+| `Meety:LiveKit:ApiUrl` | yes | `http://livekit:7880` | Private URL for the room API and the readiness check. |
+| `Meety:LiveKit:ApiKey` | yes | `APIxxxxxxxx` | LiveKit API key. |
+| `Meety:LiveKit:ApiSecret` | yes | (32+ characters) | LiveKit API secret. Never logged or returned. |
+| `Meety:Proxy:TrustedNetworks:N` | no | `172.16.0.0/12` | CIDR ranges whose `X-Forwarded-For`/`-Proto` are trusted (loopback always). Empty: no proxy trusted. |
+| `Meety:DataProtection:KeysPath` | no (image: `/data/keys`) | `/data/keys` | Directory of the key ring that protects the display-name cookie. Must be persistent. |
+
+Standard ASP.NET Core variables also apply, for example
+`ASPNETCORE_ENVIRONMENT` (`Production` in the image), `ASPNETCORE_HTTP_PORTS`
+(`8080`) and `Logging__Console__FormatterName` (`json` in the image, `simple`
+otherwise).
+
+`appsettings.Development.json` holds local development values (LiveKit on
+`127.0.0.1:7880` with a development key and secret) that match the
+`local-debug` Compose preset. They are not secrets and must never be used on a
+reachable server.
+
+## Stack settings (Docker Compose)
+
+`deploy/compose/.env.example` documents every variable; the presets in
+`deploy/compose/presets/` are complete `.env` files for each scenario
+([deployment.md](deployment.md)). The most important ones:
+
+| Variable | Purpose |
+| --- | --- |
+| `COMPOSE_FILE` | `compose.yaml` (pull image) or `compose.yaml:compose.build.yaml` (build from checkout) |
+| `COMPOSE_PATH_SEPARATOR` | `:` so `COMPOSE_FILE` works on every OS |
+| `COMPOSE_PROFILES` | `traefik` to run the bundled Traefik; empty otherwise |
+| `COMPOSE_PROJECT_NAME` | Prefix for containers, volumes and Traefik router names; unique per host |
+| `MEETY_IMAGE`, `MEETY_VERSION` | Application image and immutable tag (required) |
+| `MEETY_MEET_HOST`, `MEETY_RTC_HOST`, `MEETY_TURN_HOST` | Public host names routed by Traefik |
+| `MEETY_PUBLIC_BASE_URL`, `MEETY_LIVEKIT_PUBLIC_URL` | Public URLs passed to the server (required) |
+| `MEETY_LIVEKIT_API_KEY`, `MEETY_LIVEKIT_API_SECRET` | Shared by the server and LiveKit (required; secret 32+ characters) |
+| `MEETY_RTC_USE_EXTERNAL_IP`, `MEETY_RTC_NODE_IP` | How LiveKit advertises its media address (public server: STUN; local: fixed IP) |
+| `MEETY_RTC_BIND` | Interface for media ports TCP 7881, UDP 7882, UDP 3478 |
+| `MEETY_TURN_ENABLED` | Embedded TURN (UDP 3478, TLS via `turn.*:443`) |
+| `MEETY_ROOM_MAX_PARTICIPANTS`, `MEETY_ROOM_EMPTY_TIMEOUT`, `MEETY_ROOM_DEPARTURE_TIMEOUT` | Room limits and expiry (seconds) |
+| `MEETY_TRAEFIK_ENABLE` | Whether Traefik routes this stack |
+| `MEETY_EDGE_NETWORK`, `MEETY_EDGE_NETWORK_EXTERNAL` | Docker network shared with Traefik; external for an existing proxy |
+| `MEETY_TRAEFIK_ENTRYPOINT`, `MEETY_TRAEFIK_CERTRESOLVER` | Entry point and certificate resolver names used in labels |
+| `MEETY_TRUSTED_PROXY_NETWORK` | Passed to `Meety:Proxy:TrustedNetworks:0` |
+| `MEETY_ACME_EMAIL`, `MEETY_ACME_CA_SERVER` | Bundled Traefik only: Let's Encrypt account and directory |
+
+Required variables use `${NAME:?message}`: Compose stops with a clear error
+when one is missing. Compose resolves every variable in the file, also for
+services it does not start.
+
+## Generating LiveKit credentials
+
+```sh
+docker run --rm livekit/livekit-server:v1.13.11 generate-keys
+```
+
+Put the key and secret into `.env` (`chmod 600 .env`). Changing them requires
+restarting both `app` and `livekit`, and ends active meetings.

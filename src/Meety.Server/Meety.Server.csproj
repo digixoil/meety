@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>$(AppTargetFramework)</TargetFramework>
+    <RootNamespace>Meety.Server</RootNamespace>
+    <AssemblyName>Meety.Server</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UserSecretsId>meety-server-dev</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Meety.UnitTests" />
+    <InternalsVisibleTo Include="Meety.IntegrationTests" />
+  </ItemGroup>
+
+  <!-- wwwroot holds the Vite production build (src/Meety.Web, outDir ../Meety.Server/wwwroot);
+       it is generated, never committed. -->
+</Project>

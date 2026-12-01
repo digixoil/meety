@@ -1,0 +1,100 @@
+using Meety.Server.Hosting;
+using Microsoft.Extensions.Options;
+
+namespace Meety.UnitTests;
+
+public sealed class MeetyOptionsValidatorTests
+{
+    private static MeetyOptions Valid()
+    {
+        MeetyOptions options = new()
+        {
+            PublicBaseUrl = "https://meet.example.com",
+            LiveKit = new LiveKitOptions
+            {
+                PublicUrl = "wss://rtc.example.com",
+                ApiUrl = "http://livekit:7880",
+                ApiKey = "key",
+                ApiSecret = new string('s', LiveKitOptions.MinimumSecretLength),
+            },
+        };
+        options.Proxy.TrustedNetworks.Add("172.16.0.0/12");
+        return options;
+    }
+
+    private static ValidateOptionsResult Validate(MeetyOptions options) => new MeetyOptionsValidator().Validate(null, options);
+
+    [Fact]
+    public void Validate_CompleteSettings_Succeeds() => Assert.True(Validate(Valid()).Succeeded);
+
+    [Fact]
+    public void Validate_EmptySettings_NamesEveryRequiredKey()
+    {
+        ValidateOptionsResult result = Validate(new MeetyOptions());
+
+        Assert.True(result.Failed);
+        string message = result.FailureMessage;
+        Assert.Contains("Meety:PublicBaseUrl", message, StringComparison.Ordinal);
+        Assert.Contains("Meety:LiveKit:PublicUrl", message, StringComparison.Ordinal);
+        Assert.Contains("Meety:LiveKit:ApiUrl", message, StringComparison.Ordinal);
+        Assert.Contains("Meety:LiveKit:ApiKey", message, StringComparison.Ordinal);
+        Assert.Contains("Meety:LiveKit:ApiSecret", message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("https://meet.example.com/path")]
+    [InlineData("https://meet.example.com/?q=1")]
+    [InlineData("ftp://meet.example.com")]
+    [InlineData("meet.example.com")]
+    public void Validate_PublicBaseUrlNotAnHttpOrigin_Fails(string value)
+    {
+        MeetyOptions options = Valid();
+        options.PublicBaseUrl = value;
+
+        Assert.True(Validate(options).Failed);
+    }
+
+    [Fact]
+    public void Validate_PublicBaseUrlWithTrailingSlash_Succeeds()
+    {
+        MeetyOptions options = Valid();
+        options.PublicBaseUrl = "https://meet.example.com/";
+
+        Assert.True(Validate(options).Succeeded);
+    }
+
+    [Theory]
+    [InlineData("https://rtc.example.com")]
+    [InlineData("rtc.example.com")]
+    public void Validate_LiveKitPublicUrlNotWebSocket_Fails(string value)
+    {
+        MeetyOptions options = Valid();
+        options.LiveKit.PublicUrl = value;
+
+        Assert.True(Validate(options).Failed);
+    }
+
+    [Fact]
+    public void Validate_ShortSecret_FailsWithoutEchoingTheSecret()
+    {
+        MeetyOptions options = Valid();
+        options.LiveKit.ApiSecret = "short-secret-value";
+
+        ValidateOptionsResult result = Validate(options);
+
+        Assert.True(result.Failed);
+        Assert.DoesNotContain("short-secret-value", result.FailureMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Validate_InvalidTrustedNetwork_NamesTheIndex()
+    {
+        MeetyOptions options = Valid();
+        options.Proxy.TrustedNetworks.Add("not-a-network");
+
+        ValidateOptionsResult result = Validate(options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Meety:Proxy:TrustedNetworks:1", result.FailureMessage, StringComparison.Ordinal);
+    }
+}

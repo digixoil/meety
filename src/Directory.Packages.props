@@ -1,0 +1,22 @@
+<Project>
+  <!--
+    Central package versions. Projects write <PackageReference Include="X" /> without Version.
+    Test projects (*Tests) get their own scope so test tooling never reaches the application.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+    <PackageScope Condition="$(MSBuildProjectName.EndsWith('Tests'))">Tests</PackageScope>
+    <PackageScope Condition="'$(PackageScope)' == ''">App</PackageScope>
+  </PropertyGroup>
+
+  <!-- Application scope (framework packages track the runtime version). -->
+  <ItemGroup Condition="'$(PackageScope)' == 'App'">
+  </ItemGroup>
+
+  <!-- Tests scope. -->
+  <ItemGroup Condition="'$(PackageScope)' == 'Tests'">
+    <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.3" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
+  </ItemGroup>
+</Project>

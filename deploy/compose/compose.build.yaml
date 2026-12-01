@@ -1,0 +1,11 @@
+# Build the application image from this checkout instead of pulling it from the registry.
+# Enable through .env: COMPOSE_FILE=compose.yaml:compose.build.yaml
+services:
+  app:
+    image: ${MEETY_LOCAL_IMAGE:-meety:local}
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      args:
+        SOURCE_REVISION_ID: ${MEETY_SOURCE_REVISION_ID:-}
+        SOURCE_BRANCH: ${MEETY_SOURCE_BRANCH:-}

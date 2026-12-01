@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.cs text eol=lf diff=csharp
+*.csproj text eol=lf
+*.slnx text eol=lf
+*.{png,jpg,jpeg,gif,ico,webp} binary
+*.svg text eol=lf

@@ -1,0 +1,21 @@
+# Only what the Dockerfile copies is needed; keep the context small and free of secrets.
+**/.git
+**/.vs
+**/.vscode
+**/.idea
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/coverage
+**/TestResults
+src/Meety.Server/wwwroot
+src/*Tests
+deploy
+doc
+ci
+.woodpecker
+.env
+**/.env
+**/*.env
+!**/.env.example

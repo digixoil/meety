@@ -1,0 +1,36 @@
+# .NET build output
+bin/
+obj/
+TestResults/
+*.trx
+*.user
+*.suo
+.vs/
+
+# Frontend
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+# Vite production build, generated into the server's web root
+/src/Meety.Server/wwwroot/
+
+# Local configuration and secrets (examples are committed)
+.env
+*.env
+!*.env.example
+!.env.example
+appsettings.*.local.json
+deploy/compose/data/
+
+# Playwright
+playwright-report/
+test-results/
+
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.DS_Store
+Thumbs.db

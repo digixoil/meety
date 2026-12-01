@@ -1,0 +1,41 @@
+# Quality gates on every push, pull request and tag. Same scripts as local development.
+# Image tags equal the toolchain pins: SDK = Dockerfile SDK_IMAGE, Node = Dockerfile NODE_IMAGE.
+# ($$ is a literal $: Woodpecker substitutes ${NAME} itself.)
+when:
+  - event: [push, pull_request, tag, manual]
+
+steps:
+  dotnet:
+    image: mcr.microsoft.com/dotnet/sdk:10.0.404-noble
+    depends_on: []
+    environment:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    commands:
+      - bash ci/gates.sh dotnet "$${CI_COMMIT_BRANCH}" "$${CI_REPO_URL}"
+
+  web:
+    image: node:24.19.0-slim
+    depends_on: []
+    commands:
+      - bash ci/gates.sh web
+
+  compose:
+    image: docker:29.10.1-cli
+    depends_on: []
+    commands:
+      - sh ci/compose-check.sh
+
+  image-build:
+    image: woodpeckerci/plugin-docker-buildx:6.1.2
+    depends_on: [dotnet, web, compose]
+    settings:
+      dry_run: true
+      repo: registry.digixoil.se/digixoil/meety
+      dockerfile: Dockerfile
+      context: .
+      platforms: linux/amd64
+      build_args:
+        SOURCE_REVISION_ID: ${CI_COMMIT_SHA}
+        SOURCE_BRANCH: ${CI_COMMIT_REF}
+        REPOSITORY_URL: ${CI_REPO_URL}

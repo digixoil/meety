@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Meety.IntegrationTests/Meety.IntegrationTests.csproj" />
+  <Project Path="Meety.Server/Meety.Server.csproj" />
+  <Project Path="Meety.UnitTests/Meety.UnitTests.csproj" />
+</Solution>
