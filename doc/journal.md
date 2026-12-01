@@ -3,6 +3,26 @@
 Problems met while building and running Meety, newest first: symptom, cause,
 fix, evidence. Read it before debugging something similar.
 
+## 2026-12-02 — Invitation keys in logs
+
+- **Symptom:** a stack smoke test found the invitation key in the app's JSON
+  logs and in LiveKit's info logs.
+- **Cause:** ASP.NET Core request log scopes carry `RequestPath`
+  (`/api/conferences/<key>/join`), and the JSON console formatter wrote scopes;
+  LiveKit logs every RoomService call with the room name, which was the key.
+- **Fix:** console scopes off (`IncludeScopes: false`, checked by a test); the
+  LiveKit room name is a SHA-256 hash of the key.
+- **Evidence:** log-safety integration test; stack smoke test greps app and
+  LiveKit logs for name, key and token: 0 matches.
+
+## 2026-12-02 — A non-JSON body returned 404 instead of 415
+
+- **Symptom:** `PUT /api/identity` with a form body answered 404.
+- **Cause:** endpoint routing dropped the JSON-only endpoint and the catch-all
+  404 route for `/api` matched instead.
+- **Fix:** the API middleware rejects non-JSON bodies with 415 before routing
+  to endpoints.
+
 ## 2026-12-01 — LiveKit ignored its keys and its config file
 
 - **Symptom:** `livekit-server` v1.13.11 exited with "one of key-file or keys

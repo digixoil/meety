@@ -27,6 +27,15 @@ Anyone who controls the web origin could serve modified client code.
   `Permissions-Policy` limiting camera, microphone and display capture to this
   origin.
 - Unknown server paths return ProblemDetails without exception details.
+- State-changing API requests need the application's own `Origin` and a JSON
+  body; `/api` responses are never cached.
+- Display names: trimmed, NFC, at most 64 characters, no control characters,
+  bidi overrides, zero-width or private-use characters; always rendered as text.
+- LiveKit only ever sees a SHA-256 hash of the invitation key as room name.
+- Logs: event messages only, no log scopes (ASP.NET Core request scopes contain
+  the request path and therefore invitation keys); tests check that names,
+  keys, tokens, cookies and secrets never reach the logs. LiveKit logs room
+  names (hashes) and participant identities (random ids).
 - Settings are validated at startup; validation messages name keys, never values.
 - LiveKit rooms are never auto-created; join tokens cannot create or configure rooms.
 

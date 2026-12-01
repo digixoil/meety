@@ -2,9 +2,28 @@ using Meety.Server.Diagnostics;
 
 namespace Meety.Server.Hosting;
 
-/// <summary>Hosting log catalog (event ids 1000-1099). Messages never contain secrets or names.</summary>
+/// <summary>Log catalog. Event ids: hosting 1000-1099, API 1100-1199, identity 1200-1299,
+/// conferences 1300-1399, media 1400-1499. Messages never contain names, keys, tokens or secrets.</summary>
 internal static partial class HostingLog
 {
     [LoggerMessage(EventId = 1000, Level = LogLevel.Information, Message = "{Identity} starting")]
     public static partial void Starting(this ILogger logger, ComponentIdentity identity);
+
+    [LoggerMessage(EventId = 1100, Level = LogLevel.Warning, Message = "Cross-origin {Method} request to the API rejected")]
+    public static partial void CrossOriginRequestRejected(this ILogger logger, string method);
+
+    [LoggerMessage(EventId = 1200, Level = LogLevel.Information, Message = "Identity cookie could not be read; treated as no saved name")]
+    public static partial void IdentityCookieRejected(this ILogger logger);
+
+    [LoggerMessage(EventId = 1300, Level = LogLevel.Information, Message = "Conference created")]
+    public static partial void ConferenceCreated(this ILogger logger);
+
+    [LoggerMessage(EventId = 1301, Level = LogLevel.Information, Message = "Join token issued")]
+    public static partial void JoinTokenIssued(this ILogger logger);
+
+    [LoggerMessage(EventId = 1400, Level = LogLevel.Warning, Message = "LiveKit {Operation} failed with status {StatusCode}")]
+    public static partial void LiveKitCallFailed(this ILogger logger, string operation, int statusCode);
+
+    [LoggerMessage(EventId = 1401, Level = LogLevel.Warning, Message = "LiveKit {Operation} unreachable")]
+    public static partial void LiveKitUnreachable(this ILogger logger, string operation, Exception exception);
 }

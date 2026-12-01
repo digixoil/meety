@@ -37,7 +37,11 @@ joined) and `departure_timeout` (after the last participant left);
 | --- | --- |
 | `/` and client routes such as `/conference/{key}` | `index.html` of the web client (no caching) |
 | `/assets/*` | Content-hashed client files (cached for a year) |
-| `/api/*` | Minimal API endpoints; unknown paths return a ProblemDetails 404, never the client page |
+| `/api/identity` | `GET` saved name, `PUT` set name, `DELETE` forget name (protected cookie) |
+| `/api/conferences` | `POST` create (name required) → 201 with key and invitation URL |
+| `/api/conferences/{key}` | `GET` exists → 200, unknown or ended → 404 |
+| `/api/conferences/{key}/join` | `POST` (name required) → LiveKit URL, join token, participant id |
+| other `/api/*` | ProblemDetails 404, never the client page |
 | `/health/live`, `/health/ready` | Liveness (process) and readiness (LiveKit reachable within 3 s) |
 | `/system/component-identity` | Version, commit, branch and repository of the running build |
 
@@ -45,8 +49,10 @@ joined) and `departure_timeout` (after the last participant left);
 
 One project organized by feature folder: `Hosting/` (settings, validation,
 security headers, container probe, log catalog), `Diagnostics/` (health,
-identity). Feature folders for identity, conferences and the LiveKit boundary
-are added as the features land. Settings are bound from the `Meety` section
+component identity), `Api/` (protections for every `/api` request),
+`Identity/` (display-name rules, protected cookie, endpoints),
+`Conferences/` (invitation keys, room names, endpoints) and `Media/` (the
+LiveKit boundary: room client and token issuer). Settings are bound from the `Meety` section
 (environment variables `Meety__*`) and validated at startup; the server refuses
 to start with a message naming each missing or invalid key (never its value).
 
@@ -65,6 +71,39 @@ ring, configured only through environment variables, and exposes probe
 endpoints, so the move needs manifests, not code changes. LiveKit on Kubernetes
 usually needs host networking for its media ports; that is decided when the
 Kubernetes deployment is built.
+
+## API rules
+
+- Every `/api` response is `Cache-Control: no-store`.
+- State-changing requests (`POST`, `PUT`, `DELETE`, ...) must carry an
+  `Origin` equal to `Meety:PublicBaseUrl` (or `Sec-Fetch-Site: same-origin`
+  when the browser sends no `Origin`), otherwise 403; request bodies must be
+  JSON, otherwise 415. HTML forms on other sites can therefore not act for a
+  visitor, on top of the `SameSite=Lax` cookie.
+- Errors are ProblemDetails with a stable `type`: `urn:meety:display-name-required`
+  (400), `urn:meety:conference-not-found` (404),
+  `urn:meety:media-unavailable` (503).
+- Non-canonical keys answer 404 without asking LiveKit.
+
+## LiveKit boundary
+
+Meety calls LiveKit's RoomService directly (Twirp, JSON) and signs access
+tokens itself (HS256); there is no LiveKit SDK dependency.
+
+- The room for invitation key `K` is named `r_` + base64url(SHA-256(`K`)).
+  LiveKit logs, admin views and tokens contain only this hash, never the key
+  that grants access.
+- Rooms are created with the name only; limits and timeouts come from the
+  LiveKit configuration (one authoritative place).
+- Admin tokens (server only) grant `roomCreate`, `roomList`, `roomAdmin` for
+  60 s. Join tokens grant exactly: `room`, `roomJoin`, `canSubscribe`,
+  `canPublish`, `canPublishSources` (camera, microphone, screen share and its
+  audio) and `canPublishData: false`, for 5 minutes (LiveKit adds about 60 s
+  leeway). They can never create, list, administer, record or configure rooms.
+- Each join gets a new random participant id (`sub`); the display name is the
+  token `name`.
+- LiveKit errors, timeouts (5 s) and unreachability become 503; response
+  bodies (which contain TURN credentials) are never logged.
 
 ## Key design choices
 

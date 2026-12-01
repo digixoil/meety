@@ -1,5 +1,9 @@
+using Meety.Server.Api;
+using Meety.Server.Conferences;
 using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
+using Meety.Server.Identity;
+using Meety.Server.Media;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.StaticFiles;
@@ -40,6 +44,10 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 });
 
 builder.Services.AddProblemDetails();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<VisitorIdentity>();
+builder.Services.AddSingleton<LiveKitAccessTokens>();
+builder.Services.AddHttpClient<ILiveKitRooms, LiveKitRoomClient>(LiveKitRoomClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(5));
 builder.Services.AddHttpClient(LiveKitHealthCheck.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(3));
 builder.Services.AddHealthChecks()
     .AddCheck<LiveKitHealthCheck>("livekit", tags: [DiagnosticsEndpoints.ReadyTag]);
@@ -65,7 +73,12 @@ app.UseStaticFiles(new StaticFileOptions
     },
 });
 
+app.UseMiddleware<ApiProtectionMiddleware>();
+
 app.MapDiagnosticsEndpoints();
+app.MapGroup("/api")
+    .MapIdentityEndpoints()
+    .MapConferenceEndpoints();
 
 // Unknown API, health and system paths answer with ProblemDetails 404, never with the SPA page.
 foreach (string prefix in (string[])["/api", "/health", "/system"])

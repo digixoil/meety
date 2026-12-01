@@ -1,9 +1,11 @@
 using System.Net;
 using Meety.Server.Diagnostics;
+using Meety.Server.Media;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Meety.IntegrationTests;
 
@@ -12,11 +14,20 @@ namespace Meety.IntegrationTests;
 public sealed class MeetyFactory : WebApplicationFactory<Program>
 {
     public const string SpaMarker = "<!-- meety-spa-test -->";
+    public const string PublicOrigin = "https://meet.example.test";
+    public const string LiveKitPublicUrl = "wss://rtc.example.test";
+    public const string LiveKitApiSecret = "test-secret-0123456789-0123456789-0123";
 
     private readonly string _webRoot = Directory.CreateTempSubdirectory("meety-webroot-").FullName;
 
     /// <summary>Status the stubbed LiveKit health endpoint returns; null simulates an unreachable server.</summary>
     public HttpStatusCode? LiveKitStatus { get; set; } = HttpStatusCode.OK;
+
+    /// <summary>Every log record the application writes (all levels).</summary>
+    public CapturingLoggerProvider Logs { get; } = new();
+
+    /// <summary>In-memory stand-in for the LiveKit room API.</summary>
+    public FakeRooms Rooms { get; } = new();
 
     /// <summary>Settings applied on top of the valid defaults (value null removes nothing; use "" to blank).</summary>
     public Dictionary<string, string> Overrides { get; } = [];
@@ -27,11 +38,11 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
 
         Dictionary<string, string> settings = new()
         {
-            ["Meety:PublicBaseUrl"] = "https://meet.example.test",
-            ["Meety:LiveKit:PublicUrl"] = "wss://rtc.example.test",
+            ["Meety:PublicBaseUrl"] = PublicOrigin,
+            ["Meety:LiveKit:PublicUrl"] = LiveKitPublicUrl,
             ["Meety:LiveKit:ApiUrl"] = "http://livekit.invalid:7880",
             ["Meety:LiveKit:ApiKey"] = "test-key",
-            ["Meety:LiveKit:ApiSecret"] = "test-secret-0123456789-0123456789-0123",
+            ["Meety:LiveKit:ApiSecret"] = LiveKitApiSecret,
         };
         foreach ((string key, string value) in Overrides)
         {
@@ -45,9 +56,26 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
             builder.UseSetting(key, value);
         }
 
+        builder.ConfigureLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
         builder.ConfigureTestServices(services =>
+        {
             services.AddHttpClient(LiveKitHealthCheck.HttpClientName)
-                .ConfigurePrimaryHttpMessageHandler(() => new StubHandler(() => LiveKitStatus)));
+                .ConfigurePrimaryHttpMessageHandler(() => new StubHandler(() => LiveKitStatus));
+            services.AddSingleton<ILiveKitRooms>(Rooms);
+        });
+    }
+
+    /// <summary>A browser-like client: HTTPS base address (secure cookies flow), the application's
+    /// Origin on every request, cookies kept between requests.</summary>
+    public HttpClient CreateBrowserClient(string? origin = PublicOrigin)
+    {
+        HttpClient client = CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = true });
+        if (origin is not null)
+        {
+            client.DefaultRequestHeaders.Add("Origin", origin);
+        }
+
+        return client;
     }
 
     protected override void Dispose(bool disposing)
@@ -67,6 +95,62 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
             return code is null
                 ? throw new HttpRequestException("simulated: connection refused")
                 : Task.FromResult(new HttpResponseMessage(code.Value) { Content = new StringContent("OK") });
+        }
+    }
+}
+
+/// <summary>Rooms kept in memory; <see cref="Unavailable"/> simulates LiveKit being down.</summary>
+public sealed class FakeRooms : ILiveKitRooms
+{
+    private readonly HashSet<string> _rooms = [];
+    private readonly Lock _lock = new();
+
+    public bool Unavailable { get; set; }
+
+    public int Calls { get; private set; }
+
+    public Task CreateRoomAsync(string name, CancellationToken cancellationToken)
+    {
+        Check();
+        lock (_lock)
+        {
+            _rooms.Add(name);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> RoomExistsAsync(string name, CancellationToken cancellationToken)
+    {
+        Check();
+        lock (_lock)
+        {
+            return Task.FromResult(_rooms.Contains(name));
+        }
+    }
+
+    public bool Contains(string name)
+    {
+        lock (_lock)
+        {
+            return _rooms.Contains(name);
+        }
+    }
+
+    public void Remove(string name)
+    {
+        lock (_lock)
+        {
+            _rooms.Remove(name);
+        }
+    }
+
+    private void Check()
+    {
+        Calls++;
+        if (Unavailable)
+        {
+            throw new LiveKitUnavailableException("simulated");
         }
     }
 }

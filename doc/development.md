@@ -21,8 +21,10 @@ cd ../../src && dotnet run --project Meety.Server
 cd Meety.Web && npm ci && npm run dev
 ```
 
-Open `http://127.0.0.1:5173`. The footer shows the server version once the
-server is reachable.
+Open `http://127.0.0.1:5173` exactly (not `localhost`): state-changing API
+calls must come from the origin in `Meety:PublicBaseUrl`, which is
+`http://127.0.0.1:5173` in Development. The footer shows the server version once
+the server is reachable.
 
 ## Everyday commands
 

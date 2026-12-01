@@ -8,6 +8,15 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Identity API: `GET/PUT/DELETE /api/identity` with a protected, HttpOnly,
+  SameSite cookie and strict display-name rules.
+- Conferences: create (`POST /api/conferences`), lookup, and join with a
+  room-scoped LiveKit token; LiveKit rooms named by a hash of the invitation key.
+- LiveKit boundary without an SDK: RoomService over Twirp JSON and HS256 token
+  signing with a fixed grant allow-list.
+- API protections: same-origin and JSON-only state changes, `no-store` responses.
+- Contract tests against a real LiveKit (Testcontainers locally, Woodpecker
+  service in CI) and log-safety tests.
 - Solution skeleton: ASP.NET Core server (`Meety.Server`) serving the React
   client, `/health/live`, `/health/ready` (LiveKit reachability),
   `/system/component-identity`, ProblemDetails for unknown server paths,

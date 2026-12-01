@@ -4,6 +4,24 @@
 when:
   - event: [push, pull_request, tag, manual]
 
+# LiveKit for the .NET contract tests (steps have no Docker daemon, so no Testcontainers).
+# Image and settings mirror src/Meety.IntegrationTests/LiveKitServer.cs (test-only credentials).
+services:
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        logging:
+          level: warn
+        keys:
+          "it-key": "it-secret-0123456789-0123456789-0123456"
+        room:
+          auto_create: false
+          empty_timeout: 3
+          departure_timeout: 2
+          max_participants: 4
+
 steps:
   dotnet:
     image: mcr.microsoft.com/dotnet/sdk:10.0.404-noble
@@ -11,6 +29,9 @@ steps:
     environment:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
+      MEETY_IT_LIVEKIT_URL: http://livekit:7880
+      MEETY_IT_LIVEKIT_API_KEY: it-key
+      MEETY_IT_LIVEKIT_API_SECRET: it-secret-0123456789-0123456789-0123456
     commands:
       - bash ci/gates.sh dotnet "$${CI_COMMIT_BRANCH}" "$${CI_REPO_URL}"
 

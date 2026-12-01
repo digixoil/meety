@@ -10,7 +10,7 @@ the key.
 
 | Key | Required | Example | Meaning |
 | --- | --- | --- | --- |
-| `Meety:PublicBaseUrl` | yes | `https://meet.example.com` | Public origin of the application (http/https, no path). Invitation links are built from it, never from the request Host header. |
+| `Meety:PublicBaseUrl` | yes | `https://meet.example.com` | Public origin of the application (http/https, no path). Invitation links are built from it, never from the request Host header. State-changing API requests must come from exactly this origin, so users must open the application under it (not, for example, `localhost` when it says `127.0.0.1`). An `https` origin also makes the name cookie `Secure`. |
 | `Meety:LiveKit:PublicUrl` | yes | `wss://rtc.example.com` | Signaling URL browsers connect to (ws/wss). Also added to the Content-Security-Policy. |
 | `Meety:LiveKit:ApiUrl` | yes | `http://livekit:7880` | Private URL for the room API and the readiness check. |
 | `Meety:LiveKit:ApiKey` | yes | `APIxxxxxxxx` | LiveKit API key. |

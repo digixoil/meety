@@ -4,11 +4,11 @@
 
 | Layer | Project / tool | Scope | Runs in |
 | --- | --- | --- | --- |
-| Unit | `src/Meety.UnitTests` (xUnit v3) | settings validation, identity, security headers, later key generation and token grants | `ci/gates.sh dotnet` |
-| Integration | `src/Meety.IntegrationTests` (xUnit v3, WebApplicationFactory) | HTTP behavior: health, identity, ProblemDetails, SPA fallback, headers, startup failure; LiveKit stubbed at the HTTP client | `ci/gates.sh dotnet` |
+| Unit | `src/Meety.UnitTests` (xUnit v3) | settings validation, component identity, security headers, display-name rules, invitation keys, room names, token grants | `ci/gates.sh dotnet` |
+| Integration | `src/Meety.IntegrationTests` (xUnit v3, WebApplicationFactory) | HTTP behavior: health, identity API and cookie, conferences and join, origin/JSON rules, ProblemDetails, SPA fallback, headers, startup failure, log safety; LiveKit replaced by an in-memory room store | `ci/gates.sh dotnet` |
+| LiveKit contract | `LiveKitContractTests` in the integration project | room client and tokens against the pinned LiveKit: create, lookup, token acceptance, forged tokens, expiry and non-recreation | Testcontainers locally; Woodpecker service container in CI (`MEETY_IT_LIVEKIT_URL`) |
 | Frontend unit | `src/Meety.Web/src/**/*.test.ts(x)` (Vitest, Testing Library, jsdom) | routing, components, media-control logic | `ci/gates.sh web` |
 | Stack | `ci/compose-check.sh`, manual smoke checks | Compose files and presets; running stack health | CI (config), developer (running) |
-| Real LiveKit (planned) | integration tests against a LiveKit container | room creation, expiry, non-recreation, token grants | CI service container / Testcontainers locally |
 | End-to-end (planned) | Playwright, two or three browser contexts with simulated devices | join, media exchange, consent, leave, reconnect | stack in CI |
 | Manual | real devices and networks | permission dialogs, mobile browsers, NAT/TURN across networks | before releases |
 
@@ -25,6 +25,13 @@ cd src/Meety.Web && npm test                     # frontend tests
 
 The .NET test projects use Microsoft.Testing.Platform (`src/global.json`); a run
 in which no test ran fails.
+
+The LiveKit contract tests start `livekit/livekit-server` (same pin as the
+Compose stack) with Testcontainers when Docker is available. To use an existing
+server instead, set `MEETY_IT_LIVEKIT_URL`, `MEETY_IT_LIVEKIT_API_KEY` and
+`MEETY_IT_LIVEKIT_API_SECRET` (it must run with `auto_create: false` and the
+short timeouts in `LiveKitServer.cs`). Without Docker and without that variable
+the contract tests are skipped locally; in CI (`CI` set) they fail instead.
 
 ## Conventions
 
