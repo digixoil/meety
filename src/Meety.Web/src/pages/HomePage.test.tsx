@@ -58,6 +58,29 @@ describe('HomePage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('at most 64 characters');
   });
 
+  it('tells the user which address to open when the origin is wrong', async () => {
+    mockApi({
+      'GET /api/identity': () => json({ displayName: null }),
+      'PUT /api/identity': () =>
+        new Response(
+          JSON.stringify({
+            type: 'urn:meety:wrong-origin',
+            title: 'Cross-origin request rejected',
+            detail:
+              'Changes are accepted only from https://meet.localhost. Open Meety at that address.',
+          }),
+          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+    });
+    render(<HomePage />);
+
+    await userEvent.type(await screen.findByLabelText('Your name'), 'Russlan');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Open Meety at that address');
+    expect(screen.getByRole('alert')).toHaveTextContent('https://meet.localhost');
+  });
+
   it('starts a meeting and navigates to it', async () => {
     const media = watchMediaDevices();
     mockApi({

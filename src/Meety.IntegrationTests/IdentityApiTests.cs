@@ -137,9 +137,14 @@ public sealed class IdentityApiTests
         using HttpClient client = factory.CreateBrowserClient(origin);
 
         using HttpResponseMessage response = await PutNameAsync(client, "Mallory");
+        using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("urn:meety:wrong-origin", problem.RootElement.GetProperty("type").GetString());
+        string detail = problem.RootElement.GetProperty("detail").GetString()!;
+        Assert.Contains(MeetyFactory.PublicOrigin, detail, StringComparison.Ordinal);
+        Assert.DoesNotContain(origin, detail.Replace(MeetyFactory.PublicOrigin, string.Empty, StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
     [Fact]

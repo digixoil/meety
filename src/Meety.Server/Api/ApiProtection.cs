@@ -29,7 +29,13 @@ public sealed class ApiProtectionMiddleware(RequestDelegate next, IOptions<Meety
         if (IsStateChanging(context.Request.Method) && !IsSameOrigin(context.Request))
         {
             logger.CrossOriginRequestRejected(context.Request.Method);
-            await RejectAsync(context, StatusCodes.Status403Forbidden, "Cross-origin request rejected").ConfigureAwait(false);
+            // The configured origin is public information; the request's own origin is not echoed.
+            await RejectAsync(
+                context,
+                StatusCodes.Status403Forbidden,
+                "Cross-origin request rejected",
+                $"Changes are accepted only from {_publicOrigin}. Open Meety at that address.",
+                "urn:meety:wrong-origin").ConfigureAwait(false);
             return;
         }
 
@@ -42,13 +48,13 @@ public sealed class ApiProtectionMiddleware(RequestDelegate next, IOptions<Meety
         await next(context).ConfigureAwait(false);
     }
 
-    private Task RejectAsync(HttpContext context, int status, string title)
+    private Task RejectAsync(HttpContext context, int status, string title, string? detail = null, string? type = null)
     {
         context.Response.StatusCode = status;
         return problemDetails.WriteAsync(new ProblemDetailsContext
         {
             HttpContext = context,
-            ProblemDetails = { Status = status, Title = title },
+            ProblemDetails = { Status = status, Title = title, Detail = detail, Type = type },
         }).AsTask();
     }
 
