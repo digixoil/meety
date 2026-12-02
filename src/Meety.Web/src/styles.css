@@ -104,7 +104,8 @@ button.link {
   text-decoration: underline;
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   opacity: 0.6;
   cursor: progress;
 }
@@ -590,4 +591,17 @@ html.meety-full-view body {
     /* bar: 2.625rem buttons + 2 x 0.5rem padding + 1rem offset = 4.625rem */
     bottom: 5.25rem;
   }
+}
+
+.prose h2 {
+  font-size: 1.125rem;
+  margin-top: 1.5rem;
+}
+
+.prose li + li {
+  margin-top: 0.375rem;
+}
+
+.footer a {
+  color: inherit;
 }

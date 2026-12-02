@@ -35,6 +35,17 @@ describe('App', () => {
     expect(await screen.findByText('The server cannot be reached.')).toBeInTheDocument();
   });
 
+  it('links to the privacy page from every page', async () => {
+    window.history.replaceState(null, '', '/privacy');
+    mockApi({});
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Privacy' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy');
+    expect(screen.getByText(/not end-to-end encrypted/)).toBeInTheDocument();
+  });
+
   it('shows the not-found page for unknown paths', async () => {
     window.history.replaceState(null, '', '/nope');
     mockApi({});

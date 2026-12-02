@@ -8,6 +8,9 @@ All notable changes are recorded here. The format follows
 
 ### Fixed
 
+- Keyboard focus stays on a device button while the device starts (busy
+  buttons use `aria-disabled` instead of `disabled`).
+
 - Videos no longer flicker while someone speaks: media elements stay attached
   to their track instead of being re-attached on every update.
 - A remote participant turning a device off is shown at once (tracks being
@@ -16,6 +19,11 @@ All notable changes are recorded here. The format follows
   words.
 
 ### Added
+
+- Privacy page (`/privacy`, linked in the footer) and a threat model in
+  `doc/security.md`; HSTS when the public address is HTTPS.
+- Accessibility: automated WCAG 2.2 AA checks of every screen at desktop and
+  phone size, and a keyboard-only test of the whole flow.
 
 - Abuse controls: optional code to start meetings (joining with a link never
   needs it; wrong codes lock an address out for 15 minutes), a cap on

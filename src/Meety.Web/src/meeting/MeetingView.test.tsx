@@ -69,14 +69,36 @@ describe('MeetingView', () => {
 
   it('disables controls while connecting, reconnecting or busy', () => {
     const { session } = renderMeeting();
-    expect(screen.getByRole('button', { name: 'Microphone: off' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Microphone: off' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
 
     act(() => session.emit({ ...connected, status: 'reconnecting' }));
     expect(screen.getByText('Connection lost. Reconnecting…')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Camera: off' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Camera: off' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
 
     act(() => session.emit({ status: 'connected', busy: true }));
-    expect(screen.getByRole('button', { name: 'Camera: off' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Camera: off' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  it('ignores clicks on a busy toggle and keeps it focusable', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit({ ...connected, busy: true }));
+    const camera = screen.getByRole('button', { name: 'Camera: off' });
+
+    await userEvent.click(camera);
+    camera.focus();
+
+    expect(session.calls).toEqual(['connect']);
+    expect(camera).not.toHaveAttribute('disabled');
+    expect(camera).toHaveFocus();
   });
 
   it('offers to turn on sound when the browser blocks autoplay', async () => {

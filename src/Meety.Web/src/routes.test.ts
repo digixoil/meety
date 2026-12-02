@@ -5,6 +5,10 @@ describe('parseRoute', () => {
     expect(parseRoute('/')).toEqual({ name: 'home' });
   });
 
+  it.each(['/privacy', '/privacy/'])('maps %s to the privacy page', (path) => {
+    expect(parseRoute(path)).toEqual({ name: 'privacy' });
+  });
+
   it('accepts a canonical 22-character conference key', () => {
     expect(parseRoute('/conference/AbCdEfGhIjKlMnOpQrSt_g')).toEqual({
       name: 'conference',

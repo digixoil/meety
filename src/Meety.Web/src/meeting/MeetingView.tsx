@@ -273,8 +273,12 @@ function Toggle({
       aria-label={`${label}: ${on ? 'on' : 'off'}`}
       title={`${on ? 'Turn off' : 'Turn on'}: ${label.toLowerCase()}`}
       className={on ? 'icon-button toggle on' : 'icon-button toggle'}
-      disabled={disabled}
-      onClick={() => onChange(!on)}
+      // aria-disabled, not disabled: a disabled button loses keyboard focus, so a keyboard user
+      // would be thrown out of the controls every time a device starts.
+      aria-disabled={disabled}
+      onClick={() => {
+        if (!disabled) onChange(!on);
+      }}
     >
       {icon(on)}
     </button>

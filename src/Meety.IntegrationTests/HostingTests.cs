@@ -110,6 +110,29 @@ public sealed class HostingTests
     }
 
     [Fact]
+    public async Task HttpsPublicOrigin_SendsHsts()
+    {
+        using MeetyFactory factory = new();
+        using HttpClient client = factory.CreateClient();
+
+        using HttpResponseMessage response = await client.GetAsync(new Uri("/health/live", UriKind.Relative), Ct);
+
+        Assert.Equal("max-age=31536000", Assert.Single(response.Headers.GetValues("Strict-Transport-Security")));
+    }
+
+    [Fact]
+    public async Task HttpPublicOrigin_SendsNoHsts()
+    {
+        using MeetyFactory factory = new();
+        factory.Overrides["Meety:PublicBaseUrl"] = "http://127.0.0.1:8080";
+        using HttpClient client = factory.CreateClient();
+
+        using HttpResponseMessage response = await client.GetAsync(new Uri("/health/live", UriKind.Relative), Ct);
+
+        Assert.False(response.Headers.Contains("Strict-Transport-Security"));
+    }
+
+    [Fact]
     public void Startup_MissingLiveKitSecret_FailsWithKeyName()
     {
         using MeetyFactory factory = new();

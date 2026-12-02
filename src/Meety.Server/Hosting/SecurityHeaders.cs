@@ -32,9 +32,15 @@ public static class SecurityHeaders
             "frame-ancestors 'none'");
     }
 
-    public static IApplicationBuilder UseMeetySecurityHeaders(this IApplicationBuilder app, string liveKitPublicUrl)
+    /// <summary>HSTS value when the public origin is HTTPS (one year; this host only, no preload).</summary>
+    public const string StrictTransportSecurity = "max-age=31536000";
+
+    public static IApplicationBuilder UseMeetySecurityHeaders(this IApplicationBuilder app, string liveKitPublicUrl, string publicBaseUrl)
     {
         string csp = BuildContentSecurityPolicy(liveKitPublicUrl);
+        // Browsers only honour HSTS over HTTPS; the app sits behind a TLS-terminating proxy, so the
+        // public origin decides, not the request scheme.
+        bool https = publicBaseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
         return app.Use(async (context, next) =>
         {
             IHeaderDictionary headers = context.Response.Headers;
@@ -44,6 +50,10 @@ public static class SecurityHeaders
             headers.XFrameOptions = "DENY";
             headers["Permissions-Policy"] = "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()";
             headers["Cross-Origin-Opener-Policy"] = "same-origin";
+            if (https)
+            {
+                headers.StrictTransportSecurity = StrictTransportSecurity;
+            }
             await next(context).ConfigureAwait(false);
         });
     }

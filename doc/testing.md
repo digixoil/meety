@@ -9,6 +9,7 @@
 | LiveKit contract | `LiveKitContractTests` in the integration project | room client and tokens against the pinned LiveKit: create, lookup, token acceptance, forged tokens, expiry and non-recreation | Testcontainers locally; Woodpecker service container in CI (`MEETY_IT_LIVEKIT_URL`) |
 | Frontend unit | `src/Meety.Web/src/**/*.test.ts(x)` (Vitest, Testing Library, jsdom) | routing, components, media-control logic | `ci/gates.sh web` |
 | Stack | `ci/compose-check.sh`, manual smoke checks | Compose files and presets; running stack health | CI (config), developer (running) |
+| Accessibility | `src/Meety.E2E/tests/accessibility.spec.ts` (axe-core, WCAG 2.2 A/AA) | every screen at 1280x800 and 390x844; keyboard-only flow (S31) | `ci/e2e.sh` |
 | End-to-end | `src/Meety.E2E` (Playwright, Chromium with simulated camera and microphone) | real browsers against the running stack: no capture before an explicit action (incl. no device enumeration), audio and video between two visitors, device release on off and leave, creator leaves, reload resets devices, direct links, ended meetings | `ci/e2e.sh` (developer machine; CI integration planned) |
 | Manual | real devices and networks | permission dialogs, mobile browsers, NAT/TURN across networks | before releases |
 

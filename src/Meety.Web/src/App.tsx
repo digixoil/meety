@@ -4,6 +4,7 @@ import { useRoute } from './navigation';
 import { ConferencePage } from './pages/ConferencePage';
 import { HomePage } from './pages/HomePage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { PrivacyPage } from './pages/PrivacyPage';
 
 export function App() {
   const route = useRoute();
@@ -27,11 +28,14 @@ export function App() {
         {route.name === 'conference' && (
           <ConferencePage key={route.key} conferenceKey={route.key} />
         )}
+        {route.name === 'privacy' && <PrivacyPage />}
         {route.name === 'notFound' && <NotFoundPage />}
       </main>
       <footer className="footer">
         <span>{identity ? `Meety ${formatVersion(identity)}` : 'Meety'}</span>
-        <span>No accounts. No recording. No tracking.</span>
+        <span>
+          No accounts. No recording. No tracking. <a href="/privacy">Privacy</a>
+        </span>
       </footer>
     </div>
   );

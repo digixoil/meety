@@ -16,11 +16,57 @@ server and LiveKit trust each other over the private Docker network; the
 self-hosted media server sees media (no end-to-end encryption in this version).
 Anyone who controls the web origin could serve modified client code.
 
+## Threat model
+
+Attackers considered:
+
+| Actor | Can | Wants |
+|---|---|---|
+| Link holder | open a meeting link (forwarded, guessed from a screenshot, leaked) | listen in, disrupt |
+| Anonymous internet client | call the public API and LiveKit, script it | free media relay, resource exhaustion, guessing meeting links |
+| Malicious website | make a visitor's browser send requests to Meety | act as the visitor (start or join meetings, change the name) |
+| Network attacker | observe or alter traffic between browser and server | read or tamper with media and tokens |
+| Log or backup reader | read server, proxy or LiveKit logs and volumes | names, links, tokens, secrets |
+| Host or operator compromise | control the server | read media, serve modified client code |
+
+Threats and mitigations:
+
+| Threat | Mitigation | Evidence |
+|---|---|---|
+| Guessing a meeting link | 128-bit random keys; no listing; unknown keys answer 404 without reaching LiveKit; join rate limit per address | key tests; API tests |
+| Joining an ended meeting or reviving it with an old link or token | LiveKit never auto-creates rooms; join checks existence; tokens grant join only | contract and end-to-end tests (S14–S16) |
+| A token used for more than intended | server-signed, 5-minute admission window, one room, fixed grant allow-list (no room creation, admin, recording or data) | token tests, contract tests |
+| Using another site to act for a visitor (CSRF) | state changes need the exact public `Origin` and a JSON body; SameSite=Lax cookie | API tests |
+| Name spoofing or markup injection | names normalized, invisible and direction-override characters rejected, rendered as text | name tests |
+| Silent camera or microphone use | no media API before an explicit action; tracks stopped when off or leaving | end-to-end tests with call instrumentation |
+| Flooding: meetings, joins, name changes | per-address rate limits, active-meeting cap, optional code to start meetings | abuse tests |
+| Eavesdropping on the network | HTTPS/WSS (HSTS), WebRTC DTLS-SRTP, TURN over TLS | deployment checks |
+| Secrets, names or links in logs | no request scopes in logs, no response bodies from LiveKit, log-safety tests; LiveKit sees only hashed room names | log-safety tests, stack log scans |
+| Clickjacking, injected scripts | CSP without third-party origins, `frame-ancestors 'none'`, no inline scripts | header tests |
+
+Accepted risks (documented, not mitigated in this version):
+
+- **Anyone with a link can join** while the meeting runs; there is no host,
+  waiting room or removal. Share links deliberately.
+- **No end-to-end encryption**: the media server forwards audio and video and
+  could read them; whoever controls the host or the web origin could also serve
+  modified client code. Run Meety on a host you trust.
+- **Rate limits are per address and per instance**: many people behind one NAT
+  share a limit; a distributed attacker is limited only by the active-meeting
+  cap and the optional creation code.
+- **Display names are not identities**: two people can use the same name.
+- **The LiveKit secret is in the containers' environment**, and the cookie key
+  ring is unencrypted on its volume: protect the host, `.env` and backups.
+- **Metadata**: the server, proxy and LiveKit see IP addresses and meeting
+  timing.
+
 ## Defaults that must stay
 
 - No camera, microphone or screen capture without an explicit user action in
   the current session; previous browser permissions do not count.
 - No recording, analytics, third-party scripts, fonts or CDNs.
+- `Strict-Transport-Security` (one year, this host only) when the public
+  address is HTTPS.
 - Response headers: strict Content-Security-Policy (only this origin plus the
   LiveKit signaling origin), `Referrer-Policy: no-referrer`,
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,

@@ -61,7 +61,7 @@ app.Logger.Starting(ComponentIdentity.Current);
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
-app.UseMeetySecurityHeaders(settings.LiveKit.PublicUrl);
+app.UseMeetySecurityHeaders(settings.LiveKit.PublicUrl, settings.PublicBaseUrl);
 
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
