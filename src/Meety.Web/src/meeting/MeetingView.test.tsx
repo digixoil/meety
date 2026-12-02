@@ -272,3 +272,35 @@ describe('describeDeviceError', () => {
     expect(describeDeviceError(error('NotAllowedError'), 'screen')).toBeNull();
   });
 });
+
+describe('VideoView attachment', () => {
+  it('does not re-attach a video when the snapshot changes but the track does not', () => {
+    const attach = vi.fn(() => () => undefined);
+    const camera = { id: 'bob-cam', attach };
+    const session = new FakeSession();
+    render(
+      <MeetingView
+        session={session}
+        inviteUrl="https://meet.example.test/conference/x"
+        onRejoin={vi.fn()}
+        onGone={vi.fn()}
+      />,
+    );
+    act(() =>
+      session.emit({
+        status: 'connected',
+        participants: [participant({ id: 'p2', name: 'Bob', camera })],
+      }),
+    );
+
+    for (const isSpeaking of [true, false, true, false]) {
+      act(() =>
+        session.emit({
+          participants: [participant({ id: 'p2', name: 'Bob', camera, isSpeaking })],
+        }),
+      );
+    }
+
+    expect(attach).toHaveBeenCalledTimes(1);
+  });
+});

@@ -203,11 +203,13 @@ input:focus-visible {
   border: 3px solid transparent;
   border-radius: inherit;
   pointer-events: none;
-  transition: border-color 0.15s ease-out;
+  /* Fade out only after a short pause, so the ring does not blink between words. */
+  transition: border-color 0.3s ease-out 0.6s;
 }
 
 .tile.speaking::after {
   border-color: #3fb950;
+  transition: border-color 0.1s ease-out 0s;
 }
 
 .video {

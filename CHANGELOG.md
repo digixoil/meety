@@ -6,6 +6,15 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Videos no longer flicker while someone speaks: media elements stay attached
+  to their track instead of being re-attached on every update.
+- A remote participant turning a device off is shown at once (tracks being
+  unpublished now update the view).
+- The speaking ring fades out after a short pause instead of blinking between
+  words.
+
 ### Added
 
 - Meeting screen: participant grid with names, speaking and muted indicators,

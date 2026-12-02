@@ -3,6 +3,23 @@
 Problems met while building and running Meety, newest first: symptom, cause,
 fix, evidence. Read it before debugging something similar.
 
+## 2026-12-02 — Videos flickered while someone spoke
+
+- **Symptom:** while a participant talked and the speaking ring moved, the
+  whole meeting view looked like it was reloading.
+- **Cause:** every room event (active speakers change several times a
+  second) rebuilt the snapshot with new media references; each video and
+  audio element saw a "new" source and detached and re-attached its track,
+  which empties and reloads the element.
+- **Fix:** one media reference per track for its whole life
+  (`src/meeting/mediaRefs.ts`); the speaking ring fades out with a delay. A
+  browser test watching a remote video for `emptied` events and stream changes
+  also found that remote unpublish events were not handled (a participant
+  turning the microphone off still showed as on); the session now listens to
+  them.
+- **Evidence:** view test (one attach across repeated speaking changes);
+  end-to-end scenario "Video is not reloaded when other state changes".
+
 ## 2026-12-02 — Joining failed from a browser on the host
 
 - **Symptom:** in a Windows browser against the local stack, joining failed

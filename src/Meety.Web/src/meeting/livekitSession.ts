@@ -11,6 +11,7 @@ import {
   Track,
   type TrackPublication,
 } from 'livekit-client';
+import { stableMediaRef } from './mediaRefs';
 import {
   describeDeviceError,
   initialSnapshot,
@@ -44,8 +45,11 @@ export class LiveKitMeetingSession implements MeetingSession {
       .on(RoomEvent.ParticipantConnected, update)
       .on(RoomEvent.ParticipantDisconnected, update)
       .on(RoomEvent.ParticipantNameChanged, update)
+      .on(RoomEvent.TrackPublished, update)
+      .on(RoomEvent.TrackUnpublished, update)
       .on(RoomEvent.TrackSubscribed, update)
       .on(RoomEvent.TrackUnsubscribed, update)
+      .on(RoomEvent.TrackSubscriptionStatusChanged, update)
       .on(RoomEvent.TrackMuted, update)
       .on(RoomEvent.TrackUnmuted, update)
       .on(RoomEvent.LocalTrackPublished, update)
@@ -211,18 +215,6 @@ function hasLiveTrack(publications: Iterable<TrackPublication>, source: Track.So
   return false;
 }
 
-function mediaRef(track: Track): MediaRef {
-  return {
-    id: track.sid ?? track.mediaStreamTrack.id,
-    attach: (element) => {
-      track.attach(element);
-      return () => {
-        track.detach(element);
-      };
-    },
-  };
-}
-
 function view(participant: Participant): ParticipantView {
   const isLocal = !(participant instanceof RemoteParticipant);
   let camera: MediaRef | null = null;
@@ -234,17 +226,17 @@ function view(participant: Participant): ParticipantView {
     if (!track || publication.isMuted) continue;
     switch (publication.source) {
       case Track.Source.Camera:
-        camera = mediaRef(track);
+        camera = stableMediaRef(track);
         break;
       case Track.Source.ScreenShare:
-        screen = mediaRef(track);
+        screen = stableMediaRef(track);
         break;
       case Track.Source.Microphone:
         microphoneOn = true;
-        if (!isLocal) audio.push(mediaRef(track));
+        if (!isLocal) audio.push(stableMediaRef(track));
         break;
       case Track.Source.ScreenShareAudio:
-        if (!isLocal) audio.push(mediaRef(track));
+        if (!isLocal) audio.push(stableMediaRef(track));
         break;
       default:
         break;

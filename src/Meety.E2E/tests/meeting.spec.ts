@@ -192,3 +192,40 @@ test('Long names stay inside tiles, thumbnails and the page (desktop and phone w
   await bob.context.close();
 });
 
+test('Video is not reloaded when other state changes (no flicker while people talk)', async ({ browser }) => {
+  const alice = await newVisitor(browser);
+  const bob = await newVisitor(browser);
+  const url = await startMeeting(alice.page, 'Alice');
+  await enterMeeting(alice.page);
+  await joinFromLink(bob.page, url, 'Bob');
+  await enterMeeting(bob.page);
+  await bob.page.getByRole('button', { name: 'Camera: off' }).click();
+  await expectVideoPlaying(alice.page, 'Bob');
+
+  // Watch Bob's video element on Alice's screen: any reload empties it or swaps its stream.
+  const video = alice.page.getByLabel('Video of Bob', { exact: true });
+  await video.evaluate((element: HTMLVideoElement) => {
+    const w = window as unknown as { __reloads: number; __stream: MediaProvider | null; __element: HTMLVideoElement };
+    w.__reloads = 0;
+    w.__stream = element.srcObject;
+    w.__element = element;
+    element.addEventListener('emptied', () => (w.__reloads += 1));
+  });
+
+  // Each microphone change makes Alice's client refresh its participant state, as speaking does.
+  for (let i = 0; i < 3; i++) {
+    await bob.page.getByRole('button', { name: 'Microphone: off' }).click();
+    await expect(alice.page.getByText(', microphone on')).toHaveCount(1);
+    await bob.page.getByRole('button', { name: 'Microphone: on' }).click();
+    await expect(alice.page.getByText(', microphone off')).toHaveCount(2);
+  }
+
+  const result = await video.evaluate((element: HTMLVideoElement) => {
+    const w = window as unknown as { __reloads: number; __stream: MediaProvider | null; __element: HTMLVideoElement };
+    return { reloads: w.__reloads, sameElement: w.__element === element, sameStream: w.__stream === element.srcObject };
+  });
+  expect(result).toEqual({ reloads: 0, sameElement: true, sameStream: true });
+  await alice.context.close();
+  await bob.context.close();
+});
+
