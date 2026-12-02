@@ -193,11 +193,21 @@ input:focus-visible {
   overflow: hidden;
   display: grid;
   place-items: center;
-  outline: 3px solid transparent;
 }
 
-.tile.speaking {
-  outline-color: #3fb950;
+/* Speaking ring drawn inside the tile, above the video: never clipped by scroll containers. */
+.tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 3px solid transparent;
+  border-radius: inherit;
+  pointer-events: none;
+  transition: border-color 0.15s ease-out;
+}
+
+.tile.speaking::after {
+  border-color: #3fb950;
 }
 
 .video {
@@ -258,14 +268,37 @@ input:focus-visible {
   box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 20%);
 }
 
-.toggle {
-  background: transparent;
-  color: var(--accent);
+.icon-button {
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  border: none;
+  background: #3a3f4b;
+  color: #fff;
 }
 
-.toggle.on {
+.icon-button .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.icon-button:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.icon-button.toggle:not(.on) {
+  background: #5b2a2a;
+}
+
+.icon-button.toggle.on {
   background: var(--accent);
-  color: #fff;
+}
+
+.icon-button.danger {
+  background: #c62828;
 }
 
 button.danger {
@@ -305,7 +338,8 @@ button.danger {
 .thumbs {
   list-style: none;
   margin: 0;
-  padding: 0;
+  /* Room for the tiles' shadows inside the scroll container. */
+  padding: 0.375rem;
   position: absolute;
   right: 0.75rem;
   bottom: 0.75rem;
@@ -333,13 +367,15 @@ button.danger {
   bottom: 0.25rem;
 }
 
-.show-all {
+/* Over the video: readable on any picture (beats the generic secondary button style). */
+button.show-all {
   position: absolute;
   top: 0.75rem;
   right: 0.75rem;
-  background: rgb(0 0 0 / 55%);
+  background: rgb(0 0 0 / 60%);
   color: #fff;
   border-color: transparent;
+  backdrop-filter: blur(2px);
 }
 
 @media (max-width: 40rem) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { PageHeading } from '../components/PageHeading';
 import {
   focusedKey,
@@ -8,6 +8,14 @@ import {
   type FocusChoice,
   type TileView,
 } from './layout';
+import {
+  CameraIcon,
+  CheckIcon,
+  LeaveIcon,
+  LinkIcon,
+  MicrophoneIcon,
+  ScreenShareIcon,
+} from './Icons';
 import { AudioSink, VideoView } from './Media';
 import type { EndReason, MeetingSession } from './session';
 import { useMeeting } from './useMeeting';
@@ -147,27 +155,42 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
       <div className="controls" role="toolbar" aria-label="Meeting controls">
         <Toggle
           label="Microphone"
+          icon={(on) => <MicrophoneIcon off={!on} />}
           on={meeting.microphoneOn}
           disabled={meeting.busy || meeting.status !== 'connected'}
           onChange={(on) => void session.setMicrophone(on)}
         />
         <Toggle
           label="Camera"
+          icon={(on) => <CameraIcon off={!on} />}
           on={meeting.cameraOn}
           disabled={meeting.busy || meeting.status !== 'connected'}
           onChange={(on) => void session.setCamera(on)}
         />
         <Toggle
           label="Share screen"
+          icon={(on) => <ScreenShareIcon off={!on} />}
           on={meeting.screenOn}
           disabled={meeting.busy || meeting.status !== 'connected'}
           onChange={(on) => void session.setScreenShare(on)}
         />
-        <button type="button" className="secondary" onClick={() => void copyLink()}>
-          {copied ? 'Link copied' : 'Copy link'}
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={copied ? 'Link copied' : 'Copy link'}
+          title={copied ? 'Link copied' : 'Copy the invitation link'}
+          onClick={() => void copyLink()}
+        >
+          {copied ? <CheckIcon /> : <LinkIcon />}
         </button>
-        <button type="button" className="danger" onClick={() => void session.leave()}>
-          Leave
+        <button
+          type="button"
+          className="icon-button danger"
+          aria-label="Leave"
+          title="Leave the meeting"
+          onClick={() => void session.leave()}
+        >
+          <LeaveIcon />
         </button>
       </div>
     </section>
@@ -176,24 +199,29 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
 
 function Toggle({
   label,
+  icon,
   on,
   disabled,
   onChange,
 }: {
   label: string;
+  icon: (on: boolean) => ReactNode;
   on: boolean;
   disabled: boolean;
   onChange: (on: boolean) => void;
 }) {
+  // The accessible name keeps the state in words ("Microphone: off"); the tooltip says what a click does.
   return (
     <button
       type="button"
       aria-pressed={on}
-      className={on ? 'toggle on' : 'toggle'}
+      aria-label={`${label}: ${on ? 'on' : 'off'}`}
+      title={`${on ? 'Turn off' : 'Turn on'}: ${label.toLowerCase()}`}
+      className={on ? 'icon-button toggle on' : 'icon-button toggle'}
       disabled={disabled}
       onClick={() => onChange(!on)}
     >
-      {label}: {on ? 'on' : 'off'}
+      {icon(on)}
     </button>
   );
 }

@@ -13,6 +13,9 @@ All notable changes are recorded here. The format follows
   turned off, copy link, leave, reconnecting banner, "Turn on sound" when
   autoplay is blocked, device error messages, end-of-meeting reasons (left,
   ended, full, removed, connection lost) with rejoin.
+- Meeting controls as icon buttons (struck-through icon when a device is off;
+  names and state stay available to screen readers, tooltips say what a click
+  does); speaking ring drawn inside tiles so thumbnails never clip it.
 - Focus view: click a video to enlarge it; the others float as thumbnails
   (a row below it on phones); click a thumbnail to switch, "Show all" or Esc to
   return; a remote screen share is focused automatically until sent back to
