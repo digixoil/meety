@@ -62,18 +62,20 @@ the server is reachable.
 
 1. Set `VersionPrefix` in `src/Directory.Build.props` and clear `VersionSuffix`;
    move the *Unreleased* changelog entries under the new version.
-2. Merge to `main`; CI publishes `main` and `sha-<commit>` images.
+2. Merge to `main`; CI publishes the moving `dev` image.
 3. Tag `v<version>` on that commit and push the tag. The tag pipeline checks
    that the tag equals the build version and publishes `X.Y.Z`, `X.Y`, `X`
-   and `sha-<commit>` to `registry.digixoil.se/digixoil/meety`. There is no
-   `latest` tag.
+   and `latest` to `registry.digixoil.se/digixoil/meety` (a pre-release such
+   as `v0.2.0-rc.1` publishes only its exact tag). No commit-SHA tags are
+   published, so the registry keeps one image per release plus `dev`.
 4. Set `VersionSuffix` back to `dev` (and bump `VersionPrefix`) for the next cycle.
 
 ## CI
 
 Woodpecker runs `.woodpecker/ci.yaml` (gates for .NET and web, Compose
 validation, image dry-run build) on every push, pull request and tag, and
-`.woodpecker/publish.yaml` after it on `main` and `v*` tags. The repository
+`.woodpecker/publish.yaml` after it on `main` (tag `dev`) and `v*` tags
+(release tags). The repository
 needs the secrets `digixoil_registry_username` and `digixoil_registry_password`.
 The scripts in `ci/` contain all logic, so another CI provider only needs to
 call them.

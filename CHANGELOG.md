@@ -32,4 +32,5 @@ All notable changes are recorded here. The format follows
   full stack, local Traefik, server behind an existing Traefik and standalone
   server.
 - Woodpecker CI: gates, Compose validation, image build; publishing to
-  `registry.digixoil.se` on `main` and `v*` tags.
+  `registry.digixoil.se`: `dev` from `main`; `X.Y.Z`, `X.Y`, `X` and `latest`
+  from release tags (no per-commit tags).

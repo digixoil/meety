@@ -127,6 +127,7 @@ docker compose logs --since 10m app livekit
 
 | Task | Steps |
 | --- | --- |
+| Image tags | `X.Y.Z` (pin this in production), `X.Y`, `X`, `latest` (newest stable release) and `dev` (newest `main`, for test servers). |
 | Upgrade | Set the new `MEETY_VERSION` (and LiveKit/Traefik images when changed), `docker compose pull`, `docker compose up -d`, verify as above. A LiveKit restart ends active meetings; an app-only restart does not. |
 | Roll back | Set the previous `MEETY_VERSION`, `docker compose up -d`. |
 | Back up | The volumes `<project>_app-keys` (cookie key ring) and `<project>_traefik-data` (certificates), and `.env`. Losing the key ring only resets saved display names. |
