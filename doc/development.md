@@ -12,7 +12,7 @@
 
 ```sh
 # LiveKit for local development
-cd deploy/compose && cp presets/local-debug.env.example .env && docker compose up -d livekit
+cd deploy/compose && cp presets/local-debug.env.example .env && ./set-local-ip.sh && docker compose up -d livekit
 
 # Server (http://127.0.0.1:8080), Development settings from appsettings.Development.json
 cd ../../src && dotnet run --project Meety.Server

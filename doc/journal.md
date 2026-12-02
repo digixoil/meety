@@ -3,6 +3,22 @@
 Problems met while building and running Meety, newest first: symptom, cause,
 fix, evidence. Read it before debugging something similar.
 
+## 2026-12-02 — Joining failed from a browser on the host
+
+- **Symptom:** in a Windows browser against the local stack, joining failed
+  after a few seconds: LiveKit sent a leave with reason 14 (connection
+  timeout); LiveKit logged `removing participant without connection`, ICE pair
+  `127.0.0.1:7882` with 8 requests sent and 0 received. The end-to-end tests
+  passed, because their browser ran inside Docker's network.
+- **Cause:** the local presets advertised `127.0.0.1` as media address.
+  Browsers never use the loopback interface for WebRTC, so the browser's checks
+  never reached LiveKit.
+- **Fix:** local presets take the machine's LAN address
+  (`deploy/compose/set-local-ip.sh`) and publish the media ports on all
+  interfaces; `ci/e2e.sh` keeps `127.0.0.1` for its containerized browser.
+- **Evidence:** with `MEETY_RTC_NODE_IP` set to the LAN address the end-to-end
+  suite passes (7/7); owner retest in the Windows browser.
+
 ## 2026-12-02 — Invitation keys in logs
 
 - **Symptom:** a stack smoke test found the invitation key in the app's JSON

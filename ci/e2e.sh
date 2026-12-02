@@ -13,6 +13,10 @@ e2e_dir="$root/src/Meety.E2E"
 playwright_version="$(node -p "require('$e2e_dir/package.json').devDependencies['@playwright/test']")"
 project="meety-e2e"
 
+# The browsers run in a container on the Docker host network, where loopback reaches the published
+# media ports; a browser on the host OS needs the LAN address instead (deploy/compose/set-local-ip.sh).
+export MEETY_RTC_NODE_IP=127.0.0.1 MEETY_RTC_BIND=127.0.0.1
+
 compose() {
   docker compose --project-directory "$compose_dir" --env-file "$compose_dir/presets/local-full.env.example" \
     -p "$project" -f "$compose_dir/compose.yaml" -f "$compose_dir/compose.build.yaml" "$@"

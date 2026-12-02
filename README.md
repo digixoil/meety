@@ -28,8 +28,9 @@ Requirements: Docker with Compose v2.
 ```sh
 cd deploy/compose
 cp presets/local-full.env.example .env
-docker compose up -d --build
-# open http://127.0.0.1:8080
+./set-local-ip.sh            # media address = this machine's LAN IP (browsers skip loopback)
+docker compose up -d --build --wait
+# open http://127.0.0.1:8080 (exactly this address)
 ```
 
 Stop with `docker compose down`. Other scenarios (debugging from an IDE, local

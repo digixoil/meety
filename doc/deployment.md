@@ -17,10 +17,22 @@ Compose v2 is required. Run the commands from `deploy/compose/`.
 
 ## Local scenarios
 
+Every local preset needs this machine's LAN IPv4 address as the media address:
+browsers never send WebRTC media over the loopback interface, so LiveKit cannot
+advertise `127.0.0.1`. After copying a preset, run `./set-local-ip.sh` (it
+detects the address: on WSL with Docker Desktop the Windows LAN address, on
+Linux the default route's source, on macOS the default interface; or pass it as
+an argument). It sets `MEETY_RTC_NODE_IP` and `MEETY_RTC_BIND=0.0.0.0`. If the
+address changes (other network, VPN), run it again and `docker compose up -d
+--wait`. Windows may ask to allow Docker Desktop through the firewall on
+private networks. Symptom when it is wrong: joining fails after a few seconds
+and LiveKit logs `removing participant without connection` with
+`requestsReceived: 0`.
+
 ### Debug from the IDE
 
 ```sh
-cp presets/local-debug.env.example .env
+cp presets/local-debug.env.example .env && ./set-local-ip.sh
 docker compose up -d livekit
 cd ../../src && dotnet run --project Meety.Server        # http://127.0.0.1:8080
 cd Meety.Web && npm ci && npm run dev                     # http://127.0.0.1:5173
@@ -28,16 +40,16 @@ cd Meety.Web && npm ci && npm run dev                     # http://127.0.0.1:517
 
 Vite proxies `/api`, `/health` and `/system` to the server. The server uses
 `appsettings.Development.json`, whose LiveKit key and secret match the preset.
-For phones on the LAN set `MEETY_RTC_NODE_IP` to the machine's LAN address and
-`MEETY_RTC_BIND=0.0.0.0` (browsers need HTTPS for camera access except on
-`localhost`, so test phones with the `local-traefik` or a server scenario).
+Phones on the LAN reach the media ports through the same LAN address, but
+browsers need HTTPS for camera access except on `localhost`/`127.0.0.1`, so test
+phones with a server scenario.
 
 ### Local full stack
 
 ```sh
-cp presets/local-full.env.example .env
-docker compose up -d --build
-docker compose ps        # app and livekit become "healthy"
+cp presets/local-full.env.example .env && ./set-local-ip.sh
+docker compose up -d --build --wait
+docker compose ps        # app and livekit are "healthy"
 ```
 
 ### Local full stack behind Traefik
@@ -53,8 +65,8 @@ self-signed default certificate. Accept the browser warning once for
 `https://meet.localhost` and once for `https://rtc.localhost`.
 
 ```sh
-cp presets/local-traefik.env.example .env
-docker compose up -d --build
+cp presets/local-traefik.env.example .env && ./set-local-ip.sh
+docker compose up -d --build --wait
 ```
 
 ## Server scenarios
