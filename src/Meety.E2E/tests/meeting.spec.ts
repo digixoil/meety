@@ -1,0 +1,127 @@
+import { expect, test } from '@playwright/test';
+import { enterMeeting, expectRemoteAudio, expectVideoPlaying, joinFromLink, media, newVisitor, setName, startMeeting } from './helpers';
+
+test('S04: home, name, pre-join and receive-only join capture nothing', async ({ browser }) => {
+  const { context, page } = await newVisitor(browser);
+
+  await startMeeting(page, 'Alice');
+  await enterMeeting(page);
+  await expect(page.getByText('Alice (you)')).toBeVisible();
+
+  const record = await media(page);
+  expect(record.calls).toEqual([]); // not even device enumeration
+  expect(record.liveTracks).toEqual([]);
+  await expect(page.getByRole('button', { name: 'Camera: off' })).toHaveAttribute('aria-pressed', 'false');
+  await context.close();
+});
+
+test('S07/S08: two visitors exchange audio and video; same names stay distinct', async ({ browser }) => {
+  const alice = await newVisitor(browser);
+  const bob = await newVisitor(browser);
+
+  const url = await startMeeting(alice.page, 'Sam');
+  await enterMeeting(alice.page);
+  await joinFromLink(bob.page, url, 'Sam');
+  await enterMeeting(bob.page);
+
+  await alice.page.getByRole('button', { name: 'Microphone: off' }).click();
+  await alice.page.getByRole('button', { name: 'Camera: off' }).click();
+  await bob.page.getByRole('button', { name: 'Camera: off' }).click();
+  await bob.page.getByRole('button', { name: 'Microphone: off' }).click();
+
+  await expectVideoPlaying(bob.page, 'Sam');
+  await expectVideoPlaying(alice.page, 'Sam');
+  await expectRemoteAudio(bob.page);
+  await expectRemoteAudio(alice.page);
+  await expect(alice.page.getByText('Sam (you)')).toBeVisible();
+  await expect(alice.page.getByRole('list', { name: 'Participants' }).getByRole('listitem')).toHaveCount(2);
+
+  await alice.context.close();
+  await bob.context.close();
+});
+
+test('S05/S09: a device is captured only when turned on and released when turned off', async ({ browser }) => {
+  const { context, page } = await newVisitor(browser);
+  await startMeeting(page, 'Alice');
+  await enterMeeting(page);
+
+  await page.getByRole('button', { name: 'Camera: off' }).click();
+  await expect(page.getByRole('button', { name: 'Camera: on' })).toBeVisible();
+  let record = await media(page);
+  expect(record.calls.filter((call) => call === 'getUserMedia')).toHaveLength(1);
+  expect(record.liveTracks.map((track) => track.kind)).toEqual(['video']);
+
+  await page.getByRole('button', { name: 'Camera: on' }).click();
+  await expect(page.getByRole('button', { name: 'Camera: off' })).toBeVisible();
+  await expect.poll(async () => (await media(page)).liveTracks.length).toBe(0);
+
+  await page.getByRole('button', { name: 'Microphone: off' }).click();
+  await expect(page.getByRole('button', { name: 'Microphone: on' })).toBeVisible();
+  record = await media(page);
+  expect(record.liveTracks.map((track) => track.kind)).toEqual(['audio']);
+
+  await page.getByRole('button', { name: 'Leave' }).click();
+  await expect(page.getByRole('heading', { name: 'You left the meeting' })).toBeVisible();
+  await expect.poll(async () => (await media(page)).liveTracks.length).toBe(0);
+  await context.close();
+});
+
+test('S12: the meeting continues when its creator leaves; remote publication stops', async ({ browser }) => {
+  const alice = await newVisitor(browser);
+  const bob = await newVisitor(browser);
+  const url = await startMeeting(alice.page, 'Alice');
+  await enterMeeting(alice.page);
+  await joinFromLink(bob.page, url, 'Bob');
+  await enterMeeting(bob.page);
+  await alice.page.getByRole('button', { name: 'Camera: off' }).click();
+  await expectVideoPlaying(bob.page, 'Alice');
+
+  await alice.page.getByRole('button', { name: 'Leave' }).click();
+
+  await expect(bob.page.getByLabel('Video of Alice')).toHaveCount(0);
+  await expect(bob.page.getByRole('list', { name: 'Participants' }).getByRole('listitem')).toHaveCount(1);
+  await expect(bob.page.getByRole('button', { name: 'Leave' })).toBeVisible();
+  await alice.context.close();
+  await bob.context.close();
+});
+
+test('S25: after a reload, devices are off again and nothing is captured', async ({ browser }) => {
+  const { context, page } = await newVisitor(browser);
+  const url = await startMeeting(page, 'Alice');
+  await enterMeeting(page);
+  await page.getByRole('button', { name: 'Camera: off' }).click();
+  await expect(page.getByRole('button', { name: 'Camera: on' })).toBeVisible();
+
+  page.on('dialog', (dialog) => void dialog.accept());
+  await page.goto(url);
+  await expect(page.getByRole('heading', { name: 'Ready to join?' })).toBeVisible();
+  await enterMeeting(page);
+
+  const record = await media(page);
+  expect(record.calls.filter((call) => call === 'getUserMedia')).toEqual([]);
+  await expect(page.getByRole('button', { name: 'Camera: off' })).toBeVisible();
+  await context.close();
+});
+
+test('S15: an unknown or ended meeting shows the unavailable page without asking for a name', async ({ browser }) => {
+  const { context, page } = await newVisitor(browser);
+  await page.goto('/conference/AAAAAAAAAAAAAAAAAAAAAA');
+  await expect(page.getByRole('heading', { name: 'This meeting is not available' })).toBeVisible();
+  await expect(page.getByLabel('Your name')).toHaveCount(0);
+  await context.close();
+});
+
+test('S03: a direct link without a saved name asks for one, then shows the pre-join screen', async ({ browser }) => {
+  const host = await newVisitor(browser);
+  const guest = await newVisitor(browser);
+  const url = await startMeeting(host.page, 'Host');
+
+  await guest.page.goto(url);
+  await expect(guest.page.getByRole('heading', { name: 'What should others call you?' })).toBeVisible();
+  await setName(guest.page, 'Guest');
+
+  await expect(guest.page.getByRole('heading', { name: 'Ready to join?' })).toBeVisible();
+  await expect(guest.page.getByText('You will join as')).toContainText('Guest');
+  await host.context.close();
+  await guest.context.close();
+});

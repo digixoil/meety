@@ -1,0 +1,190 @@
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expectNoMediaAccess, watchMediaDevices } from '../test-utils';
+import { FakeSession, participant } from './fakeSession';
+import { MeetingView } from './MeetingView';
+import { describeDeviceError } from './session';
+
+function renderMeeting(session = new FakeSession()) {
+  const onRejoin = vi.fn();
+  const onGone = vi.fn();
+  const view = render(
+    <MeetingView
+      session={session}
+      inviteUrl="https://meet.example.test/conference/x"
+      onRejoin={onRejoin}
+      onGone={onGone}
+    />,
+  );
+  return { session, onRejoin, onGone, ...view };
+}
+
+const connected = {
+  status: 'connected' as const,
+  participants: [
+    participant({ id: 'me', name: 'Alice', isLocal: true }),
+    participant({ id: 'p2', name: 'Bob Stone', microphoneOn: true }),
+  ],
+};
+
+describe('MeetingView', () => {
+  it('connects on mount with every device off and no capture', async () => {
+    const media = watchMediaDevices();
+    const { session } = renderMeeting();
+    act(() => session.emit(connected));
+
+    expect(session.calls).toEqual(['connect']);
+    expect(screen.getByRole('button', { name: 'Microphone: off' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.getByRole('button', { name: 'Camera: off' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.getByRole('button', { name: 'Share screen: off' })).toBeInTheDocument();
+    expect(await screen.findByText('Alice (you)')).toBeInTheDocument();
+    expect(screen.getByText('BS')).toBeInTheDocument();
+    expectNoMediaAccess(media);
+  });
+
+  it('turns devices on and off only through explicit clicks', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(connected));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Microphone: off' }));
+    act(() => session.emit({ microphoneOn: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Microphone: on' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Camera: off' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Share screen: off' }));
+
+    expect(session.calls).toEqual([
+      'connect',
+      'microphone:true',
+      'microphone:false',
+      'camera:true',
+      'screen:true',
+    ]);
+  });
+
+  it('disables controls while connecting, reconnecting or busy', () => {
+    const { session } = renderMeeting();
+    expect(screen.getByRole('button', { name: 'Microphone: off' })).toBeDisabled();
+
+    act(() => session.emit({ ...connected, status: 'reconnecting' }));
+    expect(screen.getByText('Connection lost. Reconnecting…')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Camera: off' })).toBeDisabled();
+
+    act(() => session.emit({ status: 'connected', busy: true }));
+    expect(screen.getByRole('button', { name: 'Camera: off' })).toBeDisabled();
+  });
+
+  it('offers to turn on sound when the browser blocks autoplay', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit({ ...connected, canPlayAudio: false }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on sound' }));
+
+    expect(session.calls).toContain('startAudio');
+  });
+
+  it('shows device errors without leaving the meeting', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit({ ...connected, deviceError: 'No camera was found.' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('No camera was found.');
+    await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(session.calls).toContain('clearDeviceError');
+    expect(screen.getByRole('button', { name: 'Leave' })).toBeInTheDocument();
+  });
+
+  it('leaves on click and offers to rejoin', async () => {
+    const { session, onRejoin } = renderMeeting();
+    act(() => session.emit(connected));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Rejoin' }));
+
+    expect(session.calls).toContain('leave');
+    expect(onRejoin).toHaveBeenCalled();
+  });
+
+  it('leaves when the page component unmounts', () => {
+    const { session, unmount } = renderMeeting();
+    act(() => session.emit(connected));
+
+    unmount();
+
+    expect(session.calls).toEqual(['connect', 'leave']);
+  });
+
+  it.each([
+    ['full', 'The meeting is full. Try again later.', 'Try again'],
+    ['connection-lost', 'The connection to the meeting was lost.', 'Try again'],
+    ['duplicate', 'You joined this meeting from another tab or device.', 'Try again'],
+  ] as const)('explains %s and offers to try again', async (endReason, message, action) => {
+    const { session, onRejoin } = renderMeeting();
+    act(() => session.emit({ status: 'disconnected', endReason }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    await userEvent.click(screen.getByRole('button', { name: action }));
+    expect(onRejoin).toHaveBeenCalled();
+  });
+
+  it('reports an ended meeting as gone', async () => {
+    const { session, onGone } = renderMeeting();
+    act(() => session.emit({ status: 'disconnected', endReason: 'ended' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'OK' }));
+
+    expect(onGone).toHaveBeenCalled();
+  });
+
+  it('warns before closing the page while connected only', () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(connected));
+    const whileConnected = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(whileConnected);
+
+    act(() => session.emit({ status: 'disconnected', endReason: 'left' }));
+    const afterLeaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(afterLeaving);
+
+    expect(whileConnected.defaultPrevented).toBe(true);
+    expect(afterLeaving.defaultPrevented).toBe(false);
+  });
+
+  it('marks the active speaker and muted participants for assistive technology', () => {
+    const { session } = renderMeeting();
+    act(() =>
+      session.emit({
+        status: 'connected',
+        participants: [
+          participant({ id: 'p2', name: 'Bob', isSpeaking: true, microphoneOn: true }),
+          participant({ id: 'p3', name: 'Cy' }),
+        ],
+      }),
+    );
+
+    expect(screen.getByText('Bob').closest('li')).toHaveClass('speaking');
+    expect(screen.getByText(', speaking')).toBeInTheDocument();
+    expect(screen.getByText(', microphone off')).toBeInTheDocument();
+  });
+});
+
+describe('describeDeviceError', () => {
+  const error = (name: string) => Object.assign(new Error('x'), { name });
+
+  it.each([
+    ['NotAllowedError', 'microphone', 'was blocked'],
+    ['NotFoundError', 'camera', 'No camera was found.'],
+    ['NotReadableError', 'camera', 'in use by another application'],
+    ['TypeError', 'microphone', 'could not be started'],
+  ] as const)('%s on %s', (name, device, text) => {
+    expect(describeDeviceError(error(name), device)).toContain(text);
+  });
+
+  it('treats a closed screen-share picker as no error', () => {
+    expect(describeDeviceError(error('NotAllowedError'), 'screen')).toBeNull();
+  });
+});

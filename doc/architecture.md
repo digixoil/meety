@@ -22,7 +22,7 @@ flowchart TD
 | Component | Responsibility | State |
 | --- | --- | --- |
 | `Meety.Server` | Serves the web client; display-name cookie; creates rooms; issues room-scoped LiveKit tokens; health and identity endpoints | None, except the Data Protection key ring (protects the cookie) |
-| `Meety.Web` | Browser UI: name, start, pre-join, meeting; LiveKit JavaScript SDK | Browser memory only (no tokens in storage) |
+| `Meety.Web` | Browser UI: name, start, pre-join, meeting; `livekit-client` behind a small session module (`src/meeting/`) | Browser memory only (no tokens in storage) |
 | LiveKit | Room lifecycle and expiry, selective forwarding of media, embedded TURN | In memory (a restart ends all meetings) |
 | Traefik | TLS, routing of `meet.*`, `rtc.*` and `turn.*` | ACME certificates |
 
@@ -104,6 +104,20 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   token `name`.
 - LiveKit errors, timeouts (5 s) and unreachability become 503; response
   bodies (which contain TURN credentials) are never logged.
+
+## Web client and media
+
+- The pre-join screen touches no media API. The meeting connects receive-only;
+  LiveKit does not enumerate devices on connect (checked in end-to-end tests).
+- Microphone and camera: turning on creates and publishes a new track; turning
+  off unpublishes and stops it (hardware released). Screen share needs a click
+  and the browser picker each time; the browser's own "stop sharing" ends it.
+- Leaving, closing the meeting view and page unload disconnect and stop every
+  local track. LiveKit's automatic reconnect keeps only tracks that were on;
+  after a full disconnect the visitor rejoins from the pre-join screen with a
+  new token and everything off.
+- Blocked autoplay shows a "Turn on sound" button; device errors (denied, not
+  found, in use) are explained without leaving the meeting.
 
 ## Key design choices
 

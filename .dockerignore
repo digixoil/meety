@@ -11,6 +11,7 @@
 **/TestResults
 src/Meety.Server/wwwroot
 src/*Tests
+src/Meety.E2E
 deploy
 doc
 ci

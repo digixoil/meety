@@ -11,6 +11,9 @@ import { CopyLink } from '../components/CopyLink';
 import { NameForm } from '../components/NameForm';
 import { PageHeading } from '../components/PageHeading';
 import { useIdentity } from '../identity';
+import { LiveKitMeetingSession } from '../meeting/livekitSession';
+import { MeetingView } from '../meeting/MeetingView';
+import type { MeetingSession } from '../meeting/session';
 
 type Lookup =
   | { status: 'loading' }
@@ -20,13 +23,23 @@ type Lookup =
 
 /** Conference page: checks the meeting, asks for a missing name, then shows the pre-join screen.
  * Nothing here touches camera or microphone; joining starts with both off. */
-export function ConferencePage({ conferenceKey }: { conferenceKey: string }) {
+export type SessionFactory = (join: JoinInfo) => MeetingSession;
+
+const liveKitSessions: SessionFactory = (join) => new LiveKitMeetingSession(join);
+
+export function ConferencePage({
+  conferenceKey,
+  createSession = liveKitSessions,
+}: {
+  conferenceKey: string;
+  createSession?: SessionFactory;
+}) {
   const { state: identity, setDisplayName } = useIdentity();
   const [lookup, setLookup] = useState<Lookup>({ status: 'loading' });
   const [editingName, setEditingName] = useState(false);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
-  const [joined, setJoined] = useState<JoinInfo | null>(null);
+  const [session, setSession] = useState<MeetingSession | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -51,7 +64,7 @@ export function ConferencePage({ conferenceKey }: { conferenceKey: string }) {
     setJoinError(null);
     try {
       // The token stays in memory only; it is never stored or put in the URL.
-      setJoined(await api.joinConference(conferenceKey));
+      setSession(createSession(await api.joinConference(conferenceKey)));
     } catch (error) {
       if (error instanceof ApiError && error.type === ProblemTypes.conferenceNotFound) {
         setLookup({ status: 'notFound' });
@@ -94,22 +107,17 @@ export function ConferencePage({ conferenceKey }: { conferenceKey: string }) {
 
   const { conference } = lookup;
 
-  if (joined) {
+  if (session) {
     return (
-      <section className="stack" aria-labelledby="joined-title">
-        <div id="joined-title">
-          <PageHeading>Admitted to the meeting</PageHeading>
-        </div>
-        <p>
-          You were admitted as <strong>{joined.displayName}</strong>. Audio and video are not part
-          of this version yet; connecting to the meeting comes with the next update.
-        </p>
-        <div className="actions">
-          <button type="button" className="secondary" onClick={() => setJoined(null)}>
-            Leave
-          </button>
-        </div>
-      </section>
+      <MeetingView
+        session={session}
+        inviteUrl={conference.url}
+        onRejoin={() => setSession(null)}
+        onGone={() => {
+          setSession(null);
+          setLookup({ status: 'notFound' });
+        }}
+      />
     );
   }
 

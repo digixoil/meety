@@ -1,0 +1,20 @@
+{
+  "name": "meety-e2e",
+  "private": true,
+  "version": "0.0.0",
+  "description": "End-to-end tests for Meety: real browsers with simulated camera and microphone against a running stack.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "playwright test",
+    "install-browsers": "playwright install chromium",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.19.4",
+    "typescript": "6.0.3"
+  }
+}

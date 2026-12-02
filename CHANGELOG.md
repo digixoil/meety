@@ -8,13 +8,18 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Meeting screen: participant grid with names, speaking and muted indicators,
+  microphone, camera and screen-share toggles that release the device when
+  turned off, copy link, leave, reconnecting banner, "Turn on sound" when
+  autoplay is blocked, device error messages, end-of-meeting reasons (left,
+  ended, full, removed, connection lost) with rejoin.
+- End-to-end tests with Playwright and simulated devices (`ci/e2e.sh`).
 - Web workflow: name entry and change, "forget me", start a meeting, open a
   pasted invitation link (same site only), conference lookup with distinct
   "not available" and "temporarily unreachable" pages, name prompt that
   resumes the intended meeting, pre-join screen with microphone and camera
   off, copy invitation link, explicit join. No camera, microphone or screen
-  API is touched before the user turns a device on (tested). Audio and video
-  in the meeting itself come next.
+  API is touched before the user turns a device on (tested).
 - Identity API: `GET/PUT/DELETE /api/identity` with a protected, HttpOnly,
   SameSite cookie and strict display-name rules.
 - Conferences: create (`POST /api/conferences`), lookup, and join with a

@@ -9,7 +9,7 @@
 | LiveKit contract | `LiveKitContractTests` in the integration project | room client and tokens against the pinned LiveKit: create, lookup, token acceptance, forged tokens, expiry and non-recreation | Testcontainers locally; Woodpecker service container in CI (`MEETY_IT_LIVEKIT_URL`) |
 | Frontend unit | `src/Meety.Web/src/**/*.test.ts(x)` (Vitest, Testing Library, jsdom) | routing, components, media-control logic | `ci/gates.sh web` |
 | Stack | `ci/compose-check.sh`, manual smoke checks | Compose files and presets; running stack health | CI (config), developer (running) |
-| End-to-end (planned) | Playwright, two or three browser contexts with simulated devices | join, media exchange, consent, leave, reconnect | stack in CI |
+| End-to-end | `src/Meety.E2E` (Playwright, Chromium with simulated camera and microphone) | real browsers against the running stack: no capture before an explicit action (incl. no device enumeration), audio and video between two visitors, device release on off and leave, creator leaves, reload resets devices, direct links, ended meetings | `ci/e2e.sh` (developer machine; CI integration planned) |
 | Manual | real devices and networks | permission dialogs, mobile browsers, NAT/TURN across networks | before releases |
 
 Simulated media and mocks do not prove that real devices or internet paths
@@ -21,7 +21,18 @@ work; releases include the manual checks.
 ci/gates.sh                                      # everything CI runs
 cd src && dotnet test --solution Meety.slnx      # .NET tests
 cd src/Meety.Web && npm test                     # frontend tests
+ci/e2e.sh                                        # end-to-end (Docker): stack + Playwright container
+ci/e2e.sh -g S07                                 # one scenario
 ```
+
+`ci/e2e.sh` builds the `local-full` stack under the Compose project
+`meety-e2e`, runs Playwright in `mcr.microsoft.com/playwright` (same version as
+`src/Meety.E2E/package.json`; browsers and their system libraries included) on
+the host network, and removes the stack afterwards (`MEETY_E2E_KEEP_STACK=1`
+keeps it). An init script records every `getUserMedia`, `getDisplayMedia` and
+`enumerateDevices` call and every captured track, so tests can assert both that
+nothing was requested and that tracks were really stopped. Scenario ids (S03,
+S04, ...) refer to the test scenario list.
 
 The .NET test projects use Microsoft.Testing.Platform (`src/global.json`); a run
 in which no test ran fails.

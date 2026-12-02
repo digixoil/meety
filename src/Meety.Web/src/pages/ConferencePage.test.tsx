@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expectNoMediaAccess, json, mockApi, problem, watchMediaDevices } from '../test-utils';
+import { FakeSession } from '../meeting/fakeSession';
 import { ConferencePage } from './ConferencePage';
 
 const key = 'AbCdEfGhIjKlMnOpQrSt_g';
@@ -55,8 +56,9 @@ describe('ConferencePage', () => {
     expectNoMediaAccess(media);
   });
 
-  it('joins with an explicit click and keeps devices untouched', async () => {
+  it('joins with an explicit click into the meeting with devices untouched', async () => {
     const media = watchMediaDevices();
+    const sessions: FakeSession[] = [];
     const { calls } = mockApi({
       'GET /api/identity': () => json({ displayName: 'Alice' }),
       [`GET /api/conferences/${key}`]: conference,
@@ -68,21 +70,51 @@ describe('ConferencePage', () => {
           displayName: 'Alice',
         }),
     });
+    const createSession = vi.fn(() => {
+      const session = new FakeSession();
+      sessions.push(session);
+      return session;
+    });
 
-    render(<ConferencePage conferenceKey={key} />);
+    render(<ConferencePage conferenceKey={key} createSession={createSession} />);
     await screen.findByRole('heading', { name: 'Ready to join?' });
     expect(calls.some((call) => call.path.endsWith('/join'))).toBe(false);
 
     await userEvent.click(screen.getByRole('button', { name: 'Join meeting' }));
 
-    expect(
-      await screen.findByRole('heading', { name: 'Admitted to the meeting' }),
-    ).toBeInTheDocument();
-    expect(calls.filter((call) => call.path.endsWith('/join'))).toHaveLength(1);
+    expect(await screen.findByRole('toolbar', { name: 'Meeting controls' })).toBeInTheDocument();
+    expect(createSession).toHaveBeenCalledWith({
+      serverUrl: 'wss://rtc.example.test',
+      accessToken: 'token',
+      participantId: 'p-1',
+      displayName: 'Alice',
+    });
+    expect(sessions[0]?.calls).toEqual(['connect']);
     expect(window.localStorage.length).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
     expect(window.location.href).not.toContain('token');
     expectNoMediaAccess(media);
+  });
+
+  it('returns to the pre-join screen after leaving, ready for a fresh join', async () => {
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: conference,
+      [`POST /api/conferences/${key}/join`]: () =>
+        json({
+          serverUrl: 'wss://rtc.example.test',
+          accessToken: 'token',
+          participantId: 'p-1',
+          displayName: 'Alice',
+        }),
+    });
+
+    render(<ConferencePage conferenceKey={key} createSession={() => new FakeSession()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Join meeting' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Leave' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Rejoin' }));
+
+    expect(await screen.findByRole('heading', { name: 'Ready to join?' })).toBeInTheDocument();
   });
 
   it('shows the unavailable page when the meeting ends before joining', async () => {

@@ -4,7 +4,8 @@
 # Usage: ci/gates.sh [all|dotnet|web] [branch] [repository-url]
 #   all     (default) both sections; needs the .NET SDK and Node.js
 #   dotnet  restore (locked), build Release, tests, format check
-#   web     npm ci, format check, lint, type check, unit tests, production build, audit
+#   web     npm ci, format check, lint, type check, unit tests, production build, audit;
+#           end-to-end project type check (the tests themselves run with ci/e2e.sh)
 set -euo pipefail
 
 section="${1:-all}"
@@ -34,6 +35,9 @@ run_web() {
   step "unit tests";    npm test
   step "build";         npx vite build --outDir "$(mktemp -d)" --emptyOutDir
   step "npm audit";     npm audit --omit=dev --audit-level=high
+  cd "$root/src/Meety.E2E"
+  step "e2e npm ci";    npm ci --no-audit
+  step "e2e typecheck"; npm run typecheck
 }
 
 case "$section" in
