@@ -3,6 +3,20 @@
 Problems met while building and running Meety, newest first: symptom, cause,
 fix, evidence. Read it before debugging something similar.
 
+## 2026-12-02 — A full meeting only said "joining failed"
+
+- **Symptom:** a third visitor in a two-person meeting saw "Joining the
+  meeting failed".
+- **Cause:** LiveKit refuses the participant ("room has exceeded its max
+  participants" in its log) but the browser only sees the WebSocket close, so
+  the client cannot know why. LiveKit's room list also reports participant
+  counts 2–3 seconds late.
+- **Fix:** the join endpoint checks the room's participant count and limit and
+  answers 409 `conference-full`; joins within LiveKit's reporting delay still
+  race, so the generic message now names the likely cause.
+- **Evidence:** end-to-end test S17; LiveKit room list polled during a
+  meeting (0, then 2 of 2 participants after about 3 s).
+
 ## 2026-12-02 — Videos flickered while someone spoke
 
 - **Symptom:** while a participant talked and the speaking ring moved, the

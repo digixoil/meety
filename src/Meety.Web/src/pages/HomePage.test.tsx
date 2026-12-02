@@ -135,4 +135,101 @@ describe('HomePage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));
     expect(window.location.pathname).toBe(`/conference/${key}`);
   });
+
+  describe('starting on a server that asks for a code', () => {
+    const named = () => json({ displayName: 'Alice' });
+
+    it('shows the code field and sends the code', async () => {
+      const { calls } = mockApi({
+        'GET /api/identity': named,
+        'GET /api/features': () => json({ creationCodeRequired: true }),
+        'POST /api/conferences': () =>
+          json({ key, url: `https://meet.example.test/conference/${key}` }, 201),
+      });
+      render(<HomePage />);
+
+      await userEvent.type(await screen.findByLabelText('Code to start a meeting'), 'secret-code');
+      await userEvent.click(screen.getByRole('button', { name: 'Start a meeting' }));
+
+      expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+        creationCode: 'secret-code',
+      });
+      expect(window.location.pathname).toBe(`/conference/${key}`);
+    });
+
+    it('asks for the code without calling the server when it is empty', async () => {
+      const { calls } = mockApi({
+        'GET /api/identity': named,
+        'GET /api/features': () => json({ creationCodeRequired: true }),
+      });
+      render(<HomePage />);
+      await screen.findByLabelText('Code to start a meeting');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Start a meeting' }));
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Enter the code');
+      expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    });
+
+    it('explains a wrong code', async () => {
+      mockApi({
+        'GET /api/identity': named,
+        'GET /api/features': () => json({ creationCodeRequired: true }),
+        'POST /api/conferences': () =>
+          new Response(
+            JSON.stringify({
+              type: 'urn:meety:creation-code-invalid',
+              title: 'Wrong code',
+              detail: 'The code is not correct.',
+            }),
+            {
+              status: 403,
+              headers: { 'Content-Type': 'application/problem+json' },
+            },
+          ),
+      });
+      render(<HomePage />);
+
+      await userEvent.type(await screen.findByLabelText('Code to start a meeting'), 'nope');
+      await userEvent.click(screen.getByRole('button', { name: 'Start a meeting' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('The code is not correct.');
+      expect(window.location.pathname).toBe('/');
+    });
+
+    it('shows the code field when the server starts asking for one', async () => {
+      mockApi({
+        'GET /api/identity': named,
+        'POST /api/conferences': () => problem(403, 'urn:meety:creation-code-required'),
+      });
+      render(<HomePage />);
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Start a meeting' }));
+
+      expect(await screen.findByLabelText('Code to start a meeting')).toBeInTheDocument();
+    });
+  });
+
+  it.each([
+    [429, 'urn:meety:rate-limited', 'Try again in 42 seconds.'],
+    [
+      503,
+      'urn:meety:capacity-reached',
+      'Too many meetings are running right now. Try again later.',
+    ],
+  ])('explains a %i refusal (%s)', async (status, type, detail) => {
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      'POST /api/conferences': () =>
+        new Response(JSON.stringify({ type, title: 'Refused', detail }), {
+          status,
+          headers: { 'Content-Type': 'application/problem+json' },
+        }),
+    });
+    render(<HomePage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Start a meeting' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(detail);
+  });
 });

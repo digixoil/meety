@@ -219,6 +219,39 @@ public sealed class ConferenceApiTests
     }
 
     [Fact]
+    public async Task Join_FullConference_Returns409AndIssuesNoToken()
+    {
+        using MeetyFactory factory = new();
+        using HttpClient client = await NamedClientAsync(factory);
+        string key = await CreatedKeyAsync(client);
+        factory.Rooms.MaxParticipants = 2;
+        factory.Rooms.Participants = 2;
+
+        using HttpResponseMessage response = await client.PostAsync(new Uri($"/api/conferences/{key}/join", UriKind.Relative), null, Ct);
+        string body = await response.Content.ReadAsStringAsync(Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Contains("urn:meety:conference-full", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("accessToken", body, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(5, 0)] // no limit configured
+    public async Task Join_RoomWithSpace_IssuesToken(int participants, int max)
+    {
+        using MeetyFactory factory = new();
+        using HttpClient client = await NamedClientAsync(factory);
+        string key = await CreatedKeyAsync(client);
+        factory.Rooms.Participants = participants;
+        factory.Rooms.MaxParticipants = max;
+
+        using HttpResponseMessage response = await client.PostAsync(new Uri($"/api/conferences/{key}/join", UriKind.Relative), null, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
     public async Task MediaServerDown_CreateGetJoin_Return503()
     {
         using MeetyFactory factory = new();

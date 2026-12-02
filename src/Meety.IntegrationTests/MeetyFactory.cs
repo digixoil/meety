@@ -107,6 +107,11 @@ public sealed class FakeRooms : ILiveKitRooms
 
     public bool Unavailable { get; set; }
 
+    /// <summary>Participants reported for every room, and the room limit (0: none).</summary>
+    public int Participants { get; set; }
+
+    public int MaxParticipants { get; set; }
+
     public int Calls { get; private set; }
 
     public Task CreateRoomAsync(string name, CancellationToken cancellationToken)
@@ -126,6 +131,24 @@ public sealed class FakeRooms : ILiveKitRooms
         lock (_lock)
         {
             return Task.FromResult(_rooms.Contains(name));
+        }
+    }
+
+    public Task<RoomOccupancy?> GetOccupancyAsync(string name, CancellationToken cancellationToken)
+    {
+        Check();
+        lock (_lock)
+        {
+            return Task.FromResult(_rooms.Contains(name) ? new RoomOccupancy(Participants, MaxParticipants) : null);
+        }
+    }
+
+    public Task<int> CountRoomsAsync(CancellationToken cancellationToken)
+    {
+        Check();
+        lock (_lock)
+        {
+            return Task.FromResult(_rooms.Count);
         }
     }
 

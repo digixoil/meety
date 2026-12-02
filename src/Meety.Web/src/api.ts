@@ -17,6 +17,12 @@ export const ProblemTypes = {
   displayNameRequired: 'urn:meety:display-name-required',
   conferenceNotFound: 'urn:meety:conference-not-found',
   mediaUnavailable: 'urn:meety:media-unavailable',
+  creationCodeRequired: 'urn:meety:creation-code-required',
+  creationCodeInvalid: 'urn:meety:creation-code-invalid',
+  rateLimited: 'urn:meety:rate-limited',
+  capacityReached: 'urn:meety:capacity-reached',
+  conferenceFull: 'urn:meety:conference-full',
+  wrongOrigin: 'urn:meety:wrong-origin',
 } as const;
 
 export class ApiError extends Error {
@@ -81,7 +87,13 @@ export const api = {
   setIdentity: (displayName: string) =>
     request<{ displayName: string }>('PUT', '/api/identity', { displayName }),
   forgetIdentity: () => request<undefined>('DELETE', '/api/identity'),
-  createConference: () => request<ConferenceInfo>('POST', '/api/conferences'),
+  getFeatures: () => request<{ creationCodeRequired: boolean }>('GET', '/api/features'),
+  createConference: (creationCode?: string) =>
+    request<ConferenceInfo>(
+      'POST',
+      '/api/conferences',
+      creationCode === undefined ? undefined : { creationCode },
+    ),
   getConference: (key: string) =>
     request<ConferenceInfo>('GET', `/api/conferences/${encodeURIComponent(key)}`),
   joinConference: (key: string) =>

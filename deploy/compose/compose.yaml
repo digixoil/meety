@@ -31,6 +31,13 @@ services:
       Meety__LiveKit__ApiSecret: ${MEETY_LIVEKIT_API_SECRET:?set MEETY_LIVEKIT_API_SECRET (at least 32 characters)}
       Meety__Proxy__TrustedNetworks__0: ${MEETY_TRUSTED_PROXY_NETWORK:-172.16.0.0/12}
       Meety__DataProtection__KeysPath: /data/keys
+      # Abuse controls: optional code to start meetings, active-meeting cap, per-address rates.
+      Meety__Abuse__CreationCode: ${MEETY_CREATION_CODE:-}
+      Meety__Abuse__MaxActiveRooms: ${MEETY_MAX_ACTIVE_ROOMS:-100}
+      Meety__Abuse__CreatePerMinute: ${MEETY_RATE_CREATE_PER_MINUTE:-10}
+      Meety__Abuse__JoinPerMinute: ${MEETY_RATE_JOIN_PER_MINUTE:-60}
+      Meety__Abuse__IdentityPerMinute: ${MEETY_RATE_IDENTITY_PER_MINUTE:-30}
+      Meety__Abuse__FailedCodesPerQuarterHour: ${MEETY_CREATION_CODE_ATTEMPTS:-5}
     volumes:
       - app-keys:/data/keys
     ports:

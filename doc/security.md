@@ -39,6 +39,22 @@ Anyone who controls the web origin could serve modified client code.
 - Settings are validated at startup; validation messages name keys, never values.
 - LiveKit rooms are never auto-created; join tokens cannot create or configure rooms.
 
+## Abuse controls
+
+| Control | Default | Answer |
+|---|---|---|
+| Code to start meetings (`MEETY_CREATION_CODE`) | off | 403 `creation-code-required` / `creation-code-invalid`; after 5 wrong codes from one address within 15 minutes: 429 |
+| Meetings at the same time (`MEETY_MAX_ACTIVE_ROOMS`) | 100 | 503 `capacity-reached` |
+| Starting / joining / changing the name per address and minute | 10 / 60 / 30 | 429 `rate-limited` with `Retry-After` |
+| Participants per meeting (LiveKit `max_participants`) | 10 | 409 `conference-full` before joining; LiveKit refuses at connect time as well |
+
+Client addresses come from `X-Forwarded-For` only when the request arrives from
+a trusted proxy network (`MEETY_TRUSTED_PROXY_NETWORK`); otherwise the direct
+peer address counts. Behind NAT, many people can share one address. The limits
+are in memory and per app instance. The code is compared in constant time and
+never logged. **Set a code on any server reachable from the internet** until
+you are comfortable with anonymous meeting creation.
+
 ## Containers
 
 - The application image is chiseled (no shell, no package manager), runs as a

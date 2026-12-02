@@ -132,6 +132,30 @@ describe('ConferencePage', () => {
     ).toBeInTheDocument();
   });
 
+  it('tells the visitor when the meeting is full and keeps the pre-join screen', async () => {
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Carol' }),
+      [`GET /api/conferences/${key}`]: conference,
+      [`POST /api/conferences/${key}/join`]: () =>
+        new Response(
+          JSON.stringify({
+            type: 'urn:meety:conference-full',
+            title: 'Meeting full',
+            detail: 'The meeting is full. Try again later.',
+          }),
+          { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+        ),
+    });
+
+    render(<ConferencePage conferenceKey={key} createSession={() => new FakeSession()} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Join meeting' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The meeting is full. Try again later.',
+    );
+    expect(screen.getByRole('button', { name: 'Join meeting' })).toBeEnabled();
+  });
+
   it('asks for the name again when the server no longer has it', async () => {
     mockApi({
       'GET /api/identity': () => json({ displayName: 'Alice' }),

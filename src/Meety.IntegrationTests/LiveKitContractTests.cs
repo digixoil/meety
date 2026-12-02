@@ -76,6 +76,33 @@ public sealed class LiveKitContractTests(LiveKitServer server) : IClassFixture<L
     }
 
     [Fact]
+    public async Task Occupancy_OfANewRoom_IsEmptyWithTheServerLimit_AndNullWhenMissing()
+    {
+        server.SkipIfUnavailable();
+        using HttpClient http = new();
+        string key = InvitationKey.Create();
+        await Client(http).CreateRoomAsync(key, Ct);
+
+        RoomOccupancy? occupancy = await Client(http).GetOccupancyAsync(key, Ct);
+
+        Assert.Equal(new RoomOccupancy(0, LiveKitServer.MaxParticipants), occupancy);
+        Assert.False(occupancy!.IsFull);
+        Assert.Null(await Client(http).GetOccupancyAsync(InvitationKey.Create(), Ct));
+    }
+
+    [Fact]
+    public async Task CountRooms_IncludesACreatedRoom()
+    {
+        server.SkipIfUnavailable();
+        using HttpClient http = new();
+        int before = await Client(http).CountRoomsAsync(Ct);
+
+        await Client(http).CreateRoomAsync(InvitationKey.Create(), Ct);
+
+        Assert.True(await Client(http).CountRoomsAsync(Ct) >= before + 1);
+    }
+
+    [Fact]
     public async Task RoomExists_NeverCreated_IsFalse()
     {
         server.SkipIfUnavailable();

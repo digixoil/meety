@@ -1,3 +1,4 @@
+using Meety.Server.Api;
 using Meety.Server.Hosting;
 using Meety.Server.Identity;
 using Meety.Server.Media;
@@ -10,30 +11,90 @@ public sealed record ConferenceResponse(string Key, string Url);
 
 public sealed record JoinResponse(string ServerUrl, string AccessToken, string ParticipantId, string DisplayName);
 
+/// <summary>Optional body of <c>POST /api/conferences</c>.</summary>
+public sealed record CreateConferenceRequest(string? CreationCode);
+
+/// <summary>What the browser needs to know before offering to start a meeting.</summary>
+public sealed record FeaturesResponse(bool CreationCodeRequired);
+
 public static class ConferenceEndpoints
 {
     public static RouteGroupBuilder MapConferenceEndpoints(this RouteGroupBuilder api)
     {
         RouteGroupBuilder group = api.MapGroup("/conferences").WithTags("Conferences");
 
-        group.MapPost("/", CreateAsync);
+        group.MapPost("/", CreateAsync).RequireRateLimiting(RateLimitPolicies.Create);
         group.MapGet("/{key}", GetAsync);
-        group.MapPost("/{key}/join", JoinAsync);
+        group.MapPost("/{key}/join", JoinAsync).RequireRateLimiting(RateLimitPolicies.Join);
+        api.MapGet("/features", (CreationCodeGuard guard) => TypedResults.Ok(new FeaturesResponse(guard.Required)));
 
         return api;
     }
 
     internal static async Task<Results<Created<ConferenceResponse>, ProblemHttpResult>> CreateAsync(
-        HttpContext context, VisitorIdentity identity, ILiveKitRooms rooms, IOptions<MeetyOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
+        HttpContext context, VisitorIdentity identity, CreationCodeGuard codes, ILiveKitRooms rooms,
+        IOptions<MeetyOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
+        // Optional JSON body, read here: a declared optional body would make routing skip this
+        // endpoint for requests without a content type (the API middleware already enforces JSON).
+        CreateConferenceRequest? request = null;
+        if (context.Request.ContentLength > 0 || context.Request.Headers.TransferEncoding.Count > 0)
+        {
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<CreateConferenceRequest>(cancellationToken).ConfigureAwait(false);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid request body");
+            }
+        }
+
         if (identity.GetDisplayName(context) is null)
         {
             return NameRequired();
         }
 
+        ILogger logger = loggers.CreateLogger(typeof(ConferenceEndpoints));
+        if (codes.Required)
+        {
+            string client = RateLimitPolicies.ClientKey(context);
+            if (codes.IsLockedOut(client))
+            {
+                logger.CreationCodeLockedOut();
+                return TypedResults.Problem(
+                    statusCode: StatusCodes.Status429TooManyRequests, title: "Too many wrong codes",
+                    detail: "Too many wrong codes. Try again in 15 minutes.", type: RateLimitPolicies.RateLimitedType);
+            }
+
+            if (string.IsNullOrWhiteSpace(request?.CreationCode))
+            {
+                return TypedResults.Problem(
+                    statusCode: StatusCodes.Status403Forbidden, title: "Code required",
+                    detail: "Starting a meeting on this server needs a code.", type: "urn:meety:creation-code-required");
+            }
+
+            if (!codes.Check(client, request.CreationCode))
+            {
+                logger.CreationCodeRejected();
+                return TypedResults.Problem(
+                    statusCode: StatusCodes.Status403Forbidden, title: "Wrong code",
+                    detail: "The code is not correct.", type: "urn:meety:creation-code-invalid");
+            }
+        }
+
         string key = InvitationKey.Create();
         try
         {
+            int cap = options.Value.Abuse.MaxActiveRooms;
+            if (cap > 0 && await rooms.CountRoomsAsync(cancellationToken).ConfigureAwait(false) >= cap)
+            {
+                logger.ActiveRoomCapReached(cap);
+                return TypedResults.Problem(
+                    statusCode: StatusCodes.Status503ServiceUnavailable, title: "Too many meetings",
+                    detail: "Too many meetings are running right now. Try again later.", type: "urn:meety:capacity-reached");
+            }
+
             await rooms.CreateRoomAsync(RoomName.For(key), cancellationToken).ConfigureAwait(false);
         }
         catch (LiveKitUnavailableException)
@@ -41,7 +102,7 @@ public static class ConferenceEndpoints
             return MediaUnavailable();
         }
 
-        loggers.CreateLogger(typeof(ConferenceEndpoints)).ConferenceCreated();
+        logger.ConferenceCreated();
         return TypedResults.Created($"/api/conferences/{key}", new ConferenceResponse(key, InvitationUrl(options.Value, key)));
     }
 
@@ -83,9 +144,19 @@ public static class ConferenceEndpoints
         string room = RoomName.For(key);
         try
         {
-            if (!await rooms.RoomExistsAsync(room, cancellationToken).ConfigureAwait(false))
+            RoomOccupancy? occupancy = await rooms.GetOccupancyAsync(room, cancellationToken).ConfigureAwait(false);
+            if (occupancy is null)
             {
                 return NotFound();
+            }
+
+            // LiveKit enforces the limit at connect time but tells the browser only that the
+            // connection failed; checking here gives a clear answer (simultaneous joins still race).
+            if (occupancy.IsFull)
+            {
+                return TypedResults.Problem(
+                    statusCode: StatusCodes.Status409Conflict, title: "Meeting full",
+                    detail: "The meeting is full. Try again later.", type: "urn:meety:conference-full");
             }
         }
         catch (LiveKitUnavailableException)

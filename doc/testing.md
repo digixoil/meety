@@ -26,7 +26,10 @@ ci/e2e.sh -g S07                                 # one scenario
 ```
 
 `ci/e2e.sh` builds the `local-full` stack under the Compose project
-`meety-e2e`, runs Playwright in `mcr.microsoft.com/playwright` (same version as
+`meety-e2e` with short room timeouts (10 s empty, 5 s after the last person
+leaves), a 2-person cap and raised rate limits (all browsers share one
+address), and after the browser tests stops and starts LiveKit to check that
+the app reports not-ready, refuses to start meetings, and recovers. It runs Playwright in `mcr.microsoft.com/playwright` (same version as
 `src/Meety.E2E/package.json`; browsers and their system libraries included) on
 the host network, and removes the stack afterwards (`MEETY_E2E_KEEP_STACK=1`
 keeps it). An init script records every `getUserMedia`, `getDisplayMedia` and

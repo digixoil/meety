@@ -41,7 +41,9 @@ const endMessages: Record<EndReason, string> = {
   removed: 'You were removed from the meeting.',
   duplicate: 'You joined this meeting from another tab or device.',
   'connection-lost': 'The connection to the meeting was lost.',
-  failed: 'Joining the meeting failed.',
+  // LiveKit refuses a participant beyond the limit without telling the browser why; the server's
+  // full-room check covers joins more than a few seconds apart.
+  failed: 'Joining the meeting failed. The meeting may be full; try again in a moment.',
 };
 
 export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingViewProps) {

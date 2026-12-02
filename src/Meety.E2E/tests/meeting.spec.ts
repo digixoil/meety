@@ -295,3 +295,85 @@ test('Full view fills the window; controls float, fade and come back; captions s
   await bob.context.close();
 });
 
+// ---- Lifecycle and capacity: need the short room timeouts and the 2-person cap of ci/e2e.sh ----
+
+const emptyTimeout = Number(process.env.MEETY_E2E_EMPTY_TIMEOUT ?? 0);
+const departureTimeout = Number(process.env.MEETY_E2E_DEPARTURE_TIMEOUT ?? 0);
+const maxParticipants = Number(process.env.MEETY_E2E_MAX_PARTICIPANTS ?? 0);
+const shortTimeouts = emptyTimeout > 0 && departureTimeout > 0;
+const keyOf = (url: string) => new URL(url).pathname.split('/').pop()!;
+const conferenceStatus = async (page: import('@playwright/test').Page, key: string) =>
+  (await page.request.get(`/api/conferences/${key}`)).status();
+
+test('S14: a meeting nobody joins ends after the empty timeout; its link shows the unavailable page', async ({ browser }) => {
+  test.skip(!shortTimeouts, 'needs the short room timeouts of ci/e2e.sh');
+  const { context, page } = await newVisitor(browser);
+  const url = await startMeeting(page, 'Alice');
+  const key = keyOf(url);
+  expect(await conferenceStatus(page, key)).toBe(200);
+
+  await expect.poll(() => conferenceStatus(page, key), { timeout: (emptyTimeout + 30) * 1000, intervals: [1000] }).toBe(404);
+
+  await page.goto(url);
+  await expect(page.getByRole('heading', { name: 'This meeting is not available' })).toBeVisible();
+  await context.close();
+});
+
+test('S13: a meeting ends after everyone has left (departure timeout)', async ({ browser }) => {
+  test.skip(!shortTimeouts, 'needs the short room timeouts of ci/e2e.sh');
+  const alice = await newVisitor(browser);
+  const bob = await newVisitor(browser);
+  const url = await startMeeting(alice.page, 'Alice');
+  await enterMeeting(alice.page);
+  await joinFromLink(bob.page, url, 'Bob');
+  await enterMeeting(bob.page);
+
+  await alice.page.getByRole('button', { name: 'Leave' }).click();
+  await bob.page.getByRole('button', { name: 'Leave' }).click();
+  await expect(bob.page.getByRole('heading', { name: 'You left the meeting' })).toBeVisible();
+
+  await expect
+    .poll(() => conferenceStatus(bob.page, keyOf(url)), { timeout: (departureTimeout + 30) * 1000, intervals: [1000] })
+    .toBe(404);
+  await alice.context.close();
+  await bob.context.close();
+});
+
+test('S15/S16: a pre-join screen left open cannot revive an ended meeting', async ({ browser }) => {
+  test.skip(!shortTimeouts, 'needs the short room timeouts of ci/e2e.sh');
+  const { context, page } = await newVisitor(browser);
+  const url = await startMeeting(page, 'Alice');
+  const key = keyOf(url);
+  await expect.poll(() => conferenceStatus(page, key), { timeout: (emptyTimeout + 30) * 1000, intervals: [1000] }).toBe(404);
+
+  await page.getByRole('button', { name: 'Join meeting' }).click();
+
+  await expect(page.getByRole('heading', { name: 'This meeting is not available' })).toBeVisible();
+  expect(await conferenceStatus(page, key)).toBe(404); // not recreated
+  await context.close();
+});
+
+test('S17: a visitor beyond the participant cap is told the meeting is full', async ({ browser }) => {
+  test.skip(maxParticipants !== 2, 'needs the 2-person cap of ci/e2e.sh');
+  const alice = await newVisitor(browser);
+  const bob = await newVisitor(browser);
+  const carol = await newVisitor(browser);
+  const url = await startMeeting(alice.page, 'Alice');
+  await enterMeeting(alice.page);
+  await joinFromLink(bob.page, url, 'Bob');
+  await enterMeeting(bob.page);
+
+  await joinFromLink(carol.page, url, 'Carol');
+  // LiveKit reports participant counts a few seconds late; joins closer together than that are still
+  // refused by LiveKit, but only with the generic message.
+  await carol.page.waitForTimeout(5000);
+  await carol.page.getByRole('button', { name: 'Join meeting' }).click();
+
+  await expect(carol.page.getByRole('alert')).toHaveText('The meeting is full. Try again later.');
+  await expect(carol.page.getByRole('button', { name: 'Join meeting' })).toBeEnabled(); // can retry later
+  await expect(alice.page.getByRole('list', { name: 'Participants' }).getByRole('listitem')).toHaveCount(2);
+  await alice.context.close();
+  await bob.context.close();
+  await carol.context.close();
+});
+

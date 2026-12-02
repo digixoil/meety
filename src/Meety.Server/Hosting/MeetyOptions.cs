@@ -14,6 +14,33 @@ public sealed class MeetyOptions
     public ProxyOptions Proxy { get; set; } = new();
 
     public DataProtectionSettings DataProtection { get; set; } = new();
+
+    public AbuseOptions Abuse { get; set; } = new();
+}
+
+/// <summary>Protection against anonymous resource use: rate limits per client address, an optional
+/// code for starting meetings (joining with a link never needs it), and a cap on active meetings.</summary>
+public sealed class AbuseOptions
+{
+    public const int MinimumCreationCodeLength = 8;
+
+    /// <summary>When set, starting a meeting requires this code. Empty: anyone may start meetings.</summary>
+    public string CreationCode { get; set; } = string.Empty;
+
+    /// <summary>Most meetings that may exist at the same time; 0 disables the cap.</summary>
+    public int MaxActiveRooms { get; set; } = 100;
+
+    /// <summary>Meetings one client address may start per minute.</summary>
+    public int CreatePerMinute { get; set; } = 10;
+
+    /// <summary>Join requests (token issuance) per client address per minute.</summary>
+    public int JoinPerMinute { get; set; } = 60;
+
+    /// <summary>Display-name changes per client address per minute.</summary>
+    public int IdentityPerMinute { get; set; } = 30;
+
+    /// <summary>Wrong creation codes per client address per 15 minutes before further attempts are refused.</summary>
+    public int FailedCodesPerQuarterHour { get; set; } = 5;
 }
 
 /// <summary>Connection to the LiveKit server that belongs to this Meety stack.</summary>

@@ -97,4 +97,44 @@ public sealed class MeetyOptionsValidatorTests
         Assert.True(result.Failed);
         Assert.Contains("Meety:Proxy:TrustedNetworks:1", result.FailureMessage, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("short")]
+    [InlineData("   seven  ")]
+    public void Validate_ShortCreationCode_Fails(string code)
+    {
+        MeetyOptions options = Valid();
+        options.Abuse.CreationCode = code;
+
+        ValidateOptionsResult result = Validate(options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Meety:Abuse:CreationCode", result.FailureMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain(code.Trim(), result.FailureMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Validate_EmptyCreationCode_MeansOpen() => Assert.True(Validate(Valid()).Succeeded);
+
+    [Theory]
+    [InlineData("CreatePerMinute")]
+    [InlineData("JoinPerMinute")]
+    [InlineData("IdentityPerMinute")]
+    [InlineData("FailedCodesPerQuarterHour")]
+    public void Validate_ZeroRate_Fails(string key)
+    {
+        MeetyOptions options = Valid();
+        typeof(AbuseOptions).GetProperty(key)!.SetValue(options.Abuse, 0);
+
+        Assert.Contains($"Meety:Abuse:{key}", Validate(options).FailureMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Validate_NegativeRoomCap_Fails()
+    {
+        MeetyOptions options = Valid();
+        options.Abuse.MaxActiveRooms = -1;
+
+        Assert.True(Validate(options).Failed);
+    }
 }

@@ -17,6 +17,12 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Abuse controls: optional code to start meetings (joining with a link never
+  needs it; wrong codes lock an address out for 15 minutes), a cap on
+  meetings running at the same time, per-address rate limits for starting,
+  joining and changing the name (429 with `Retry-After`), and a clear "the
+  meeting is full" answer before joining a full meeting.
+
 - Full view: the meeting fills the whole window (button in the controls, Esc
   to leave). Tiles share the window in rows and columns chosen for its shape
   (side by side when wide, stacked in portrait); a focused video fills the

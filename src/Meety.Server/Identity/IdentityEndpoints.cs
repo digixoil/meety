@@ -1,3 +1,4 @@
+using Meety.Server.Api;
 using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Meety.Server.Identity;
@@ -24,13 +25,13 @@ public static class IdentityEndpoints
 
             identity.SetDisplayName(context, name);
             return TypedResults.Ok(new IdentityResponse(name));
-        });
+        }).RequireRateLimiting(RateLimitPolicies.Identity);
 
         group.MapDelete("/", (HttpContext context, VisitorIdentity identity) =>
         {
             identity.Clear(context);
             return TypedResults.NoContent();
-        });
+        }).RequireRateLimiting(RateLimitPolicies.Identity);
 
         return api;
     }

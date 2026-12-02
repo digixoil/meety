@@ -44,6 +44,29 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
             }
         }
 
+        AbuseOptions abuse = options.Abuse;
+        if (abuse.CreationCode.Length > 0 && abuse.CreationCode.Trim().Length < AbuseOptions.MinimumCreationCodeLength)
+        {
+            failures.Add($"Meety:Abuse:CreationCode must be empty or at least {AbuseOptions.MinimumCreationCodeLength} characters.");
+        }
+
+        if (abuse.MaxActiveRooms < 0)
+        {
+            failures.Add("Meety:Abuse:MaxActiveRooms must be 0 (no cap) or more.");
+        }
+
+        foreach ((string key, int value) in (ReadOnlySpan<(string, int)>)[
+            ("CreatePerMinute", abuse.CreatePerMinute),
+            ("JoinPerMinute", abuse.JoinPerMinute),
+            ("IdentityPerMinute", abuse.IdentityPerMinute),
+            ("FailedCodesPerQuarterHour", abuse.FailedCodesPerQuarterHour)])
+        {
+            if (value < 1)
+            {
+                failures.Add($"Meety:Abuse:{key} must be at least 1.");
+            }
+        }
+
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 

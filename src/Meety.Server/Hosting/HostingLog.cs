@@ -21,6 +21,15 @@ internal static partial class HostingLog
     [LoggerMessage(EventId = 1301, Level = LogLevel.Information, Message = "Join token issued")]
     public static partial void JoinTokenIssued(this ILogger logger);
 
+    [LoggerMessage(EventId = 1302, Level = LogLevel.Warning, Message = "Wrong creation code")]
+    public static partial void CreationCodeRejected(this ILogger logger);
+
+    [LoggerMessage(EventId = 1303, Level = LogLevel.Warning, Message = "Creation refused: too many wrong codes from this client")]
+    public static partial void CreationCodeLockedOut(this ILogger logger);
+
+    [LoggerMessage(EventId = 1304, Level = LogLevel.Warning, Message = "Creation refused: {Cap} meetings already active")]
+    public static partial void ActiveRoomCapReached(this ILogger logger, int cap);
+
     [LoggerMessage(EventId = 1400, Level = LogLevel.Warning, Message = "LiveKit {Operation} failed with status {StatusCode}")]
     public static partial void LiveKitCallFailed(this ILogger logger, string operation, int statusCode);
 

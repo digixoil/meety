@@ -47,6 +47,8 @@ builder.Services.AddProblemDetails();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<VisitorIdentity>();
 builder.Services.AddSingleton<LiveKitAccessTokens>();
+builder.Services.AddSingleton<CreationCodeGuard>();
+builder.Services.AddMeetyRateLimits(settings.Abuse);
 builder.Services.AddHttpClient<ILiveKitRooms, LiveKitRoomClient>(LiveKitRoomClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(5));
 builder.Services.AddHttpClient(LiveKitHealthCheck.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(3));
 builder.Services.AddHealthChecks()
@@ -74,6 +76,7 @@ app.UseStaticFiles(new StaticFileOptions
 });
 
 app.UseMiddleware<ApiProtectionMiddleware>();
+app.UseRateLimiter();
 
 app.MapDiagnosticsEndpoints();
 app.MapGroup("/api")

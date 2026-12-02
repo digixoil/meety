@@ -16,6 +16,12 @@ public sealed class LiveKitUnavailableException : Exception
     public LiveKitUnavailableException(string message, Exception innerException) : base(message, innerException) { }
 }
 
+/// <summary>Occupancy of an existing room. MaxParticipants 0 means no limit.</summary>
+public sealed record RoomOccupancy(int Participants, int MaxParticipants)
+{
+    public bool IsFull => MaxParticipants > 0 && Participants >= MaxParticipants;
+}
+
 /// <summary>The room operations Meety needs. LiveKit is authoritative for room existence.</summary>
 public interface ILiveKitRooms
 {
@@ -23,6 +29,12 @@ public interface ILiveKitRooms
     Task CreateRoomAsync(string name, CancellationToken cancellationToken);
 
     Task<bool> RoomExistsAsync(string name, CancellationToken cancellationToken);
+
+    /// <summary>Occupancy of the room, or null when it does not exist.</summary>
+    Task<RoomOccupancy?> GetOccupancyAsync(string name, CancellationToken cancellationToken);
+
+    /// <summary>Number of rooms that currently exist.</summary>
+    Task<int> CountRoomsAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>RoomService over Twirp JSON (<c>POST /twirp/livekit.RoomService/{Method}</c>).
@@ -43,6 +55,22 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
         using HttpResponseMessage response = await SendAsync("ListRooms", new ListRoomsRequest([name]), cancellationToken).ConfigureAwait(false);
         ListRoomsResponse? body = await response.Content.ReadFromJsonAsync<ListRoomsResponse>(cancellationToken).ConfigureAwait(false);
         return body?.Rooms?.Any(room => string.Equals(room.Name, name, StringComparison.Ordinal)) == true;
+    }
+
+    public async Task<RoomOccupancy?> GetOccupancyAsync(string name, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        using HttpResponseMessage response = await SendAsync("ListRooms", new ListRoomsRequest([name]), cancellationToken).ConfigureAwait(false);
+        ListRoomsResponse? body = await response.Content.ReadFromJsonAsync<ListRoomsResponse>(cancellationToken).ConfigureAwait(false);
+        RoomInfo? room = body?.Rooms?.FirstOrDefault(room => string.Equals(room.Name, name, StringComparison.Ordinal));
+        return room is null ? null : new RoomOccupancy(room.NumParticipants, room.MaxParticipants);
+    }
+
+    public async Task<int> CountRoomsAsync(CancellationToken cancellationToken)
+    {
+        using HttpResponseMessage response = await SendAsync("ListRooms", new ListRoomsRequest([]), cancellationToken).ConfigureAwait(false);
+        ListRoomsResponse? body = await response.Content.ReadFromJsonAsync<ListRoomsResponse>(cancellationToken).ConfigureAwait(false);
+        return body?.Rooms?.Count ?? 0;
     }
 
     private async Task<HttpResponseMessage> SendAsync<TRequest>(string method, TRequest request, CancellationToken cancellationToken)
@@ -84,5 +112,8 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
 
     private sealed record ListRoomsResponse([property: JsonPropertyName("rooms")] IReadOnlyList<RoomInfo>? Rooms);
 
-    private sealed record RoomInfo([property: JsonPropertyName("name")] string? Name);
+    private sealed record RoomInfo(
+        [property: JsonPropertyName("name")] string? Name,
+        [property: JsonPropertyName("num_participants")] int NumParticipants,
+        [property: JsonPropertyName("max_participants")] int MaxParticipants);
 }

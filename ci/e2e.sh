@@ -16,6 +16,11 @@ project="meety-e2e"
 # The browsers run in a container on the Docker host network, where loopback reaches the published
 # media ports; a browser on the host OS needs the LAN address instead (deploy/compose/set-local-ip.sh).
 export MEETY_RTC_NODE_IP=127.0.0.1 MEETY_RTC_BIND=127.0.0.1
+# Short room timeouts and a 2-person cap make lifecycle and capacity observable in tests; the whole
+# browser container shares one address, so the per-address rate limits are raised.
+export MEETY_ROOM_EMPTY_TIMEOUT=10 MEETY_ROOM_DEPARTURE_TIMEOUT=5 MEETY_ROOM_MAX_PARTICIPANTS=2
+export MEETY_RATE_CREATE_PER_MINUTE=1000 MEETY_RATE_JOIN_PER_MINUTE=1000 MEETY_RATE_IDENTITY_PER_MINUTE=1000
+api="http://127.0.0.1:${MEETY_APP_PORT:-8080}"
 
 compose() {
   docker compose --project-directory "$compose_dir" --env-file "$compose_dir/presets/local-full.env.example" \
@@ -36,8 +41,34 @@ printf '\n== stack up (local-full, built from this checkout)\n'
 compose up -d --build --wait
 
 printf '\n== playwright %s\n' "$playwright_version"
+status=0
 docker run --rm --network host --ipc host \
   -v "$e2e_dir:$e2e_dir" -w "$e2e_dir" \
-  -e CI="${CI:-}" -e MEETY_E2E_BASE_URL="${MEETY_E2E_BASE_URL:-http://127.0.0.1:8080}" \
+  -e CI="${CI:-}" -e MEETY_E2E_BASE_URL="${MEETY_E2E_BASE_URL:-$api}" \
+  -e MEETY_E2E_SHOTS="${MEETY_E2E_SHOTS:-}" \
+  -e MEETY_E2E_EMPTY_TIMEOUT="$MEETY_ROOM_EMPTY_TIMEOUT" \
+  -e MEETY_E2E_DEPARTURE_TIMEOUT="$MEETY_ROOM_DEPARTURE_TIMEOUT" \
+  -e MEETY_E2E_MAX_PARTICIPANTS="$MEETY_ROOM_MAX_PARTICIPANTS" \
   "mcr.microsoft.com/playwright:v${playwright_version}-noble" \
-  npx playwright test "$@"
+  npx playwright test "$@" || status=$?
+
+# LiveKit restart (skipped when only selected tests run): the app reports not ready and refuses to
+# start meetings while LiveKit is down, and recovers without a restart of its own.
+if [ "$#" -eq 0 ]; then
+  printf '\n== resilience: LiveKit restart\n'
+  jar="$(mktemp)"
+  http() { curl -s -o /dev/null -w '%{http_code}' -c "$jar" -b "$jar" -H "Origin: $api" "$@"; }
+  expect() { if [ "$2" = "$3" ]; then echo "ok    $1 ($3)"; else echo "FAIL  $1: expected $2, got $3"; status=1; fi; }
+  http -X PUT -H 'Content-Type: application/json' -d '{"displayName":"Resilience check"}' "$api/api/identity" >/dev/null
+  compose stop livekit >/dev/null 2>&1
+  expect "ready while LiveKit is down" 503 "$(http "$api/health/ready")"
+  expect "start while LiveKit is down" 503 "$(http -X POST "$api/api/conferences")"
+  expect "app still alive" 200 "$(http "$api/health/live")"
+  compose start livekit >/dev/null 2>&1
+  for _ in $(seq 1 30); do [ "$(http "$api/health/ready")" = 200 ] && break; sleep 1; done
+  expect "ready after LiveKit is back" 200 "$(http "$api/health/ready")"
+  expect "start after LiveKit is back" 201 "$(http -X POST "$api/api/conferences")"
+  rm -f "$jar"
+fi
+
+exit "$status"

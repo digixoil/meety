@@ -1,5 +1,5 @@
-import { useId, useState, type FormEvent } from 'react';
-import { api, describeError } from '../api';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { api, ApiError, describeError, ProblemTypes } from '../api';
 import { NameForm } from '../components/NameForm';
 import { PageHeading } from '../components/PageHeading';
 import { useIdentity } from '../identity';
@@ -10,14 +10,37 @@ export function HomePage() {
   const [editing, setEditing] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [codeNeeded, setCodeNeeded] = useState(false);
+  const [code, setCode] = useState('');
+  const codeId = useId();
 
-  async function start() {
+  // Some servers require a code to start meetings (joining with a link never needs one).
+  useEffect(() => {
+    let active = true;
+    api
+      .getFeatures()
+      .then((features) => active && setCodeNeeded(features.creationCodeRequired))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function start(event?: FormEvent) {
+    event?.preventDefault();
+    if (codeNeeded && code.trim() === '') {
+      setError('Enter the code to start a meeting.');
+      return;
+    }
     setStarting(true);
     setError(null);
     try {
-      const conference = await api.createConference();
+      const conference = await api.createConference(codeNeeded ? code : undefined);
       navigate(`/conference/${conference.key}`);
     } catch (caught) {
+      if (caught instanceof ApiError && caught.type === ProblemTypes.creationCodeRequired) {
+        setCodeNeeded(true);
+      }
       setError(describeError(caught));
       setStarting(false);
     }
@@ -68,11 +91,28 @@ export function HomePage() {
               Forget me
             </button>
           </p>
-          <div className="actions">
-            <button type="button" onClick={() => void start()} disabled={starting}>
-              {starting ? 'Starting…' : 'Start a meeting'}
-            </button>
-          </div>
+          <form className="start-form" onSubmit={(event) => void start(event)} noValidate>
+            {codeNeeded && (
+              <div>
+                <label htmlFor={codeId}>Code to start a meeting</label>
+                <input
+                  id={codeId}
+                  type="password"
+                  value={code}
+                  autoComplete="off"
+                  onChange={(event) => setCode(event.target.value)}
+                />
+                <p className="hint">
+                  This server asks for a code to start meetings. Joining with a link needs none.
+                </p>
+              </div>
+            )}
+            <div className="actions">
+              <button type="submit" disabled={starting}>
+                {starting ? 'Starting…' : 'Start a meeting'}
+              </button>
+            </div>
+          </form>
           {error && (
             <p className="error" role="alert">
               {error}
