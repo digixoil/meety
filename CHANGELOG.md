@@ -17,6 +17,14 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Full view: the meeting fills the whole window (button in the controls, Esc
+  to leave). Tiles share the window in rows and columns chosen for its shape
+  (side by side when wide, stacked in portrait); a focused video fills the
+  window. Controls float over the video, fade after 3 seconds and return when
+  the pointer moves near the bottom, on touch, or when a control gets keyboard
+  focus; the cursor hides with them. Captions, "Show all" and notices stay
+  inside the window and never under the controls.
+
 - Meeting screen: participant grid with names, speaking and muted indicators,
   microphone, camera and screen-share toggles that release the device when
   turned off, copy link, leave, reconnecting banner, "Turn on sound" when

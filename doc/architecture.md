@@ -121,6 +121,12 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   thumbnails. The rules live in `src/meeting/layout.ts`: a manual pick wins
   while its tile exists, a remote screen share is focused automatically unless
   the user sent it back to the grid, and a vanished tile is never focused.
+- Full view: the meeting section covers the window (`position: fixed`, page
+  scrolling locked). `src/meeting/gridShape.ts` picks columns and rows that
+  give the largest 16:9 tiles for the window's shape; `useAutoHide` fades the
+  floating controls after 3 s and wakes them on pointer movement within
+  160 px of the bottom edge, on touch, or while they are hovered or focused.
+  Esc leaves the focused video first, then full view.
 - Blocked autoplay shows a "Turn on sound" button; device errors (denied, not
   found, in use) are explained without leaving the meeting.
 

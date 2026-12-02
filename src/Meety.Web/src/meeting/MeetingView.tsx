@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { PageHeading } from '../components/PageHeading';
+import { gridShape } from './gridShape';
 import {
   focusedKey,
   noFocusChoice,
@@ -11,6 +12,8 @@ import {
 import {
   CameraIcon,
   CheckIcon,
+  CollapseIcon,
+  ExpandIcon,
   LeaveIcon,
   LinkIcon,
   MicrophoneIcon,
@@ -18,6 +21,8 @@ import {
 } from './Icons';
 import { AudioSink, VideoView } from './Media';
 import type { EndReason, MeetingSession } from './session';
+import { useAutoHide } from './useAutoHide';
+import { useWindowSize } from './useWindowSize';
 import { useMeeting } from './useMeeting';
 
 interface MeetingViewProps {
@@ -49,16 +54,34 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
     setFocusChoice((choice) => showAll(tileList(session.snapshot.participants), choice));
   const focus = (key: string) => setFocusChoice((choice) => ({ ...choice, manual: key }));
 
-  // Esc returns from the focused view to the grid (same rule as "Show all").
+  // Full view: the meeting fills the window; controls float over it and fade when idle.
+  const [fullView, setFullView] = useState(false);
+  const controlsRef = useRef<HTMLDivElement>(null);
+  const inMeeting = !(meeting.status === 'disconnected' && meeting.endReason);
+  const controlsVisible = useAutoHide(fullView && inMeeting, controlsRef);
+  const windowSize = useWindowSize();
+
+  // The page behind must not scroll while the meeting covers it.
   useEffect(() => {
-    if (focused === null) return;
+    if (!fullView || !inMeeting) return;
+    document.documentElement.classList.add('meety-full-view');
+    return () => document.documentElement.classList.remove('meety-full-view');
+  }, [fullView, inMeeting]);
+
+  // Esc undoes one layer at a time: first the focused video, then full view.
+  useEffect(() => {
+    if (focused === null && !fullView) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape')
+      if (event.key !== 'Escape') return;
+      if (focused !== null) {
         setFocusChoice((choice) => showAll(tileList(session.snapshot.participants), choice));
+      } else {
+        setFullView(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [focused, session]);
+  }, [focused, fullView, session]);
 
   if (meeting.status === 'disconnected' && meeting.endReason) {
     const reason = meeting.endReason;
@@ -98,32 +121,47 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
   }
 
   return (
-    <section className="meeting" aria-label="Meeting">
+    <section
+      className={[
+        'meeting',
+        fullView ? 'full-view' : '',
+        fullView && !controlsVisible ? 'idle' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      aria-label="Meeting"
+    >
       <h1 className="visually-hidden">Meeting</h1>
-      <div aria-live="polite" className="status-line">
-        {meeting.status === 'connecting' && <p>Connecting…</p>}
-        {meeting.status === 'reconnecting' && (
-          <p className="notice">Connection lost. Reconnecting…</p>
+      <div className="banners">
+        <div aria-live="polite" className="status-line">
+          {meeting.status === 'connecting' && <p>Connecting…</p>}
+          {meeting.status === 'reconnecting' && (
+            <p className="notice">Connection lost. Reconnecting…</p>
+          )}
+        </div>
+        {!meeting.canPlayAudio && (
+          <div className="notice" role="alert">
+            <p>Your browser blocked sound from the meeting.</p>
+            <button type="button" onClick={() => void session.startAudio()}>
+              Turn on sound
+            </button>
+          </div>
+        )}
+        {meeting.deviceError && (
+          <div className="notice" role="alert">
+            <p>{meeting.deviceError}</p>
+            <button type="button" className="secondary" onClick={() => session.clearDeviceError()}>
+              Dismiss
+            </button>
+          </div>
         )}
       </div>
-      {!meeting.canPlayAudio && (
-        <div className="notice" role="alert">
-          <p>Your browser blocked sound from the meeting.</p>
-          <button type="button" onClick={() => void session.startAudio()}>
-            Turn on sound
-          </button>
-        </div>
-      )}
-      {meeting.deviceError && (
-        <div className="notice" role="alert">
-          <p>{meeting.deviceError}</p>
-          <button type="button" className="secondary" onClick={() => session.clearDeviceError()}>
-            Dismiss
-          </button>
-        </div>
-      )}
       {focused === null ? (
-        <ul className="grid" aria-label="Participants">
+        <ul
+          className="grid"
+          aria-label="Participants"
+          style={gridStyle(gridShape(tiles.length, windowSize.width / windowSize.height))}
+        >
           {tiles.map((tile) => (
             <Tile key={tile.key} tile={tile} onFocus={() => focus(tile.key)} />
           ))}
@@ -152,7 +190,12 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
       {remoteAudio.map((media) => (
         <AudioSink key={media.id} media={media} />
       ))}
-      <div className="controls" role="toolbar" aria-label="Meeting controls">
+      <div
+        ref={controlsRef}
+        className={controlsVisible ? 'controls' : 'controls hidden'}
+        role="toolbar"
+        aria-label="Meeting controls"
+      >
         <Toggle
           label="Microphone"
           icon={(on) => <MicrophoneIcon off={!on} />}
@@ -182,6 +225,16 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
           onClick={() => void copyLink()}
         >
           {copied ? <CheckIcon /> : <LinkIcon />}
+        </button>
+        <button
+          type="button"
+          className={fullView ? 'icon-button toggle on' : 'icon-button'}
+          aria-label="Full view"
+          aria-pressed={fullView}
+          title={fullView ? 'Exit full view (Esc)' : 'Full view: use the whole window'}
+          onClick={() => setFullView((on) => !on)}
+        >
+          {fullView ? <CollapseIcon /> : <ExpandIcon />}
         </button>
         <button
           type="button"
@@ -293,6 +346,10 @@ function Tile({
       </span>
     </Element>
   );
+}
+
+function gridStyle(shape: { columns: number; rows: number }): CSSProperties {
+  return { '--columns': shape.columns, '--rows': shape.rows } as CSSProperties;
 }
 
 function initials(name: string): string {

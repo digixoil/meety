@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expectNoMediaAccess, watchMediaDevices } from '../test-utils';
 import { FakeSession, participant } from './fakeSession';
@@ -302,5 +302,141 @@ describe('VideoView attachment', () => {
     }
 
     expect(attach).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MeetingView full view', () => {
+  const media = (id: string) => ({ id, attach: () => () => undefined });
+  const two = {
+    status: 'connected' as const,
+    participants: [
+      participant({ id: 'me', name: 'Alice', isLocal: true }),
+      participant({ id: 'p2', name: 'Bob', camera: media('bob-cam') }),
+    ],
+  };
+  const controls = () => screen.getByRole('toolbar', { name: 'Meeting controls' });
+  const meetingSection = () => screen.getByRole('region', { name: 'Meeting' });
+  const moveMouse = (clientY: number) => fireEvent.mouseMove(window, { clientY });
+
+  beforeEach(() => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('toggles full view and locks page scrolling while it is on', () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(two));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
+    expect(meetingSection()).toHaveClass('full-view');
+    expect(screen.getByRole('button', { name: 'Full view' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(document.documentElement).toHaveClass('meety-full-view');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
+    expect(meetingSection()).not.toHaveClass('full-view');
+    expect(document.documentElement).not.toHaveClass('meety-full-view');
+  });
+
+  it('fades the controls after inactivity and wakes them near the bottom edge only', () => {
+    vi.useFakeTimers();
+    const { session } = renderMeeting();
+    act(() => session.emit(two));
+    fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
+    fireEvent.mouseLeave(controls());
+
+    act(() => vi.advanceTimersByTime(3100));
+    expect(controls()).toHaveClass('hidden');
+    expect(meetingSection()).toHaveClass('idle');
+
+    act(() => moveMouse(100)); // top of the window: stays hidden
+    expect(controls()).toHaveClass('hidden');
+
+    act(() => moveMouse(760)); // near the bottom: back
+    expect(controls()).not.toHaveClass('hidden');
+    expect(meetingSection()).not.toHaveClass('idle');
+
+    act(() => vi.advanceTimersByTime(3100));
+    expect(controls()).toHaveClass('hidden');
+
+    act(() => {
+      fireEvent.touchStart(window);
+    });
+    expect(controls()).not.toHaveClass('hidden');
+  });
+
+  it('keeps the controls while the pointer is over them or a control has keyboard focus', () => {
+    vi.useFakeTimers();
+    const { session } = renderMeeting();
+    act(() => session.emit(two));
+    fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
+
+    fireEvent.mouseEnter(controls());
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(controls()).not.toHaveClass('hidden');
+
+    fireEvent.mouseLeave(controls());
+    act(() => vi.advanceTimersByTime(3100));
+    expect(controls()).toHaveClass('hidden');
+
+    act(() => screen.getByRole('button', { name: 'Camera: off' }).focus());
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(controls()).not.toHaveClass('hidden');
+  });
+
+  it('never hides the controls outside full view', () => {
+    vi.useFakeTimers();
+    const { session } = renderMeeting();
+    act(() => session.emit(two));
+
+    act(() => vi.advanceTimersByTime(10_000));
+
+    expect(controls()).not.toHaveClass('hidden');
+  });
+
+  it('Escape leaves the focused video first, then full view', () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(two));
+    fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Focus Bob' }));
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('list', { name: 'Participants' })).toBeInTheDocument();
+    expect(meetingSection()).toHaveClass('full-view');
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(meetingSection()).not.toHaveClass('full-view');
+  });
+
+  it('sizes the grid so all tiles fit without scrolling', () => {
+    const { session } = renderMeeting();
+    act(() =>
+      session.emit({
+        status: 'connected',
+        participants: ['a', 'b', 'c', 'd', 'e'].map((id) => participant({ id, name: id })),
+      }),
+    );
+
+    const grid = screen.getByRole('list', { name: 'Participants' });
+    // jsdom window: 1024 x 800 (innerHeight set above)
+    const columns = Number(grid.style.getPropertyValue('--columns'));
+    const rows = Number(grid.style.getPropertyValue('--rows'));
+    expect(columns * rows).toBeGreaterThanOrEqual(5);
+    expect(columns).toBe(2); // 1024 x 800 is nearly square: 2 x 3 gives the largest tiles
+  });
+
+  it('releases the page when the meeting ends while in full view', () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(two));
+    fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
+
+    act(() => session.emit({ status: 'disconnected', endReason: 'connection-lost' }));
+
+    expect(document.documentElement).not.toHaveClass('meety-full-view');
+    expect(screen.getByRole('alert')).toHaveTextContent('connection to the meeting was lost');
   });
 });

@@ -229,3 +229,69 @@ test('Video is not reloaded when other state changes (no flicker while people ta
   await bob.context.close();
 });
 
+test('Full view fills the window; controls float, fade and come back; captions stay inside', async ({ browser }) => {
+  const alice = await newVisitor(browser);
+  const bob = await newVisitor(browser);
+  const url = await startMeeting(alice.page, 'Alice');
+  await enterMeeting(alice.page);
+  await joinFromLink(bob.page, url, 'Bob');
+  await enterMeeting(bob.page);
+  await bob.page.getByRole('button', { name: 'Camera: off' }).click();
+  await expectVideoPlaying(alice.page, 'Bob');
+  const page = alice.page;
+  const shots = process.env.MEETY_E2E_SHOTS ?? 'test-results';
+
+  const inside = async (selector: string) => {
+    const viewport = page.viewportSize()!;
+    for (const box of await page.locator(selector).evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().toJSON() as DOMRect),
+    )) {
+      if (box.left < 0 || box.top < 0 || box.right > viewport.width + 0.5 || box.bottom > viewport.height + 0.5) return false;
+    }
+    return true;
+  };
+
+  for (const viewport of [
+    { width: 1280, height: 720 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.getByRole('button', { name: 'Full view' }).click();
+    const meeting = page.getByRole('region', { name: 'Meeting' });
+    await expect(meeting).toHaveClass(/full-view/);
+    expect(await meeting.boundingBox()).toEqual({ x: 0, y: 0, ...viewport });
+    expect(await inside('.tile-name')).toBe(true);
+    await page.screenshot({ path: `${shots}/full-grid-${viewport.width}.png` });
+
+    await page.getByRole('button', { name: 'Focus Bob' }).click();
+    const main = page.getByRole('group', { name: 'Focused video' });
+    const box = (await main.boundingBox())!;
+    expect(box.width * box.height).toBeGreaterThan(0.95 * viewport.width * viewport.height);
+    await expectVideoPlaying(page, 'Bob');
+    expect(await inside('.tile-name, .show-all')).toBe(true);
+
+    // Controls fade after inactivity (pointer away from them) and return near the bottom edge.
+    await page.mouse.move(viewport.width / 2, 10);
+    const controls = page.getByRole('toolbar', { name: 'Meeting controls' });
+    await expect(controls).toHaveCSS('opacity', '0', { timeout: 6000 });
+    await page.screenshot({ path: `${shots}/full-focus-idle-${viewport.width}.png` });
+    await page.mouse.move(viewport.width / 2, viewport.height - 40);
+    await expect(controls).toHaveCSS('opacity', '1');
+    // Visible controls never cover a caption.
+    const bar = (await controls.boundingBox())!;
+    for (const caption of await page.locator('.tile-name').all()) {
+      const c = await caption.boundingBox();
+      if (!c) continue;
+      const overlaps = c.x < bar.x + bar.width && c.x + c.width > bar.x && c.y < bar.y + bar.height && c.y + c.height > bar.y;
+      expect(overlaps, `caption "${await caption.innerText()}" ${JSON.stringify(c)} under controls ${JSON.stringify(bar)} at ${viewport.width}px`).toBe(false);
+    }
+    await page.screenshot({ path: `${shots}/full-focus-${viewport.width}.png` });
+
+    await page.keyboard.press('Escape'); // back to the grid
+    await page.keyboard.press('Escape'); // out of full view
+    await expect(meeting).not.toHaveClass(/full-view/);
+  }
+  await alice.context.close();
+  await bob.context.close();
+});
+
