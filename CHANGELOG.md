@@ -15,7 +15,9 @@ All notable changes are recorded here. The format follows
   ended, full, removed, connection lost) with rejoin.
 - Meeting controls as icon buttons (struck-through icon when a device is off;
   names and state stay available to screen readers, tooltips say what a click
-  does); speaking ring drawn inside tiles so thumbnails never clip it.
+  does); speaking ring drawn inside tiles so thumbnails never clip it; muted
+  shown as a red microphone badge; long names end in an ellipsis inside tiles
+  and thumbnails (full name as tooltip) and wrap elsewhere.
 - Focus view: click a video to enlarge it; the others float as thumbnails
   (a row below it on phones); click a thumbnail to switch, "Show all" or Esc to
   return; a remote screen share is focused automatically until sent back to

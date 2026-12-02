@@ -274,15 +274,17 @@ function Tile({
         content
       )}
       <span className="tile-name">
-        {tile.label}
+        <span className="tile-label" title={tile.label}>
+          {tile.label}
+        </span>
         {tile.kind === 'camera' && (
           <>
             <span className="visually-hidden">
               {participant.microphoneOn ? ', microphone on' : ', microphone off'}
             </span>
             {!participant.microphoneOn && (
-              <span className="muted-badge" aria-hidden="true">
-                muted
+              <span className="muted-badge" aria-hidden="true" title="Microphone off">
+                <MicrophoneIcon off />
               </span>
             )}
             {participant.isSpeaking && <span className="visually-hidden">, speaking</span>}

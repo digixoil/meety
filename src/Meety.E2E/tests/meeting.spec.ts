@@ -153,3 +153,42 @@ test('Focus: a remote video can be enlarged while the others float as thumbnails
   await bob.context.close();
 });
 
+test('Long names stay inside tiles, thumbnails and the page (desktop and phone width)', async ({ browser }) => {
+  const longName = 'W'.repeat(64); // 64 characters is the maximum; W is the widest letter
+  const alice = await newVisitor(browser);
+  const bob = await newVisitor(browser);
+  const url = await startMeeting(alice.page, longName);
+  await expect(alice.page.getByText('You will join as')).toBeVisible();
+  await enterMeeting(alice.page);
+  await joinFromLink(bob.page, url, 'Bob');
+  await enterMeeting(bob.page);
+
+  const page = alice.page;
+  const contained = async (caption: import('@playwright/test').Locator) => {
+    const tile = caption.locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " tile ")][1]');
+    const [c, t] = [await caption.boundingBox(), await tile.boundingBox()];
+    return c !== null && t !== null && c.x >= t.x - 0.5 && c.x + c.width <= t.x + t.width + 0.5;
+  };
+  const noSideScroll = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  const ownCaption = () => page.locator('.tile-name').filter({ hasText: longName });
+
+  for (const width of [1100, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    // Grid
+    await expect(ownCaption()).toBeVisible();
+    expect(await contained(ownCaption())).toBe(true);
+    expect(await noSideScroll()).toBe(true);
+    // Focus on Bob: the long name is in a thumbnail now
+    await page.getByRole('button', { name: 'Focus Bob' }).click();
+    const thumbCaption = page.getByRole('list', { name: 'Other participants' }).locator('.tile-name');
+    await expect(thumbCaption).toBeVisible();
+    expect(await contained(thumbCaption)).toBe(true);
+    expect(await noSideScroll()).toBe(true);
+    await page.screenshot({ path: `${process.env.MEETY_E2E_SHOTS ?? 'test-results'}/long-name-${width}.png` });
+    await page.getByRole('button', { name: 'Show all' }).click();
+  }
+  await expect(page.locator('.tile-label', { hasText: longName })).toHaveAttribute('title', `${longName} (you)`);
+  await alice.context.close();
+  await bob.context.close();
+});
+
