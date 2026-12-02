@@ -11,7 +11,8 @@
 | Stack | `ci/compose-check.sh`, manual smoke checks | Compose files and presets; running stack health | CI (config), developer (running) |
 | Accessibility | `src/Meety.E2E/tests/accessibility.spec.ts` (axe-core, WCAG 2.2 A/AA) | every screen at 1280x800 and 390x844; keyboard-only flow (S31) | `ci/e2e.sh` |
 | End-to-end | `src/Meety.E2E` (Playwright, Chromium with simulated camera and microphone) | real browsers against the running stack: no capture before an explicit action (incl. no device enumeration), audio and video between two visitors, device release on off and leave, creator leaves, reload resets devices, direct links, ended meetings | `ci/e2e.sh` (developer machine; CI integration planned) |
-| Manual | real devices and networks | permission dialogs, mobile browsers, NAT/TURN across networks | before releases |
+| Deployment check | `deploy/compose/verify.sh` | a running stack from its host: health, DNS, certificates, headers, media address and ports, API flow | after every deployment |
+| Manual | real devices and networks ([manual-testing.md](manual-testing.md)) | permission dialogs, mobile browsers, NAT/TURN across networks, restricted networks | before releases |
 
 Simulated media and mocks do not prove that real devices or internet paths
 work; releases include the manual checks.
@@ -36,7 +37,25 @@ the host network, and removes the stack afterwards (`MEETY_E2E_KEEP_STACK=1`
 keeps it). An init script records every `getUserMedia`, `getDisplayMedia` and
 `enumerateDevices` call and every captured track, so tests can assert both that
 nothing was requested and that tracks were really stopped. Scenario ids (S03,
-S04, ...) refer to the test scenario list.
+S04, ...) in test names refer to the project's test scenario list; the
+scenarios that only manual tests cover are described in
+[manual-testing.md](manual-testing.md).
+
+The pictures in `doc/images/` (dark color scheme) come from
+`tests/screenshots.spec.ts`, which runs only on request. Alice and Bob each get
+their own browser, whose simulated camera shows their avatar from
+`doc/images/source/` (how to replace one in its README; without one,
+Chromium's test pattern) and Bob's simulated microphone plays a generated speech-like sound so
+the speaking ring appears. Pictures and sound are converted at run time
+(`tests/fakeCamera.ts`); nothing large is committed.
+
+```sh
+MEETY_E2E_DOC_SHOTS=doc-shots ci/e2e.sh screenshots.spec.ts   # writes src/Meety.E2E/doc-shots/*.png
+```
+
+The files are written by the container's root user; copy them to
+`doc/images/` and remove the folder (for example with
+`docker run --rm -v "$PWD/src/Meety.E2E:/w" alpine rm -rf /w/doc-shots`).
 
 The .NET test projects use Microsoft.Testing.Platform (`src/global.json`); a run
 in which no test ran fails.
@@ -62,7 +81,9 @@ the contract tests are skipped locally; in CI (`CI` set) they fail instead.
 
 ## Stack smoke check
 
-After `docker compose up -d` with the `local-full` preset:
+After `docker compose up -d --wait` with any preset, `deploy/compose/verify.sh`
+checks the running stack ([deployment.md](deployment.md#verifying-a-deployment)).
+The same by hand with the `local-full` preset:
 
 ```sh
 curl -fsS http://127.0.0.1:8080/health/live

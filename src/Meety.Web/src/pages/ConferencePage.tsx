@@ -13,6 +13,7 @@ import { PageHeading } from '../components/PageHeading';
 import { useIdentity } from '../identity';
 import { LiveKitMeetingSession } from '../meeting/livekitSession';
 import { MeetingView } from '../meeting/MeetingView';
+import { unlockSounds } from '../meeting/sounds';
 import type { MeetingSession } from '../meeting/session';
 
 type Lookup =
@@ -60,6 +61,8 @@ export function ConferencePage({
   }, [conferenceKey]);
 
   async function join() {
+    // The click allows the meeting's notification sounds later (iOS Safari needs a gesture).
+    unlockSounds();
     setJoining(true);
     setJoinError(null);
     try {

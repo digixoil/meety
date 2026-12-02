@@ -1,0 +1,135 @@
+# Manual Testing and Test Lab
+
+Automated tests use simulated devices and one machine
+([testing.md](testing.md)). They cannot prove that real cameras, mobile
+browsers, home routers and restrictive networks work. This guide lists the
+manual checks for a release and describes a small test lab to run them
+repeatably.
+
+## What only manual tests cover
+
+| Id | Scenario | Pass when |
+| --- | --- | --- |
+| S21 | Fresh server start-up | `./verify.sh` reports 0 FAIL on the server |
+| S22 | Behind an existing Traefik | routes for `meet`, `rtc` and `turn` work; no second proxy on 80/443 |
+| S23 | Two different real networks | two devices on different networks (for example home broadband and mobile data) see and hear each other; the invitation link works across them |
+| S24 | Restricted network (UDP blocked) | a device without UDP still joins, over TCP 7881 or TURN over TLS on 443; the path used is recorded |
+| M1 | Real permission prompts | each browser asks only after a device is turned on; denying shows the explanation and the meeting continues |
+| M2 | Device release | turning a camera off turns its light off; leaving releases all devices |
+| M3 | Mobile layout | on a phone in portrait and landscape: controls reachable, captions readable, full view usable |
+| M4 | Screen sharing | desktop browsers share a screen, window and tab; "Stop sharing" in the browser ends it |
+| M5 | Audio quality | two people in different rooms talk for a minute: no echo, no dropouts |
+
+## Release checklist
+
+Run on a server deployment (`server-edge` or `server-standalone`) with the
+release image, after `./verify.sh` passes.
+
+| Check | Desktop Chrome or Edge | Desktop Firefox | Desktop Safari | Android Chrome | iOS Safari |
+| --- | --- | --- | --- | --- | --- |
+| Start a meeting (with the creation code, if set) | | | | | |
+| Join from the link on another device and network (S23) | | | | | |
+| Microphone on: the other side hears it; muted badge when off | | | | | |
+| Camera on and off: video appears; light goes off (M2) | | | | | |
+| Deny the camera once: explanation shown, meeting continues (M1) | | | | | |
+| Screen share and stop (M4) | | | | n/a | n/a |
+| Focus a video, full view, controls fade and return (M3) | | | | | |
+| Leave and rejoin; last person leaves, the link later shows "not available" | | | | | |
+
+Mark each cell pass, fail (with a note) or not run. Record the release
+version, the server, the networks and the date with the results.
+
+## Test lab
+
+A test lab is a fixed set of devices and networks, so that the same checks
+can be repeated for each release.
+
+```mermaid
+flowchart LR
+    subgraph Server["Server with Meety (public address)"]
+        S[Traefik + app + LiveKit]
+    end
+    subgraph NetA["Network A: home or office broadband"]
+        D1[Laptop: Chrome, Firefox]
+        D2[Mac: Safari]
+    end
+    subgraph NetB["Network B: mobile data"]
+        P1[Android phone]
+        P2[iPhone]
+    end
+    subgraph NetC["Network C: restricted (no UDP)"]
+        R[Laptop or VM with firewall rules]
+    end
+    D1 & D2 --- S
+    P1 & P2 --- S
+    R -- "TCP 7881 or TLS 443 only" --- S
+```
+
+### Devices
+
+| Device | Browsers | Notes |
+| --- | --- | --- |
+| Laptop or desktop (Windows or Linux) | Chrome or Edge, Firefox | camera with a visible light helps for M2 |
+| Mac | Safari | Safari's WebRTC differs most from Chromium |
+| Android phone | Chrome | check the system privacy switch for camera and microphone |
+| iPhone | Safari | iOS allows camera access only to the browser in front |
+
+### Networks
+
+| Network | How | Covers |
+| --- | --- | --- |
+| A: broadband | the usual home or office connection | baseline |
+| B: mobile data | phone with Wi-Fi off, or a laptop on the phone's hotspot | S23: a different network and NAT |
+| C: UDP blocked | firewall rules on one client (below), or a guest Wi-Fi that blocks UDP | S24 |
+| Same LAN as the server | a device in the server's own network | hairpin NAT or split DNS ([deployment.md](deployment.md#troubleshooting)) |
+
+### Network C: blocking UDP on a test client
+
+Block outgoing UDP except DNS on one machine, run the test, then remove the
+rules. Use a test machine or VM, not one that needs the network for other
+work while blocked.
+
+Linux:
+
+```sh
+sudo iptables -I OUTPUT -p udp ! --dport 53 -j REJECT          # no UDP except DNS
+# to also force TURN over TLS on 443, block WebRTC over TCP:
+sudo iptables -I OUTPUT -p tcp --dport 7881 -j REJECT
+# afterwards
+sudo iptables -D OUTPUT -p udp ! --dport 53 -j REJECT
+sudo iptables -D OUTPUT -p tcp --dport 7881 -j REJECT
+```
+
+Windows (PowerShell as administrator):
+
+```powershell
+New-NetFirewallRule -DisplayName "Test: block UDP" -Direction Outbound -Protocol UDP -RemotePort "1-52","54-65535" -Action Block
+New-NetFirewallRule -DisplayName "Test: block WebRTC TCP" -Direction Outbound -Protocol TCP -RemotePort 7881 -Action Block   # forces TURN/TLS
+Remove-NetFirewallRule -DisplayName "Test: block UDP", "Test: block WebRTC TCP"                                            # afterwards
+```
+
+Browser-only alternative: in Firefox, `about:config` →
+`media.peerconnection.ice.relay_only` = `true` forces every connection through
+TURN (set it back to `false` afterwards).
+
+### Seeing which path a call uses
+
+| Browser | Where | Look for |
+| --- | --- | --- |
+| Chrome, Edge | `chrome://webrtc-internals` (open before joining) | the selected candidate pair: local candidate type `host`/`srflx` = direct; `relay` = TURN, with `relayProtocol` `udp` or `tls`; protocol `tcp` to port 7881 = WebRTC over TCP |
+| Firefox | `about:webrtc` | "ICE stats": the nominated pair and its candidate types |
+
+Expected order: UDP 7882 when allowed; otherwise TCP 7881; otherwise TURN
+(UDP 3478, then TLS through `turn.<domain>:443`). Joining over TCP or TURN takes
+a few seconds longer.
+
+On the server, `docker compose logs livekit` shows each participant's
+connection; repeated `removing participant without connection` lines mean no
+path worked.
+
+## Recording results
+
+Keep one line per check with the release version, date, device and browser,
+network, result and the path seen (for S24). Failures go into an issue with the
+browser's WebRTC statistics, the LiveKit log lines around the attempt and the
+output of `./verify.sh`.

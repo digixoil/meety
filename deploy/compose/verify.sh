@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# Checks a running Meety stack from the host it runs on: containers, DNS, certificates, readiness,
+# version, security headers, signaling, the media address LiveKit advertises, media ports and an
+# API flow (name, start, join, cross-site refusal). Reads the addresses from .env; never prints
+# secrets. Prints PASS/FAIL/WARN/SKIP per check; exit code 0 only without FAIL.
+#
+# Usage (in deploy/compose, after `docker compose up -d --wait`):
+#   ./verify.sh
+# Not covered (needs other networks and real devices): doc/manual-testing.md.
+set -uo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")" || exit 2
+[ -f .env ] || { echo "no .env next to compose.yaml: copy a preset first (doc/deployment.md)"; exit 2; }
+
+fails=0
+warns=0
+pass() { printf 'PASS  %s\n' "$1"; }
+fail() { printf 'FAIL  %s\n' "$1"; fails=$((fails + 1)); }
+warn() { printf 'WARN  %s\n' "$1"; warns=$((warns + 1)); }
+skip() { printf 'SKIP  %s\n' "$1"; }
+check() { if [ "$1" = "$2" ]; then pass "$3"; else fail "$4"; fi; }
+env_value() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- | sed -E 's/^"(.*)"$/\1/'; }
+
+base="$(env_value MEETY_PUBLIC_BASE_URL)"
+signaling="$(env_value MEETY_LIVEKIT_PUBLIC_URL)"
+turn="$(env_value MEETY_TURN_HOST)"
+turn_enabled="$(env_value MEETY_TURN_ENABLED)"
+if [ -z "$base" ] || [ -z "$signaling" ]; then echo "MEETY_PUBLIC_BASE_URL and MEETY_LIVEKIT_PUBLIC_URL must be set in .env"; exit 2; fi
+meet="$(printf '%s' "$base" | sed -E 's#^[a-z]+://([^/:]+).*#\1#')"
+rtc="$(printf '%s' "$signaling" | sed -E 's#^[a-z]+://([^/:]+).*#\1#')"
+rtc_http="$(printf '%s' "$signaling" | sed -E 's#^wss://#https://#; s#^ws://#http://#')"
+public=false
+case "$base" in https://*) public=true ;; esac
+# *.localhost uses Traefik's self-signed certificate: accept it, but say so.
+curl_opts=(-s -m 10)
+case "$meet" in *.localhost) curl_opts+=(-k) ;; esac
+get() { curl "${curl_opts[@]}" "$@"; }
+
+echo "== containers"
+for service in app livekit; do
+  state="$(docker compose ps --format '{{.Service}} {{.Health}}' 2>/dev/null | awk -v s="$service" '$1==s {print $2}')"
+  check "$state" healthy "$service healthy" "$service not healthy (${state:-not running})"
+done
+
+echo "== DNS"
+declare -A address
+names=("$meet")
+[ "$rtc" != "$meet" ] && names+=("$rtc")
+[ "$public" = true ] && [ "$turn_enabled" = true ] && [ -n "$turn" ] && names+=("$turn")
+for name in "${names[@]}"; do
+  address[$name]="$(getent ahostsv4 "$name" | awk 'NR==1 {print $1}')"
+  if [ -n "${address[$name]}" ]; then pass "$name -> ${address[$name]}"; else fail "$name does not resolve"; fi
+done
+if [ "${#names[@]}" -gt 1 ]; then
+  distinct="$(for name in "${names[@]}"; do printf '%s\n' "${address[$name]}"; done | sort -u | wc -l)"
+  if [ "$distinct" -eq 1 ]; then pass "all names resolve to the same address"; else warn "the names resolve to different addresses (usually they all point to this host)"; fi
+fi
+
+echo "== certificates"
+if [ "$public" != true ]; then
+  skip "plain HTTP: no certificates"
+else
+  for name in "${names[@]}"; do
+    verify="$(openssl s_client -connect "$name:443" -servername "$name" </dev/null 2>/dev/null | awk -F': ' '/Verify return code/ {print $2; exit}')"
+    case "$verify" in
+      "0 (ok)") pass "$name: certificate valid" ;;
+      "") fail "$name:443: no TLS answer" ;;
+      *) case "$name" in
+           *.localhost) warn "$name: self-signed certificate (expected for *.localhost)" ;;
+           *) fail "$name: certificate not valid ($verify)" ;;
+         esac ;;
+    esac
+  done
+fi
+
+echo "== web app and signaling"
+# Traefik adds a route only once the container reports healthy: right after `up --wait` it can
+# still answer 404 for a few seconds.
+for _ in $(seq 1 30); do
+  ready="$(get -o /dev/null -w '%{http_code}' "$base/health/ready")"
+  [ "$ready" = 404 ] || [ "$ready" = 000 ] || break
+  sleep 1
+done
+check "$ready" 200 "$base/health/ready 200 (LiveKit reachable)" "$base/health/ready answered $ready"
+identity="$(get -f "$base/system/component-identity")"
+if [ -n "$identity" ]; then
+  pass "version: $(printf '%s' "$identity" | sed -E 's/.*"version":"([^"]*)".*"commit":("?[^",}]*"?).*/\1 (commit \2)/')"
+else
+  fail "component identity not reachable"
+fi
+headers="$(get -I "$base/")"
+if [ "$public" = true ]; then
+  if printf '%s' "$headers" | grep -qi '^strict-transport-security: max-age='; then pass "HSTS sent"; else fail "HSTS missing on $base/"; fi
+else
+  skip "HSTS (plain HTTP)"
+fi
+if printf '%s' "$headers" | grep -qi "^content-security-policy:.*$signaling"; then pass "CSP allows only this site and $signaling"; else fail "CSP missing or without $signaling"; fi
+rtc_ok="$(get "$rtc_http/")"
+check "$rtc_ok" OK "$rtc_http/ answers OK (signaling)" "$rtc_http/ answered '${rtc_ok:0:40}'"
+
+echo "== LiveKit media address and ports"
+node_ip="$(docker compose logs livekit 2>/dev/null | grep -o '"nodeIP":"[^"]*"' | tail -1 | cut -d'"' -f4)"
+private='^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|127\.)'
+if [ -z "$node_ip" ]; then
+  fail "LiveKit start-up line with nodeIP not found in the logs"
+elif [[ "$node_ip" =~ ^127\. ]] && [ "$public" != true ]; then
+  warn "LiveKit advertises $node_ip: only a browser on the Docker host network can send media (run ./set-local-ip.sh)"
+elif [[ "$node_ip" =~ $private ]]; then
+  if [ "$public" = true ]; then
+    warn "LiveKit advertises the private address $node_ip: only browsers in this network can send media (internet use: MEETY_RTC_USE_EXTERNAL_IP=true or MEETY_RTC_NODE_IP=<public address>)"
+  else
+    pass "LiveKit advertises the LAN address $node_ip"
+  fi
+elif [ -n "${address[$rtc]:-}" ] && [ "$node_ip" != "${address[$rtc]}" ]; then
+  warn "LiveKit advertises $node_ip but $rtc resolves to ${address[$rtc]} (fine only if both reach this host)"
+else
+  pass "LiveKit advertises $node_ip"
+fi
+tcp_port="$(env_value MEETY_RTC_TCP_PORT)"; tcp_port="${tcp_port:-7881}"
+udp_port="$(env_value MEETY_RTC_UDP_PORT)"; udp_port="${udp_port:-7882}"
+turn_port="$(env_value MEETY_TURN_UDP_PORT)"; turn_port="${turn_port:-3478}"
+specs=("tcp:$tcp_port:WebRTC over TCP" "udp:$udp_port:WebRTC media")
+[ "$turn_enabled" = true ] && specs+=("udp:$turn_port:TURN over UDP")
+if listening="$(ss -Hlntu 2>/dev/null)" && [ -n "$listening" ]; then
+  for spec in "${specs[@]}"; do
+    IFS=: read -r proto port label <<< "$spec"
+    if printf '%s\n' "$listening" | awk -v p="$proto" -v n=":$port" '$1==p && $5 ~ n"$" {found=1} END {exit !found}'; then
+      pass "$label: $proto $port listening"
+    else
+      fail "$label: nothing listens on $proto $port"
+    fi
+  done
+else
+  skip "media ports (no ss on this host; with Docker Desktop the ports live in its VM)"
+fi
+echo "      (router forwarding cannot be seen from here: doc/manual-testing.md)"
+
+echo "== API flow (start and join a short-lived meeting)"
+jar="$(mktemp)"
+trap 'rm -f "$jar"' EXIT
+api() { get -c "$jar" -b "$jar" -H "Origin: $base" -H 'Content-Type: application/json' "$@"; }
+status="$(api -o /dev/null -w '%{http_code}' -X PUT -d '{"displayName":"Deployment check"}' "$base/api/identity")"
+check "$status" 200 "set a display name" "set a display name: $status"
+code="$(env_value MEETY_CREATION_CODE)"
+if [ -n "$code" ]; then
+  body="$(python3 -c 'import json,sys; print(json.dumps({"creationCode": sys.argv[1]}))' "$code")"
+  denied="$(api -o /dev/null -w '%{http_code}' -X POST -d '{"creationCode":"definitely-wrong"}' "$base/api/conferences")"
+  check "$denied" 403 "a wrong creation code is refused" "a wrong creation code answered $denied"
+else
+  body='{}'
+  if [ "$public" = true ]; then warn "no MEETY_CREATION_CODE: anyone who finds the address can start meetings"; fi
+fi
+created="$(api -w '\n%{http_code}' -X POST -d "$body" "$base/api/conferences")"
+if [ "$(printf '%s' "$created" | tail -1)" = 201 ]; then
+  key="$(printf '%s' "$created" | head -1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')"
+  pass "start a meeting"
+  joined="$(api -o /dev/null -w '%{http_code}' -X POST "$base/api/conferences/$key/join")"
+  check "$joined" 200 "join it (token issued; the empty meeting ends by itself)" "join answered $joined"
+else
+  fail "start a meeting answered $(printf '%s' "$created" | tail -1)"
+fi
+foreign="$(get -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' "$base/api/conferences")"
+check "$foreign" 403 "requests from another site are refused" "a cross-site request answered $foreign"
+
+echo
+echo "== summary: $fails FAIL, $warns WARN"
+[ "$fails" -eq 0 ]

@@ -44,14 +44,15 @@ reachable server.
 | `COMPOSE_PATH_SEPARATOR` | `:` so `COMPOSE_FILE` works on every OS |
 | `COMPOSE_PROFILES` | `traefik` to run the bundled Traefik; empty otherwise |
 | `COMPOSE_PROJECT_NAME` | Prefix for containers, volumes and Traefik router names; unique per host |
-| `MEETY_IMAGE`, `MEETY_VERSION` | Application image and immutable tag (required) |
+| `MEETY_IMAGE`, `MEETY_VERSION` | Application image and tag (required): a release such as `0.1.0` in production, `dev` for test servers |
+| `MEETY_LIVEKIT_IMAGE`, `MEETY_TRAEFIK_IMAGE` | Pinned LiveKit and bundled Traefik images (defaults `livekit/livekit-server:v1.13.11`, `traefik:v3.7.20`); change together with the stack after testing |
 | `MEETY_MEET_HOST`, `MEETY_RTC_HOST`, `MEETY_TURN_HOST` | Public host names routed by Traefik |
 | `MEETY_PUBLIC_BASE_URL`, `MEETY_LIVEKIT_PUBLIC_URL` | Public URLs passed to the server (required) |
 | `MEETY_LIVEKIT_API_KEY`, `MEETY_LIVEKIT_API_SECRET` | Shared by the server and LiveKit (required; secret 32+ characters) |
 | `MEETY_RTC_USE_EXTERNAL_IP`, `MEETY_RTC_NODE_IP` | How LiveKit advertises its media address (public server: STUN; local: fixed IP) |
 | `MEETY_RTC_BIND` | Interface for the media ports |
 | `MEETY_RTC_TCP_PORT`, `MEETY_RTC_UDP_PORT`, `MEETY_TURN_UDP_PORT` | Media port numbers (default 7881, 7882, 3478). Host and container use the same number because LiveKit advertises it to browsers; change one when it is taken and forward the new number |
-| `MEETY_TURN_ENABLED` | Embedded TURN (UDP 3478, TLS via `turn.*:443`) |
+| `MEETY_TURN_ENABLED` | Embedded TURN (UDP `MEETY_TURN_UDP_PORT`, TLS via `turn.*:443`); `true` on servers so browsers behind strict NAT or firewalls can connect |
 | `MEETY_ROOM_MAX_PARTICIPANTS`, `MEETY_ROOM_EMPTY_TIMEOUT`, `MEETY_ROOM_DEPARTURE_TIMEOUT` | Room limits and expiry (seconds) |
 | `MEETY_TRAEFIK_ENABLE` | Whether Traefik routes this stack |
 | `MEETY_EDGE_NETWORK`, `MEETY_EDGE_NETWORK_EXTERNAL` | Docker network shared with Traefik; external for an existing proxy |
@@ -59,6 +60,11 @@ reachable server.
 | `MEETY_TRUSTED_PROXY_NETWORK` | Passed to `Meety:Proxy:TrustedNetworks:0` (client addresses for rate limits come from the trusted proxy's `X-Forwarded-For`) |
 | `MEETY_CREATION_CODE`, `MEETY_MAX_ACTIVE_ROOMS`, `MEETY_RATE_CREATE_PER_MINUTE`, `MEETY_RATE_JOIN_PER_MINUTE`, `MEETY_RATE_IDENTITY_PER_MINUTE`, `MEETY_CREATION_CODE_ATTEMPTS` | Abuse controls (`Meety:Abuse:*` above) |
 | `MEETY_TRAEFIK_HTTP_PORT`, `MEETY_TRAEFIK_HTTPS_PORT` | Bundled Traefik only: host ports (default 80/443; keep them on servers). With another HTTPS port, the public URLs must include it |
+| `MEETY_TRAEFIK_BIND` | Bundled Traefik only: host interface for 80/443 (default all, `0.0.0.0`) |
+| `MEETY_APP_BIND`, `MEETY_APP_PORT` | Direct host port of the app without Traefik (default `127.0.0.1:8080`, local scenarios) |
+| `MEETY_LIVEKIT_HTTP_BIND`, `MEETY_LIVEKIT_HTTP_PORT` | Direct host port of LiveKit signaling without Traefik (default `127.0.0.1:7880`, local scenarios) |
+| `MEETY_ASPNETCORE_ENVIRONMENT` | ASP.NET Core environment of the app container (default `Production`) |
+| `MEETY_TRAEFIK_LOG_LEVEL`, `MEETY_LIVEKIT_LOG_LEVEL` | Log levels (defaults `INFO`, `info`); raise to `DEBUG`/`debug` only while troubleshooting |
 | `MEETY_ACME_EMAIL`, `MEETY_ACME_CA_SERVER` | Bundled Traefik only: Let's Encrypt account and directory |
 
 Required variables use `${NAME:?message}`: Compose stops with a clear error

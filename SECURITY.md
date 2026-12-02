@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-Meety is in early development. Only the latest commit on `main` and the latest
-release receive fixes.
+Fixes go into the latest release and `main`. Older releases are not patched:
+upgrade to the latest release (`MEETY_VERSION`, [doc/deployment.md](doc/deployment.md#operations)).
 
 ## Reporting a vulnerability
 

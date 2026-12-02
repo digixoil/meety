@@ -85,6 +85,50 @@ test('S12: the meeting continues when its creator leaves; remote publication sto
   await bob.context.close();
 });
 
+test('Joins and leaves play a sound and are announced; sounds can be turned off', async ({ browser }) => {
+  // Counts the notes each browser starts (Web Audio oscillators).
+  const countTones = () => {
+    const record = { tones: 0 };
+    (window as unknown as { __tones: typeof record }).__tones = record;
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args: Parameters<OscillatorNode['start']>) {
+      record.tones++;
+      return start.apply(this, args);
+    };
+  };
+  const tones = (page: import('@playwright/test').Page) =>
+    page.evaluate(() => (window as unknown as { __tones: { tones: number } }).__tones.tones);
+  const alice = await newVisitor(browser);
+  const bob = await newVisitor(browser);
+  await alice.context.addInitScript(countTones);
+  await bob.context.addInitScript(countTones);
+
+  const url = await startMeeting(alice.page, 'Alice');
+  await enterMeeting(alice.page);
+  await expect(alice.page.getByText('You joined the meeting. Nobody else is here yet.')).toBeAttached();
+  await expect.poll(() => tones(alice.page)).toBe(3); // own join: three rising notes
+
+  await joinFromLink(bob.page, url, 'Bob');
+  await enterMeeting(bob.page);
+  await expect(bob.page.getByText('You joined the meeting. 1 other person is here.')).toBeAttached();
+  await expect(alice.page.getByText('Bob joined the meeting.')).toBeAttached();
+  await expect.poll(() => tones(alice.page)).toBe(5); // someone joined: two notes
+  await expect.poll(() => tones(bob.page)).toBe(3); // Bob's own join only, not one per person there
+
+  // Sounds off: announcements continue, tones do not; the choice survives a new meeting page.
+  await alice.page.getByRole('button', { name: 'Sounds: on' }).click();
+  await bob.page.getByRole('button', { name: 'Leave' }).click();
+  await expect(alice.page.getByText('Bob left the meeting.')).toBeAttached();
+  await alice.page.waitForTimeout(500);
+  expect(await tones(alice.page)).toBe(5);
+  await expect.poll(() => tones(bob.page)).toBe(6); // Bob's own leave: three falling notes
+  await alice.page.reload();
+  await alice.page.getByRole('button', { name: 'Join meeting' }).click();
+  await expect(alice.page.getByRole('button', { name: 'Sounds: off' })).toBeVisible();
+  await alice.context.close();
+  await bob.context.close();
+});
+
 test('S25: after a reload, devices are off again and nothing is captured', async ({ browser }) => {
   const { context, page } = await newVisitor(browser);
   const url = await startMeeting(page, 'Alice');
@@ -252,7 +296,8 @@ test('Full view fills the window; controls float, fade and come back; captions s
   };
 
   for (const viewport of [
-    { width: 1280, height: 720 },
+    { width: 1280, height: 720 }, // two tiles side by side
+    { width: 1280, height: 800 }, // stacked into strips wider than 16:9
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
@@ -261,6 +306,14 @@ test('Full view fills the window; controls float, fade and come back; captions s
     await expect(meeting).toHaveClass(/full-view/);
     expect(await meeting.boundingBox()).toEqual({ x: 0, y: 0, ...viewport });
     expect(await inside('.tile-name')).toBe(true);
+    // Each video fills its tile (cropped around the middle), also in strips much wider than 16:9.
+    for (const tile of await page.locator('.full-view .grid .tile').all()) {
+      if ((await tile.locator('video').count()) === 0) continue; // camera off: initials, no video
+      const [t, v] = [await tile.boundingBox(), await tile.locator('video').boundingBox()];
+      if (!t || !v) continue;
+      expect(Math.abs(v.height - t.height), `video ${JSON.stringify(v)} in tile ${JSON.stringify(t)}`).toBeLessThan(2);
+      expect(Math.abs(v.y - t.y)).toBeLessThan(2);
+    }
     await page.screenshot({ path: `${shots}/full-grid-${viewport.width}.png` });
 
     await page.getByRole('button', { name: 'Focus Bob' }).click();

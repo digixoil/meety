@@ -43,9 +43,9 @@ compose up -d --build --wait
 printf '\n== playwright %s\n' "$playwright_version"
 status=0
 docker run --rm --network host --ipc host \
-  -v "$e2e_dir:$e2e_dir" -w "$e2e_dir" \
+  -v "$root/doc/images:$root/doc/images:ro" -v "$e2e_dir:$e2e_dir" -w "$e2e_dir" \
   -e CI="${CI:-}" -e MEETY_E2E_BASE_URL="${MEETY_E2E_BASE_URL:-$api}" \
-  -e MEETY_E2E_SHOTS="${MEETY_E2E_SHOTS:-}" \
+  -e MEETY_E2E_SHOTS="${MEETY_E2E_SHOTS:-}" -e MEETY_E2E_DOC_SHOTS="${MEETY_E2E_DOC_SHOTS:-}" -e MEETY_E2E_PEOPLE="${MEETY_E2E_PEOPLE:-}" \
   -e MEETY_E2E_EMPTY_TIMEOUT="$MEETY_ROOM_EMPTY_TIMEOUT" \
   -e MEETY_E2E_DEPARTURE_TIMEOUT="$MEETY_ROOM_DEPARTURE_TIMEOUT" \
   -e MEETY_E2E_MAX_PARTICIPANTS="$MEETY_ROOM_MAX_PARTICIPANTS" \

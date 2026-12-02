@@ -61,14 +61,18 @@ the server is reachable.
 ## Releasing
 
 1. Set `VersionPrefix` in `src/Directory.Build.props` and clear `VersionSuffix`;
-   move the *Unreleased* changelog entries under the new version.
+   move the *Unreleased* changelog entries under the new version, with known
+   limitations. Check that the documentation matches the release (settings,
+   screenshots: [testing.md](testing.md#running)).
 2. Merge to `main`; CI publishes the moving `dev` image.
 3. Tag `v<version>` on that commit and push the tag. The tag pipeline checks
    that the tag equals the build version and publishes `X.Y.Z`, `X.Y`, `X`
    and `latest` to `registry.digixoil.se/meety` (a pre-release such
    as `v0.2.0-rc.1` publishes only its exact tag). No commit-SHA tags are
    published, so the registry keeps one image per release plus `dev`.
-4. Set `VersionSuffix` back to `dev` (and bump `VersionPrefix`) for the next cycle.
+4. Deploy the release image to a test server, run `deploy/compose/verify.sh`
+   and the release checklist in [manual-testing.md](manual-testing.md).
+5. Set `VersionSuffix` back to `dev` (and bump `VersionPrefix`) for the next cycle.
 
 ## CI
 

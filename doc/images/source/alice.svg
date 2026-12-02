@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <!-- Alice: illustrated avatar drawn for Meety's documentation (MIT, like the rest of the repository). -->
+  <rect width="1280" height="720" fill="#5d6b78"/>
+  <!-- back hair (bob cut) -->
+  <path d="M492 478 Q470 222 640 196 Q810 222 788 478 Q760 500 730 470 L550 470 Q520 500 492 478Z" fill="#2b2220"/>
+  <!-- shoulders and top -->
+  <path d="M390 720 Q400 590 560 552 L720 552 Q880 590 890 720Z" fill="#2a9d8f"/>
+  <path d="M585 552 Q640 600 695 552Z" fill="#f1c7a8"/>
+  <!-- neck -->
+  <rect x="598" y="440" width="84" height="120" rx="30" fill="#e6b593"/>
+  <!-- ears and earrings -->
+  <ellipse cx="527" cy="378" rx="18" ry="28" fill="#eebf9e"/>
+  <ellipse cx="753" cy="378" rx="18" ry="28" fill="#eebf9e"/>
+  <circle cx="527" cy="416" r="7" fill="#e9c46a"/>
+  <circle cx="753" cy="416" r="7" fill="#e9c46a"/>
+  <!-- face -->
+  <ellipse cx="640" cy="360" rx="115" ry="135" fill="#f1c7a8"/>
+  <!-- fringe -->
+  <path d="M522 340 Q528 222 640 216 Q752 222 758 340 Q735 286 690 278 Q660 300 615 286 Q560 292 522 340Z" fill="#2b2220"/>
+  <!-- brows, eyes, cheeks, smile -->
+  <path d="M578 334 Q600 322 620 332" stroke="#2b2220" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <path d="M660 332 Q680 322 702 334" stroke="#2b2220" stroke-width="6" fill="none" stroke-linecap="round"/>
+  <ellipse cx="600" cy="366" rx="10" ry="12" fill="#2b2b2b"/>
+  <ellipse cx="680" cy="366" rx="10" ry="12" fill="#2b2b2b"/>
+  <circle cx="604" cy="362" r="3" fill="#fff"/>
+  <circle cx="684" cy="362" r="3" fill="#fff"/>
+  <circle cx="578" cy="410" r="18" fill="#e76f51" opacity="0.18"/>
+  <circle cx="702" cy="410" r="18" fill="#e76f51" opacity="0.18"/>
+  <path d="M634 382 Q640 400 646 382" stroke="#d29a7a" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <path d="M598 425 Q640 462 682 425 Q640 444 598 425Z" fill="#b5524a"/>
+</svg>

@@ -5,37 +5,90 @@
 Meety is a small, self-hosted web application for temporary voice and video
 meetings. A visitor picks a display name, starts a meeting, shares the link, and
 talks with whoever opens it. No accounts, no installation, no database, no
-external communication service. Media runs through a LiveKit server that is part
-of the Meety stack.
+external communication service: media runs through a LiveKit server that is
+part of the Meety stack.
 
-> **Status: early development (0.1.0-dev).** The project skeleton, container
-> image, deployment stack and pipelines are in place; starting and joining
-> meetings is being built. See [CHANGELOG.md](CHANGELOG.md).
+![A Meety meeting with two participants](doc/images/meeting.png)
+
+<sub>Picture from the automated tests: simulated cameras show illustrated avatars. More views in the [user guide](doc/user-guide.md).</sub>
 
 ## What it is and is not
 
 | Meety does | Meety does not |
 | --- | --- |
 | Anonymous meetings behind unguessable links | Accounts, contacts, chat history, scheduling |
-| Camera and microphone only after you switch them on | Start capture automatically, record, or track you |
+| Camera, microphone and screen only after you switch them on | Start capture automatically, record, or track you |
+| Grid, focus and full view on desktop and phone | Need an app or a browser extension |
+| End meetings by itself when everyone has left | Keep anything about a meeting after it ends |
 | Run on one host with Docker Compose (Kubernetes planned) | Need a database, Redis or a SaaS media provider |
 | Encrypt media in transit (WebRTC, TLS) | End-to-end encryption through the media server (not yet) |
+| Optional code to start meetings, rate limits, meeting caps | Waiting rooms, hosts or removing participants |
 
-## Quick start (local, no proxy)
+How to use it: [user guide](doc/user-guide.md).
 
-Requirements: Docker with Compose v2.
+## How it works
+
+```mermaid
+flowchart LR
+    B[Browser] -- "HTTPS meet.domain: page, name, start, join" --> T[Traefik]
+    B -- "WSS rtc.domain: meeting signaling" --> T
+    T --> A[Meety app]
+    T --> L[LiveKit media server]
+    A -- "creates rooms, signs short-lived join tokens" --> L
+    B == "audio and video: UDP / TCP / TURN" ==> L
+```
+
+The Meety app handles names, meetings and admission; LiveKit carries the
+meeting itself. Details: [architecture](doc/architecture.md).
+
+## Hosting requirements
+
+| Need | Details |
+| --- | --- |
+| A Linux host with Docker | Docker Engine 24+ with Compose v2; 2 vCPU and 2 GB RAM for a few small meetings |
+| Three DNS names | `meet.<domain>`, `rtc.<domain>`, `turn.<domain>` pointing to the host |
+| Open ports | TCP 443 (and 80), UDP 7882, TCP 7881, UDP 3478 |
+| Upload bandwidth | up to 1.7 Mbit/s per video stream the server sends out (less for small tiles) |
+| A reverse proxy | an existing Traefik, or the bundled one with Let's Encrypt |
+
+Full list, bandwidth table and network diagram:
+[deployment.md](doc/deployment.md#requirements).
+
+## Quick start
+
+On your own computer (Docker with Compose v2):
 
 ```sh
 cd deploy/compose
 cp presets/local-full.env.example .env
 ./set-local-ip.sh            # media address = this machine's LAN IP (browsers skip loopback)
 docker compose up -d --build --wait
+./verify.sh                  # checks the running stack
 # open http://127.0.0.1:8080 (exactly this address)
 ```
 
-Stop with `docker compose down`. Other scenarios (debugging from an IDE, local
-Traefik, a server behind an existing Traefik, a standalone server with Let's
-Encrypt) are in [doc/deployment.md](doc/deployment.md).
+On a server behind an existing Traefik:
+
+```sh
+cd deploy/compose
+cp presets/server-edge.env.example .env && chmod 600 .env
+# edit .env: domains, MEETY_VERSION, LiveKit key and secret, MEETY_CREATION_CODE
+docker compose pull && docker compose up -d --wait
+./verify.sh
+```
+
+Stop with `docker compose down`. All scenarios (debugging from an IDE, local
+Traefik, standalone server with Let's Encrypt) are in
+[deployment.md](doc/deployment.md).
+
+## Documentation
+
+| For | Read |
+| --- | --- |
+| People in meetings | [User guide](doc/user-guide.md) |
+| Operators | [Deployment and operations](doc/deployment.md), [Configuration](doc/configuration.md), [Security and privacy](doc/security.md) |
+| Testers | [Manual testing and test lab](doc/manual-testing.md) |
+| Developers | [Architecture](doc/architecture.md), [Development](doc/development.md), [Testing](doc/testing.md), [Journal of what broke](doc/journal.md) |
 
 ## Repository layout
 
@@ -44,22 +97,18 @@ Encrypt) are in [doc/deployment.md](doc/deployment.md).
 | `src/` | .NET solution (`Meety.slnx`), shared build files, server, tests, web client |
 | `src/Meety.Server/` | ASP.NET Core host: API, health, identity, serves the web client |
 | `src/Meety.Web/` | React + TypeScript + Vite client (built into the server's `wwwroot`) |
-| `src/Meety.UnitTests/`, `src/Meety.IntegrationTests/` | xUnit tests |
-| `deploy/compose/` | Docker Compose stack, `.env.example` and presets |
+| `src/Meety.UnitTests/`, `src/Meety.IntegrationTests/` | xUnit tests (integration tests include LiveKit contract tests) |
+| `src/Meety.E2E/` | Playwright end-to-end and accessibility tests |
+| `deploy/compose/` | Docker Compose stack, presets, `set-local-ip.sh`, `verify.sh` |
 | `deploy/kubernetes/` | Placeholder for the planned Kubernetes deployment |
-| `ci/` | Gate and release scripts used locally and by CI |
+| `ci/` | Gate, end-to-end and release scripts used locally and by CI |
 | `.woodpecker/` | Woodpecker CI workflows |
-| `doc/` | Architecture, configuration, deployment, development, testing, security |
+| `doc/` | User guide, deployment, configuration, security, testing, architecture |
 
-## Documentation
+## Status
 
-- [Architecture](doc/architecture.md)
-- [Configuration](doc/configuration.md)
-- [Deployment and operations](doc/deployment.md)
-- [Development (getting started)](doc/development.md)
-- [Testing](doc/testing.md)
-- [Security and privacy](doc/security.md)
-- [Journal of what broke](doc/journal.md)
+Version 0.1.0 is the first release: meetings for small groups on one server.
+Changes are listed in [CHANGELOG.md](CHANGELOG.md), with known limitations.
 
 ## Contributing and security
 

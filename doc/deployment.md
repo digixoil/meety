@@ -1,9 +1,23 @@
 # Deployment and Operations
 
-Meety runs as a Docker Compose stack: the `app` (Meety server and web client),
-`livekit` (media) and, optionally, `traefik`. All scenarios use
-`deploy/compose/compose.yaml`; the `.env` file selects the shape. Start from a
-preset:
+Meety runs as a Docker Compose stack of two services, the `app` (Meety server
+and web client) and `livekit` (media server), optionally with a bundled
+`traefik`. Every scenario uses the same `deploy/compose/compose.yaml`; the
+`.env` file selects the scenario. Run the commands in this guide from
+`deploy/compose/`.
+
+## Choose a scenario
+
+```mermaid
+flowchart TD
+    Q1{Where does it run?} -->|my computer| Q2{What for?}
+    Q1 -->|a server| Q3{Is there already a Traefik on the server?}
+    Q2 -->|change the code, hot reload| D[local-debug]
+    Q2 -->|try the whole app| F[local-full]
+    Q2 -->|try the routing with HTTPS| LT[local-traefik]
+    Q3 -->|yes| E[server-edge]
+    Q3 -->|no, Meety gets ports 80/443| S[server-standalone]
+```
 
 | Scenario | Preset | Traefik | Image | Open |
 | --- | --- | --- | --- | --- |
@@ -13,7 +27,97 @@ preset:
 | Server behind an existing Traefik | `server-edge` | existing (network `frontend`) | registry | `https://meet.<domain>` |
 | Standalone server | `server-standalone` | bundled, Let's Encrypt | registry | `https://meet.<domain>` |
 
-Compose v2 is required. Run the commands from `deploy/compose/`.
+## Requirements
+
+### Host
+
+| Item | Requirement |
+| --- | --- |
+| Operating system | Linux on x86-64 (`linux/amd64` images). Docker Desktop on Windows (WSL 2) or macOS works for local scenarios. |
+| Docker | Docker Engine 24 or later with Compose v2 (`docker compose`, not `docker-compose`). |
+| CPU, memory | 2 vCPU and 2 GB RAM for a few small meetings (estimate). Idle, the app uses about 30 MB and LiveKit about 20 MB; LiveKit forwards media without transcoding, so meetings cost bandwidth more than CPU. |
+| Disk | About 0.6 GB for images (app 0.2 GB, LiveKit 0.1 GB, Traefik 0.25 GB); logs are capped at 3 x 10 MB per container. Nothing else grows. |
+| Clock | Synchronized (NTP): admission tokens are valid for minutes. |
+| Tools for the deployment check | `curl`, `openssl`, `python3`, `ss` (standard on most Linux servers). |
+
+### Bandwidth
+
+Every participant sends one video stream in up to three qualities (simulcast)
+and receives every other participant's stream in the quality its screen needs.
+The server therefore carries about:
+
+- **in:** participants × 2.3 Mbit/s with camera on (all three qualities plus audio);
+- **out:** participants × (participants − 1) × 0.2 to 1.7 Mbit/s, depending
+  on tile size (a full-screen video gets the highest quality).
+
+| Meeting | Server in | Server out | Each participant's download |
+| --- | --- | --- | --- |
+| 2 people, cameras on | ~5 Mbit/s | 0.4–3.4 Mbit/s | 0.2–1.7 Mbit/s |
+| 4 people | ~10 Mbit/s | 2.4–20 Mbit/s | 0.6–5 Mbit/s |
+| 10 people (default cap) | ~23 Mbit/s | 18–150 Mbit/s | 1.8–15 Mbit/s |
+
+These are estimates from LiveKit's default encodings, not measurements; a
+load test is planned. Audio only is about 50 kbit/s per stream. The server's
+**upload** is usually the limit on home connections.
+
+### Network and DNS (server scenarios)
+
+```mermaid
+flowchart LR
+    subgraph Internet
+        B[Browser]
+    end
+    subgraph Host["Server (public IPv4 or port forwarding)"]
+        T[Traefik :443]
+        A[app :8080]
+        L[LiveKit]
+    end
+    B -- "HTTPS meet.domain :443" --> T
+    B -- "WSS rtc.domain :443 (signaling)" --> T
+    B -- "TURN/TLS turn.domain :443" --> T
+    T --> A
+    T -- ":7880" --> L
+    T -- ":5349" --> L
+    A -- "room API, private network" --> L
+    B == "UDP 7882 media (preferred)" ==> L
+    B == "TCP 7881 media (UDP blocked)" ==> L
+    B == "UDP 3478 TURN (strict NAT)" ==> L
+```
+
+1. **Three DNS names** point to the host's public address: `meet.<domain>`
+   (web app), `rtc.<domain>` (signaling) and `turn.<domain>` (TURN over TLS).
+   If your LAN has its own DNS (split DNS), answer all three the same way;
+   mixing a LAN answer for one and a public answer for another sends pages and
+   media different ways.
+2. **Ports** reach the host (open in the firewall, forwarded by the router):
+
+   | Port | Purpose | Through Traefik |
+   | --- | --- | --- |
+   | TCP 443 | web app, signaling, TURN over TLS | yes |
+   | TCP 80 | HTTP to HTTPS redirect, ACME (standalone) | yes |
+   | UDP 7882 | WebRTC media, single multiplexed port | no |
+   | TCP 7881 | WebRTC media when UDP is blocked | no |
+   | UDP 3478 | TURN over UDP for strict NATs | no |
+
+   Media never passes through an HTTP proxy. If a media port is taken on the
+   host (UDP 3478 often is, by another STUN/TURN server), choose another number
+   with `MEETY_RTC_TCP_PORT`, `MEETY_RTC_UDP_PORT` or `MEETY_TURN_UDP_PORT` and
+   forward that number: host and container use the same number because
+   LiveKit tells browsers which port to use.
+3. **A reachable address.** LiveKit finds its public address with STUN
+   (`MEETY_RTC_USE_EXTERNAL_IP=true`) or uses `MEETY_RTC_NODE_IP`. Behind
+   carrier-grade NAT (no inbound ports), browsers outside cannot reach the
+   media ports: use a host with a public address.
+4. **Hairpin NAT** (devices in the server's own LAN using the public address)
+   must be supported by the router, or LAN devices need split DNS for all three
+   names; see [Troubleshooting](#troubleshooting).
+
+### Browsers
+
+Current Chrome, Edge, Firefox and Safari on desktop, Chrome on Android and
+Safari on iOS. Camera and microphone need HTTPS (except on `localhost` or
+`127.0.0.1`). Automated tests run in Chromium; manual checks are listed in
+[manual-testing.md](manual-testing.md).
 
 ## Local scenarios
 
@@ -49,19 +153,20 @@ phones with a server scenario.
 ```sh
 cp presets/local-full.env.example .env && ./set-local-ip.sh
 docker compose up -d --build --wait
-docker compose ps        # app and livekit are "healthy"
+./verify.sh              # all PASS; HTTPS-only checks are skipped
 ```
+
+Open exactly `http://127.0.0.1:8080` (not `localhost`): the server accepts
+changes only from its configured address.
 
 ### Local full stack behind Traefik
 
 Uses `meet.localhost`, `rtc.localhost` and `turn.localhost` (browsers resolve
 `*.localhost` to 127.0.0.1). HTTPS needs host port 443 free; the HTTP-to-HTTPS
 redirect listens on 8088, because port 80 is often taken on developer machines
-(on Windows by the HTTP.sys driver, shown as process "System", PID 4). Traefik
-needs a few seconds after start to discover the containers; until then it
-answers 404. ACME cannot issue
-certificates for `.localhost`: Traefik logs ACME errors and serves its
-self-signed default certificate. Accept the browser warning once for
+(on Windows by the HTTP.sys driver, shown as process "System", PID 4). ACME
+cannot issue certificates for `.localhost`: Traefik logs ACME errors and serves
+its self-signed default certificate. Accept the browser warning once for
 `https://meet.localhost` and once for `https://rtc.localhost`.
 
 ```sh
@@ -71,27 +176,15 @@ docker compose up -d --build --wait
 
 ## Server scenarios
 
-### Prerequisites
+### Prepare
 
-1. DNS: `meet.<domain>`, `rtc.<domain>` and `turn.<domain>` point to the host.
-2. Firewall / NAT port forwarding to the host:
-
-   | Port | Purpose |
-   | --- | --- |
-   | TCP 443 (and 80) | Traefik: web app, signaling, TURN/TLS, ACME |
-   | UDP 7882 | WebRTC media (single multiplexed port) |
-   | TCP 7881 | WebRTC over TCP fallback |
-   | UDP 3478 | TURN over UDP |
-
-   Media never passes through an HTTP proxy. When a port is taken on the host
-   (UDP 3478 often is, by another STUN/TURN server), choose another number with
-   `MEETY_RTC_TCP_PORT`, `MEETY_RTC_UDP_PORT` or `MEETY_TURN_UDP_PORT` and
-   forward that number instead. Behind carrier-grade NAT without
-   inbound ports, browsers outside the network cannot reach the media ports;
-   use a host with a public address.
-3. Registry access: `docker login registry.digixoil.se` (pull account) when the
-   registry requires authentication.
-4. LiveKit credentials ([configuration.md](configuration.md#generating-livekit-credentials)).
+1. Meet the [requirements](#requirements): DNS, ports, Docker.
+2. Registry access, when the registry requires it:
+   `docker login registry.digixoil.se` with a pull-only account.
+3. Copy the `deploy/compose/` folder to the server (nothing else from the
+   repository is needed).
+4. Create LiveKit credentials
+   ([configuration.md](configuration.md#generating-livekit-credentials)).
 
 ### Behind an existing Traefik
 
@@ -103,9 +196,10 @@ share a Docker network with the stack (default `frontend`). Adjust
 
 ```sh
 cp presets/server-edge.env.example .env && chmod 600 .env
-# edit .env: domains, MEETY_VERSION, MEETY_LIVEKIT_API_KEY / _SECRET
+# edit .env: domains, MEETY_VERSION, MEETY_LIVEKIT_API_KEY / _SECRET, MEETY_CREATION_CODE
 docker compose pull
-docker compose up -d
+docker compose up -d --wait
+./verify.sh
 ```
 
 Labels on the services create these routers (prefixed with
@@ -127,33 +221,70 @@ rate limits.
 
 ```sh
 cp presets/server-standalone.env.example .env && chmod 600 .env
-# edit .env: domains, MEETY_ACME_EMAIL, MEETY_VERSION, LiveKit credentials
+# edit .env: domains, MEETY_ACME_EMAIL, MEETY_VERSION, LiveKit credentials, MEETY_CREATION_CODE
 docker compose pull
-docker compose up -d
+docker compose up -d --wait
+./verify.sh
 ```
+
+### Before sharing the address
+
+- Set `MEETY_CREATION_CODE` (8 or more characters): starting a meeting then
+  needs the code; joining with a link does not. Without it, anyone who finds
+  the address can start meetings
+  ([security.md](security.md#abuse-controls)).
+- Pin a release in `MEETY_VERSION` (for example `0.1.0`); `dev` follows `main`.
+- Run the real-device checks in [manual-testing.md](manual-testing.md) once.
 
 ## Verifying a deployment
 
-```sh
-docker compose ps                                   # all services healthy
-curl -fsS https://meet.<domain>/health/ready        # Healthy (LiveKit reachable)
-curl -fsS https://meet.<domain>/system/component-identity
-curl -fsS https://rtc.<domain>/                     # OK
-docker compose logs --since 10m app livekit
-```
+`./verify.sh` (in `deploy/compose/`, next to `.env`) checks the running stack
+from the host and prints `PASS`, `FAIL`, `WARN` or `SKIP` per check, then a
+summary; the exit code is 0 when nothing failed. It never prints secrets, so
+its output can be shared.
+
+| Section | Checks |
+| --- | --- |
+| containers | `app` and `livekit` report healthy |
+| DNS | every name resolves, all to the same address |
+| certificates | valid certificate on 443 for `meet`, `rtc` and `turn` (TURN over TLS) |
+| web app and signaling | ready (LiveKit reachable), version, HSTS, Content-Security-Policy, signaling answers `OK` |
+| LiveKit media address and ports | the address LiveKit gives browsers is reachable (public for servers), the media ports listen |
+| API flow | set a name, a wrong creation code is refused, start a meeting, join it, a request from another site is refused |
+
+Right after `docker compose up -d --wait`, Traefik may need a few seconds to
+add the routes (it answers 404 until then); the script waits for that. What it
+cannot see from the host, such as router port forwarding and real networks, is
+covered by [manual-testing.md](manual-testing.md).
 
 ## Operations
 
 | Task | Steps |
 | --- | --- |
 | Image tags | `X.Y.Z` (pin this in production), `X.Y`, `X`, `latest` (newest stable release) and `dev` (newest `main`, for test servers). |
-| Upgrade | Set the new `MEETY_VERSION` (and LiveKit/Traefik images when changed), `docker compose pull`, `docker compose up -d`, verify as above. A LiveKit restart ends active meetings; an app-only restart does not. |
-| Roll back | Set the previous `MEETY_VERSION`, `docker compose up -d`. |
+| Upgrade | Set the new `MEETY_VERSION` (and LiveKit/Traefik images when changed), `docker compose pull`, `docker compose up -d --wait`, `./verify.sh`. A LiveKit restart ends active meetings; an app-only restart does not. |
+| Roll back | Set the previous `MEETY_VERSION`, `docker compose up -d --wait`. |
 | Back up | The volumes `<project>_app-keys` (cookie key ring) and `<project>_traefik-data` (certificates), and `.env`. Losing the key ring only resets saved display names. |
 | Rotate the LiveKit secret | Generate new credentials, update `.env`, `docker compose up -d` (restarts app and LiveKit; active meetings end). |
-| Logs | JSON on stdout, rotated by Docker (3 x 10 MB per container). No access log in the bundled Traefik, because paths contain meeting links. Set retention for any log collector you add. |
-| Clock | Keep the host clock synchronized (NTP): LiveKit tokens are time-bound. |
+| Change the creation code | Edit `MEETY_CREATION_CODE`, `docker compose up -d` (restarts the app only; meetings continue). |
+| Logs | `docker compose logs -f app livekit`: JSON on stdout, rotated by Docker (3 x 10 MB per container). No names, links, tokens or secrets. No access log in the bundled Traefik, because paths contain meeting links. Set retention for any log collector you add. |
+| Health | `/health/live` (process), `/health/ready` (LiveKit reachable) for monitoring. |
 | Stop / remove | `docker compose down` (keeps volumes); `docker compose down -v` also deletes the key ring and certificates. |
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `meet` or `rtc` answers 404 | Traefik has no route: right after start, wait a few seconds; otherwise check that the containers are on the Traefik network (`docker inspect <project>-app-1 --format '{{json .NetworkSettings.Networks}}'`) and the Traefik logs. |
+| Certificate error | Traefik could not get a certificate: DNS must point to the host and 443 (TLS-ALPN) must reach Traefik; see the Traefik logs for ACME errors. |
+| Page loads, "Cross-origin request rejected" | Open exactly the address in `MEETY_PUBLIC_BASE_URL`. |
+| "Media server unavailable" | LiveKit is down or unreachable from the app: `docker compose ps`, `docker compose logs livekit`. |
+| Joining fails after a few seconds | Media ports do not reach the host, or LiveKit advertises the wrong address. `docker compose logs livekit \| grep 'removing participant without connection'` with `requestsReceived: 0` confirms it; check forwarding, firewall and `MEETY_RTC_NODE_IP`. |
+| Works from mobile data, not from the home LAN | The router does not support hairpin NAT: enable it, or use split DNS for all three names with LAN addresses (and `MEETY_RTC_NODE_IP` set to the LAN address for LAN-only use). |
+| Works at home, not from a company network | UDP is blocked there: the browser falls back to TCP 7881 or TURN over TLS on 443; check that both reach the host. |
+| "Access to your camera was blocked" | The browser or the phone's system settings deny the site; see the [user guide](user-guide.md#camera-or-microphone-blocked). |
+| No sound until clicked | The browser blocked autoplay: use "Turn on sound". |
+| "Try again in N seconds." | A rate limit for that address (429); many people behind one shared address (office, school) share it: raise `MEETY_RATE_*` ([configuration.md](configuration.md)). |
 
 ## Kubernetes (planned)
 

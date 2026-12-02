@@ -10,6 +10,7 @@ import {
   type TileView,
 } from './layout';
 import {
+  BellIcon,
   CameraIcon,
   CheckIcon,
   CollapseIcon,
@@ -20,7 +21,9 @@ import {
   ScreenShareIcon,
 } from './Icons';
 import { AudioSink, VideoView } from './Media';
-import type { EndReason, MeetingSession } from './session';
+import { meetingEvents } from './meetingEvents';
+import type { EndReason, MeetingSession, MeetingSnapshot } from './session';
+import { playCue, setSoundsEnabled, soundsEnabled, unlockSounds } from './sounds';
 import { useAutoHide } from './useAutoHide';
 import { useWindowSize } from './useWindowSize';
 import { useMeeting } from './useMeeting';
@@ -48,6 +51,8 @@ const endMessages: Record<EndReason, string> = {
 
 export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingViewProps) {
   const meeting = useMeeting(session);
+  const announcement = useMeetingEvents(meeting);
+  const [sounds, setSounds] = useState(soundsEnabled);
   const [copied, setCopied] = useState(false);
   const [focusChoice, setFocusChoice] = useState<FocusChoice>(noFocusChoice);
   const tiles = tileList(meeting.participants);
@@ -134,6 +139,9 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
       aria-label="Meeting"
     >
       <h1 className="visually-hidden">Meeting</h1>
+      <p className="visually-hidden" aria-live="polite">
+        {announcement}
+      </p>
       <div className="banners">
         <div aria-live="polite" className="status-line">
           {meeting.status === 'connecting' && <p>Connecting…</p>}
@@ -218,6 +226,17 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
           on={meeting.screenOn}
           disabled={meeting.busy || meeting.status !== 'connected'}
           onChange={(on) => void session.setScreenShare(on)}
+        />
+        <Toggle
+          label="Sounds"
+          icon={(on) => <BellIcon off={!on} />}
+          on={sounds}
+          disabled={false}
+          onChange={(on) => {
+            setSoundsEnabled(on);
+            setSounds(on);
+            if (on) unlockSounds();
+          }}
         />
         <button
           type="button"
@@ -367,4 +386,22 @@ function initials(name: string): string {
       .join('')
       .toUpperCase() || '?'
   );
+}
+
+/** Plays a cue for each meeting event (joins, leaves, connection loss, end) and returns the latest
+ * announcement for screen readers. Sounds follow the visitor's setting; announcements always. */
+function useMeetingEvents(meeting: MeetingSnapshot): string {
+  const previous = useRef<MeetingSnapshot | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  useEffect(() => {
+    const events = meetingEvents(previous.current, meeting);
+    previous.current = meeting;
+    for (const event of events) playCue(event.cue);
+    const text = events
+      .map((event) => event.announcement)
+      .filter(Boolean)
+      .join(' ');
+    if (text) setAnnouncement(text);
+  }, [meeting]);
+  return announcement;
 }

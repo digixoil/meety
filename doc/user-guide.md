@@ -1,0 +1,155 @@
+# User Guide
+
+Meety is a meeting in your browser: no account and nothing to install. Open
+the site, say what others should call you, start a meeting and send the link
+to whoever should join.
+
+> The pictures below come from automated tests with simulated cameras: Alice
+> and Bob are illustrated avatars, and the page is shown in the dark color
+> scheme. Meety follows your device's light or dark
+> setting.
+
+## Start a meeting
+
+![Start page: "Just share a link and meet." with a name field](images/home.png)
+
+1. Open the Meety address your host gave you (for example
+   `https://meet.example.com`).
+2. Type the name others should see and choose **Continue**. Meety remembers it
+   in this browser; change it with **Change name**, or remove it with
+   **Forget me**. The name is not checked and is not an account.
+3. Choose **Start a meeting**. If the host has set a code for starting
+   meetings, the page asks for it (**Code to start a meeting**); joining never
+   needs it.
+
+## Invite others and join
+
+![Ready to join? with the invitation link and the devices you join with](images/pre-join.png)
+
+The **Ready to join?** page shows the meeting's **invitation link**. Use
+**Copy link** and send it by chat or mail. Anyone with the
+link can join while the meeting exists, so share it only with the people you
+mean.
+
+Choose **Join meeting**. You join with **microphone, camera and screen off**:
+nothing is captured until you turn it on, and the browser asks for permission
+only then. **Change name** changes the name you join with.
+
+Someone who received the link opens it, types a name and joins the same way.
+A link pasted on the start page (**Have an invitation link?**) opens the
+meeting too.
+
+## In the meeting
+
+![Meeting with two participants and the control bar](images/meeting.png)
+
+| Control | What it does |
+| --- | --- |
+| Microphone | Turns your microphone on or off. Off releases the device; a red microphone badge shows others that you are muted. |
+| Camera | Turns your camera on or off. Off releases the camera (its light goes off). |
+| Share screen | Shares a screen, window or tab; the browser asks which each time. Stop with the same button or the browser's own "Stop sharing". Not available on most phones. |
+| Sounds | Turns the meeting sounds on or off (see below). This browser remembers the choice. |
+| Copy link | Copies the invitation link again. |
+| Full view | The meeting fills the whole window. |
+| Leave | Leaves the meeting; the others stay. |
+
+Short, quiet tones tell you what happens without looking:
+
+| Sound | When |
+| --- | --- |
+| Three rising notes | you joined the meeting (or your connection came back) |
+| Two rising notes | someone joined |
+| Two falling notes | someone left |
+| Three falling notes | you left, or the meeting ended for you |
+| Two low notes | your connection was lost; Meety is reconnecting |
+
+People already in the meeting when you join do not each make a sound. Screen
+readers announce the same events in words ("Bob joined the meeting").
+
+A green ring around a video shows who is speaking. Hover a button to see what a
+click does; every control also works with the keyboard (Tab, Enter or Space).
+
+A green ring marks the speaker: here Bob is talking, and Alice's microphone is
+off (red badge).
+
+On a phone the tiles stack and the controls stay at the bottom:
+
+![The same meeting on a phone](images/meeting-phone.png)
+
+### Focus on one video
+
+Click a video to enlarge it; the others float over it as small thumbnails
+(on phones, in a row below it).
+Click a thumbnail to switch, or **Show all** (or Esc) to go back to the grid.
+When someone shares their screen, it is enlarged automatically.
+
+![One video enlarged, the others as thumbnails](images/focus-view.png)
+
+### Full view
+
+**Full view** uses the whole window for the meeting. The controls float over
+the video and fade after a few seconds; move the pointer near the bottom edge,
+touch the screen or press Tab to bring them back. Esc leaves a focused video
+first, then full view.
+
+![Full view: both videos fill the window, controls float at the bottom](images/full-view.png)
+
+A focused video in full view, after the controls have faded:
+
+![Full view with one video enlarged and the controls hidden](images/full-view-focus.png)
+
+On a phone, full view gives the whole screen to the videos:
+
+![Full view on a phone](images/full-view-phone.png)
+
+## When a meeting ends
+
+A meeting ends by itself when everyone has left (after about a minute) or when
+nobody joined it within about five minutes. Its link then shows **This meeting
+is not available**: start a new meeting and send a new link. Nothing about the
+meeting is kept.
+
+If you leave or lose the connection, the page offers **Rejoin** or **Try
+again** while the meeting still exists.
+
+## Common problems
+
+### Camera or microphone blocked
+
+"Access to your camera was blocked" means the browser or the device refused
+access. Check, in this order:
+
+1. **Site permission:** select the icon next to the address and allow camera
+   and microphone for this site.
+2. **Browser permission in the device settings:** for example Android
+   *Settings → Apps → Chrome → Permissions*, iOS *Settings → Safari → Camera*,
+   Windows *Settings → Privacy → Camera*, macOS *System Settings → Privacy &
+   Security → Camera*.
+3. **Privacy switch:** some phones (Android quick settings "Camera access") and
+   laptops have a switch or shutter that turns the camera off for every app.
+4. **Open the link in the browser itself:** links opened inside another app
+   (chat or mail apps) may not get camera access.
+
+You can stay in the meeting without the device and turn it on once allowed.
+
+### Other messages
+
+| Message | Meaning |
+| --- | --- |
+| "No camera was found." | No device of that kind is connected or enabled. |
+| "Your camera is in use by another application" | Close the other app (another meeting, the camera app) and try again. |
+| "Turn on sound" button | The browser blocked sound until you click; click it. |
+| "Connection lost. Reconnecting…" | The network dropped; Meety reconnects by itself. |
+| "The meeting is full. Try again later." | The meeting has reached its participant limit (10 by default). |
+| "This meeting is not available" | The link is wrong or the meeting has ended. |
+| "Try again in N seconds." | Too many attempts from your network in a short time; wait and retry. |
+| "Too many wrong codes. Try again in 15 minutes." | The code for starting meetings was wrong too often; ask the host for it. |
+| "Too many meetings are running right now." | The server's limit of meetings at the same time is reached. |
+| "Changes are accepted only from …" | Open Meety at exactly the address shown. |
+
+## Privacy in short
+
+No accounts, no recording, no tracking. Your name is kept in a cookie in your
+browser and shown to the people in your meeting. Audio and video travel
+encrypted to the meeting server, which forwards them to the others and keeps
+nothing. Details: the **Privacy** link at the bottom of every page.

@@ -17,6 +17,10 @@ flowchart TD
     B <-->|WebRTC media| L
 ```
 
+The browser talks to two places: the Meety server for everything about names
+and admission, and LiveKit for the meeting itself (signaling and media).
+LiveKit never sees an invitation key, and the Meety server never sees media.
+
 ## Components
 
 | Component | Responsibility | State |
@@ -38,18 +42,68 @@ joined) and `departure_timeout` (after the last participant left);
 | `/` and client routes such as `/conference/{key}` | `index.html` of the web client (no caching) |
 | `/assets/*` | Content-hashed client files (cached for a year) |
 | `/api/identity` | `GET` saved name, `PUT` set name, `DELETE` forget name (protected cookie) |
-| `/api/conferences` | `POST` create (name required) → 201 with key and invitation URL |
+| `/api/features` | `GET` what the home page must show (`creationCodeRequired`) |
+| `/api/conferences` | `POST` create (name required; `{"creationCode": "..."}` when a code is configured) → 201 with key and invitation URL |
 | `/api/conferences/{key}` | `GET` exists → 200, unknown or ended → 404 |
-| `/api/conferences/{key}/join` | `POST` (name required) → LiveKit URL, join token, participant id |
+| `/api/conferences/{key}/join` | `POST` (name required) → LiveKit URL, join token, participant id; 409 when the meeting is full |
 | other `/api/*` | ProblemDetails 404, never the client page |
 | `/health/live`, `/health/ready` | Liveness (process) and readiness (LiveKit reachable within 3 s) |
 | `/system/component-identity` | Version, commit, branch and repository of the running build |
+| `/privacy` | Privacy page (client route) |
+
+## Starting and joining a meeting
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Visitor A
+    participant M as Meety server
+    participant L as LiveKit
+    actor B as Visitor B
+    A->>M: PUT /api/identity {displayName}
+    M-->>A: protected name cookie
+    A->>M: POST /api/conferences [creationCode]
+    M->>L: CreateRoom r_hash(key)
+    M-->>A: 201 key + invitation link
+    A->>M: POST /api/conferences/{key}/join
+    M->>L: room exists and has space?
+    M-->>A: join token (5 min, this room only)
+    A->>L: connect (WSS), then media (UDP/TCP/TURN)
+    A-->>B: shares the link (outside Meety)
+    B->>M: PUT /api/identity, then POST .../join
+    M-->>B: join token
+    B->>L: connect, media
+```
+
+The invitation key exists only in the link; LiveKit knows the room by the
+key's hash. Microphone, camera and screen stay off until a visitor turns them
+on inside the meeting.
+
+## Meeting lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Waiting: start (POST /api/conferences)
+    Waiting --> Active: first visitor joins
+    Waiting --> Ended: nobody joined within empty_timeout (300 s)
+    Active --> Active: visitors join and leave
+    Active --> Emptied: last visitor leaves
+    Emptied --> Active: someone rejoins within departure_timeout (60 s)
+    Emptied --> Ended: departure_timeout passes
+    Active --> Ended: LiveKit restarts
+    Ended --> [*]: link answers "not available", never revived
+```
+
+Timeouts and the participant cap (10) are LiveKit settings
+(`MEETY_ROOM_EMPTY_TIMEOUT`, `MEETY_ROOM_DEPARTURE_TIMEOUT`,
+`MEETY_ROOM_MAX_PARTICIPANTS`).
 
 ## Server structure
 
 One project organized by feature folder: `Hosting/` (settings, validation,
 security headers, container probe, log catalog), `Diagnostics/` (health,
-component identity), `Api/` (protections for every `/api` request),
+component identity), `Api/` (protections for every `/api` request, rate
+limits, creation code),
 `Identity/` (display-name rules, protected cookie, endpoints),
 `Conferences/` (invitation keys, room names, endpoints) and `Media/` (the
 LiveKit boundary: room client and token issuer). Settings are bound from the `Meety` section
@@ -74,15 +128,36 @@ Kubernetes deployment is built.
 
 ## API rules
 
+Every `/api` request passes these steps in order:
+
+```mermaid
+flowchart LR
+    R[request] --> F[forwarded headers from trusted proxies only] --> H[security headers] --> P{same origin and JSON?}
+    P -- no --> X403[403 / 415]
+    P -- yes --> RL{rate limit for this address}
+    RL -- exceeded --> X429[429 + Retry-After]
+    RL -- ok --> E[endpoint: name, creation code, capacity checks]
+```
+
 - Every `/api` response is `Cache-Control: no-store`.
 - State-changing requests (`POST`, `PUT`, `DELETE`, ...) must carry an
   `Origin` equal to `Meety:PublicBaseUrl` (or `Sec-Fetch-Site: same-origin`
   when the browser sends no `Origin`), otherwise 403; request bodies must be
   JSON, otherwise 415. HTML forms on other sites can therefore not act for a
   visitor, on top of the `SameSite=Lax` cookie.
-- Errors are ProblemDetails with a stable `type`: `urn:meety:display-name-required`
-  (400), `urn:meety:conference-not-found` (404),
-  `urn:meety:media-unavailable` (503).
+- Errors are ProblemDetails with a stable `type` (the web client chooses its
+  message by type):
+
+  | Type `urn:meety:…` | Status | When |
+  | --- | --- | --- |
+  | `display-name-required` | 400 | no (valid) name cookie for an action that needs one |
+  | `wrong-origin` | 403 | state change from another address than `Meety:PublicBaseUrl` |
+  | `creation-code-required`, `creation-code-invalid` | 403 | a code is configured and missing or wrong |
+  | `conference-not-found` | 404 | unknown or ended meeting |
+  | `conference-full` | 409 | the meeting has reached its participant cap |
+  | `rate-limited` | 429 | too many requests from this address (with `Retry-After`) |
+  | `capacity-reached` | 503 | the active-meeting cap is reached |
+  | `media-unavailable` | 503 | LiveKit unreachable, failing or slow |
 - Non-canonical keys answer 404 without asking LiveKit.
 
 ## LiveKit boundary
@@ -127,6 +202,14 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   floating controls after 3 s and wakes them on pointer movement within
   160 px of the bottom edge, on touch, or while they are hovered or focused.
   Esc leaves the focused video first, then full view.
+- Meeting sounds: `src/meeting/meetingEvents.ts` turns two snapshots into
+  events (own join or reconnect, others joining or leaving, connection lost,
+  end), never one event per person already present; `src/meeting/sounds.ts`
+  plays them as short tones synthesized with the Web Audio API (no sound
+  files), at most once per 400 ms per kind. The audio context is unlocked by
+  the Join click (iOS Safari needs a gesture). The same events are announced
+  in a polite live region. The on/off choice is kept in `localStorage`
+  (`meety.sounds`, only when off).
 - Blocked autoplay shows a "Turn on sound" button; device errors (denied, not
   found, in use) are explained without leaving the meeting.
 

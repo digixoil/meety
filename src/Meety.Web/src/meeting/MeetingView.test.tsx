@@ -4,6 +4,14 @@ import { expectNoMediaAccess, watchMediaDevices } from '../test-utils';
 import { FakeSession, participant } from './fakeSession';
 import { MeetingView } from './MeetingView';
 import { describeDeviceError } from './session';
+import { playCue, setSoundsEnabled, unlockSounds } from './sounds';
+
+vi.mock('./sounds', () => ({
+  playCue: vi.fn(),
+  unlockSounds: vi.fn(),
+  setSoundsEnabled: vi.fn(),
+  soundsEnabled: vi.fn(() => true),
+}));
 
 function renderMeeting(session = new FakeSession()) {
   const onRejoin = vi.fn();
@@ -460,5 +468,42 @@ describe('MeetingView full view', () => {
 
     expect(document.documentElement).not.toHaveClass('meety-full-view');
     expect(screen.getByRole('alert')).toHaveTextContent('connection to the meeting was lost');
+  });
+});
+
+describe('MeetingView sounds and announcements', () => {
+  beforeEach(() => vi.mocked(playCue).mockClear());
+
+  it('plays one cue on entering, then one per join or leave, and announces them', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(connected));
+    expect(vi.mocked(playCue).mock.calls).toEqual([['self-joined']]);
+    expect(screen.getByText('You joined the meeting. 1 other person is here.')).toBeInTheDocument();
+
+    const carol = participant({ id: 'p3', name: 'Carol' });
+    act(() => session.emit({ participants: [...connected.participants, carol] }));
+    expect(vi.mocked(playCue)).toHaveBeenLastCalledWith('joined');
+    expect(screen.getByText('Carol joined the meeting.')).toBeInTheDocument();
+
+    act(() => session.emit({ participants: [...connected.participants.slice(0, 1), carol] }));
+    expect(vi.mocked(playCue)).toHaveBeenLastCalledWith('left');
+    expect(screen.getByText('Bob Stone left the meeting.')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(vi.mocked(playCue)).toHaveBeenLastCalledWith('self-left');
+  });
+
+  it('the sounds button switches sounds off and on', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(connected));
+    await userEvent.click(screen.getByRole('button', { name: 'Sounds: on' }));
+    expect(setSoundsEnabled).toHaveBeenLastCalledWith(false);
+    expect(screen.getByRole('button', { name: 'Sounds: off' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Sounds: off' }));
+    expect(setSoundsEnabled).toHaveBeenLastCalledWith(true);
+    expect(unlockSounds).toHaveBeenCalled();
   });
 });

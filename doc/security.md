@@ -118,8 +118,10 @@ you are comfortable with anonymous meeting creation.
 
 - Keep `.env` out of version control and readable only by the operator.
 - Use immutable image tags; update base images and LiveKit/Traefik regularly.
-- Prefer a private network or VPN, or protect meeting creation, until abuse
-  controls (rate limits, optional creation secret) are in place.
+- Set `MEETY_CREATION_CODE` on servers reachable from the internet, and
+  share it only with people who may start meetings.
+- Run `deploy/compose/verify.sh` after each deployment or upgrade; it checks
+  certificates, HSTS, the Content-Security-Policy and the cross-site refusal.
 - Configure log retention for any collector; logs contain IP addresses.
 - The Data Protection key ring is stored unencrypted on its volume (the
   framework logs a warning about this); protect the host and its backups.
@@ -127,7 +129,8 @@ you are comfortable with anonymous meeting creation.
 ## Privacy
 
 Meety stores no account data. The display name lives in a cookie for up to a
-year and can be changed or removed by the visitor; while connected, LiveKit
+year and can be changed or removed by the visitor; a visitor who turns meeting
+sounds off has that choice kept in the browser's local storage; while connected, LiveKit
 holds it in memory. IP addresses are processed by Traefik and LiveKit to
 deliver traffic. Nothing about meetings is stored after they end.
 

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <!-- Bob: illustrated avatar drawn for Meety's documentation (MIT, like the rest of the repository). -->
+  <rect width="1280" height="720" fill="#6b6359"/>
+  <!-- shoulders and sweater -->
+  <path d="M380 720 Q392 586 556 550 L724 550 Q888 586 900 720Z" fill="#3d5a80"/>
+  <path d="M590 550 L640 612 L690 550Z" fill="#e0e1dd"/>
+  <!-- neck -->
+  <rect x="598" y="440" width="84" height="120" rx="30" fill="#b97a56"/>
+  <!-- ears -->
+  <ellipse cx="527" cy="380" rx="18" ry="28" fill="#c0835e"/>
+  <ellipse cx="753" cy="380" rx="18" ry="28" fill="#c0835e"/>
+  <!-- face -->
+  <ellipse cx="640" cy="360" rx="115" ry="135" fill="#c68863"/>
+  <!-- curly hair -->
+  <path d="M520 336 Q512 236 640 222 Q768 236 760 336 Q740 282 640 276 Q540 282 520 336Z" fill="#2e2a27"/>
+  <g fill="#2e2a27">
+    <circle cx="540" cy="280" r="30"/><circle cx="580" cy="246" r="32"/><circle cx="625" cy="230" r="33"/>
+    <circle cx="672" cy="232" r="33"/><circle cx="715" cy="250" r="31"/><circle cx="745" cy="286" r="28"/>
+  </g>
+  <!-- beard -->
+  <path d="M528 392 Q540 500 640 508 Q740 500 752 392 Q742 450 700 452 Q672 436 640 440 Q608 436 580 452 Q538 450 528 392Z" fill="#3a302a"/>
+  <!-- glasses -->
+  <g stroke="#1f1f1f" stroke-width="6" fill="#ffffff" fill-opacity="0.12">
+    <rect x="566" y="338" width="66" height="50" rx="16"/>
+    <rect x="648" y="338" width="66" height="50" rx="16"/>
+  </g>
+  <path d="M632 356 Q640 350 648 356" stroke="#1f1f1f" stroke-width="6" fill="none"/>
+  <!-- brows, eyes, nose, smile -->
+  <path d="M574 324 Q598 312 622 322" stroke="#2e2a27" stroke-width="7" fill="none" stroke-linecap="round"/>
+  <path d="M658 322 Q682 312 706 324" stroke="#2e2a27" stroke-width="7" fill="none" stroke-linecap="round"/>
+  <ellipse cx="599" cy="364" rx="9" ry="11" fill="#2b2b2b"/>
+  <ellipse cx="681" cy="364" rx="9" ry="11" fill="#2b2b2b"/>
+  <path d="M632 392 Q640 412 648 392" stroke="#a46a4a" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <path d="M608 456 Q640 476 672 456" stroke="#f4e3d7" stroke-width="7" fill="none" stroke-linecap="round"/>
+</svg>

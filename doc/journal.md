@@ -3,6 +3,37 @@
 Problems met while building and running Meety, newest first: symptom, cause,
 fix, evidence. Read it before debugging something similar.
 
+## 2026-12-02 — Full view showed only the top of stacked videos
+
+- **Symptom:** in full view on a 16:10 window (1280x800), two people are
+  stacked in wide strips, and each strip showed the top of the video: faces
+  were cut at the nose or the eyebrows instead of being cropped around the
+  middle.
+- **Cause:** a tile centers its content with CSS grid, but its implicit row
+  grows to the content: the video (`height: 100%`) took its natural height
+  (716 px in a 394 px strip) and started at the top, so `object-fit: cover`
+  never cropped; the tile's `overflow: hidden` cut the rest.
+- **Fix:** tiles and the focus button define one cell exactly their size
+  (`grid-template: minmax(0, 1fr) / minmax(0, 1fr)`).
+- **Evidence:** the full-view end-to-end test now also runs at 1280x800 and
+  checks that each video fills its tile; it fails without the fix (video
+  715.5 px in a 394 px tile) and passes with it. Found while generating the
+  documentation screenshots with realistic faces; the earlier test pattern
+  hid it.
+
+## 2026-12-02 — Deployment check failed with 404 right after start
+
+- **Symptom:** a deployment check run right after `docker compose up -d
+  --wait` reported 404 for every request to `meet.*` (health, page, API),
+  while `rtc.*` worked.
+- **Cause:** Traefik adds a route only once the container reports healthy.
+  `--wait` returned at the moment the app became healthy, before Traefik had
+  processed that event; LiveKit had been healthy slightly longer.
+- **Fix:** `deploy/compose/verify.sh` retries readiness for up to 30 seconds
+  while Traefik answers 404; the deployment guide mentions the delay.
+- **Evidence:** the same check a minute later passed every item; a probe from
+  another machine at that time showed ready 200.
+
 ## 2026-12-02 — A full meeting only said "joining failed"
 
 - **Symptom:** a third visitor in a two-person meeting saw "Joining the
