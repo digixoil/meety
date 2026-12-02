@@ -88,7 +88,11 @@ export function describeDeviceError(
   switch (name) {
     case 'NotAllowedError':
     case 'SecurityError':
-      return `Access to your ${device} was blocked. Allow it in your browser's site settings to use it. You can stay in the meeting without it.`;
+      return (
+        `Access to your ${device} was blocked. Check: the site permissions (the icon next to the address), ` +
+        `the ${device} permission of your browser app in the device settings, the device's privacy switch for the ${device}, ` +
+        `and that the link is open in the browser itself, not inside another app. You can stay in the meeting without it.`
+      );
     case 'NotFoundError':
     case 'OverconstrainedError':
       return `No ${device} was found.`;
