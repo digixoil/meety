@@ -1,0 +1,130 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expectNoMediaAccess, json, mockApi, problem, watchMediaDevices } from '../test-utils';
+import { ConferencePage } from './ConferencePage';
+
+const key = 'AbCdEfGhIjKlMnOpQrSt_g';
+const url = `https://meet.example.test/conference/${key}`;
+const conference = () => json({ key, url });
+
+describe('ConferencePage', () => {
+  it('shows the unavailable page for an ended meeting', async () => {
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: () => problem(404, 'urn:meety:conference-not-found'),
+    });
+
+    render(<ConferencePage conferenceKey={key} />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'This meeting is not available' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to start' })).toHaveAttribute('href', '/');
+  });
+
+  it('distinguishes a temporary outage from a missing meeting', async () => {
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: () => problem(503, 'urn:meety:media-unavailable'),
+    });
+
+    render(<ConferencePage conferenceKey={key} />);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Meeting not reachable right now' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('media server is not available');
+  });
+
+  it('asks a visitor without a name, then shows the pre-join screen with devices off', async () => {
+    const media = watchMediaDevices();
+    mockApi({
+      'GET /api/identity': () => json({ displayName: null }),
+      'PUT /api/identity': () => json({ displayName: 'Bob' }),
+      [`GET /api/conferences/${key}`]: conference,
+    });
+
+    render(<ConferencePage conferenceKey={key} />);
+    await userEvent.type(await screen.findByLabelText('Your name'), 'Bob');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('heading', { name: 'Ready to join?' })).toBeInTheDocument();
+    expect(screen.getByText('Microphone: off')).toBeInTheDocument();
+    expect(screen.getByText('Camera: off')).toBeInTheDocument();
+    expect(screen.getByLabelText('Invitation link')).toHaveValue(url);
+    expectNoMediaAccess(media);
+  });
+
+  it('joins with an explicit click and keeps devices untouched', async () => {
+    const media = watchMediaDevices();
+    const { calls } = mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: conference,
+      [`POST /api/conferences/${key}/join`]: () =>
+        json({
+          serverUrl: 'wss://rtc.example.test',
+          accessToken: 'token',
+          participantId: 'p-1',
+          displayName: 'Alice',
+        }),
+    });
+
+    render(<ConferencePage conferenceKey={key} />);
+    await screen.findByRole('heading', { name: 'Ready to join?' });
+    expect(calls.some((call) => call.path.endsWith('/join'))).toBe(false);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Join meeting' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Admitted to the meeting' }),
+    ).toBeInTheDocument();
+    expect(calls.filter((call) => call.path.endsWith('/join'))).toHaveLength(1);
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
+    expect(window.location.href).not.toContain('token');
+    expectNoMediaAccess(media);
+  });
+
+  it('shows the unavailable page when the meeting ends before joining', async () => {
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: conference,
+      [`POST /api/conferences/${key}/join`]: () => problem(404, 'urn:meety:conference-not-found'),
+    });
+
+    render(<ConferencePage conferenceKey={key} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Join meeting' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'This meeting is not available' }),
+    ).toBeInTheDocument();
+  });
+
+  it('asks for the name again when the server no longer has it', async () => {
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: conference,
+      [`POST /api/conferences/${key}/join`]: () => problem(400, 'urn:meety:display-name-required'),
+    });
+
+    render(<ConferencePage conferenceKey={key} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Join meeting' }));
+
+    expect(await screen.findByLabelText('Your name')).toBeInTheDocument();
+  });
+
+  it('copies the invitation link', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: conference,
+    });
+
+    render(<ConferencePage conferenceKey={key} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Copy link' }));
+
+    expect(writeText).toHaveBeenCalledWith(url);
+    expect(await screen.findByText(/Link copied/)).toBeInTheDocument();
+  });
+});

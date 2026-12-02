@@ -1,0 +1,115 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expectNoMediaAccess, json, mockApi, problem, watchMediaDevices } from '../test-utils';
+import { HomePage } from './HomePage';
+
+const key = 'AbCdEfGhIjKlMnOpQrSt_g';
+
+describe('HomePage', () => {
+  beforeEach(() => window.history.replaceState(null, '', '/'));
+
+  it('asks a first-time visitor for a name, then offers to start', async () => {
+    const media = watchMediaDevices();
+    const { calls } = mockApi({
+      'GET /api/identity': () => json({ displayName: null }),
+      'PUT /api/identity': () => json({ displayName: 'Alice' }),
+    });
+    render(<HomePage />);
+
+    await userEvent.type(await screen.findByLabelText('Your name'), '  Alice ');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('button', { name: 'Start a meeting' })).toBeInTheDocument();
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+    expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ displayName: '  Alice ' });
+    expectNoMediaAccess(media);
+  });
+
+  it('rejects an empty name without calling the server', async () => {
+    const { calls } = mockApi({ 'GET /api/identity': () => json({ displayName: null }) });
+    render(<HomePage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a name');
+    expect(calls.some((call) => call.method === 'PUT')).toBe(false);
+  });
+
+  it('shows the server validation message', async () => {
+    mockApi({
+      'GET /api/identity': () => json({ displayName: null }),
+      'PUT /api/identity': () =>
+        new Response(
+          JSON.stringify({
+            title: 'Invalid display name',
+            detail: 'The display name can have at most 64 characters.',
+          }),
+          {
+            status: 400,
+            headers: { 'Content-Type': 'application/problem+json' },
+          },
+        ),
+    });
+    render(<HomePage />);
+
+    await userEvent.type(await screen.findByLabelText('Your name'), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('at most 64 characters');
+  });
+
+  it('starts a meeting and navigates to it', async () => {
+    const media = watchMediaDevices();
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      'POST /api/conferences': () =>
+        json({ key, url: `https://meet.example.test/conference/${key}` }, 201),
+    });
+    render(<HomePage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Start a meeting' }));
+
+    expect(window.location.pathname).toBe(`/conference/${key}`);
+    expectNoMediaAccess(media);
+  });
+
+  it('explains a media server outage when starting', async () => {
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      'POST /api/conferences': () => problem(503, 'urn:meety:media-unavailable'),
+    });
+    render(<HomePage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Start a meeting' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('media server is not available');
+    expect(window.location.pathname).toBe('/');
+  });
+
+  it('forgets the name', async () => {
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      'DELETE /api/identity': () => new Response(null, { status: 204 }),
+    });
+    render(<HomePage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Forget me' }));
+
+    expect(await screen.findByLabelText('Your name')).toHaveValue('');
+  });
+
+  it('opens a pasted invitation link from this site only', async () => {
+    mockApi({ 'GET /api/identity': () => json({ displayName: 'Alice' }) });
+    render(<HomePage />);
+    const input = await screen.findByLabelText('Have an invitation link?');
+
+    await userEvent.type(input, `https://evil.example/conference/${key}`);
+    await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Paste a Meety invitation link');
+
+    await userEvent.clear(input);
+    await userEvent.type(input, `${window.location.origin}/conference/${key}`);
+    await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+    expect(window.location.pathname).toBe(`/conference/${key}`);
+  });
+});

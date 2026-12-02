@@ -6,16 +6,19 @@ describe('parseRoute', () => {
   });
 
   it('accepts a canonical 22-character conference key', () => {
-    expect(parseRoute('/conference/AbCdEfGhIjKlMnOpQrSt_-')).toEqual({
+    expect(parseRoute('/conference/AbCdEfGhIjKlMnOpQrSt_g')).toEqual({
       name: 'conference',
-      key: 'AbCdEfGhIjKlMnOpQrSt_-',
+      key: 'AbCdEfGhIjKlMnOpQrSt_g',
     });
   });
 
-  it.each(['/conference/short', '/conference/AbCdEfGhIjKlMnOpQrSt_-x', '/conference/', '/other'])(
-    'rejects %s',
-    (path) => {
-      expect(parseRoute(path)).toEqual({ name: 'notFound' });
-    },
-  );
+  it.each([
+    '/conference/short',
+    '/conference/AbCdEfGhIjKlMnOpQrSt_gx',
+    '/conference/AbCdEfGhIjKlMnOpQrSt_-', // non-canonical last character
+    '/conference/',
+    '/other',
+  ])('rejects %s', (path) => {
+    expect(parseRoute(path)).toEqual({ name: 'notFound' });
+  });
 });

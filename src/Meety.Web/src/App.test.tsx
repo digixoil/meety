@@ -1,20 +1,22 @@
 import { render, screen } from '@testing-library/react';
 import { App } from './App';
+import { json, mockApi } from './test-utils';
 
 describe('App', () => {
+  beforeEach(() => window.history.replaceState(null, '', '/'));
+
   it('shows the version reported by the server', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(
-        JSON.stringify({
+    mockApi({
+      'GET /system/component-identity': () =>
+        json({
           component: 'Meety.Server',
           product: 'Meety',
           version: '0.1.0',
           commit: 'abc1234567',
           branch: 'main',
         }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      ),
-    );
+      'GET /api/identity': () => json({ displayName: null }),
+    });
 
     render(<App />);
 
@@ -30,5 +32,15 @@ describe('App', () => {
     render(<App />);
 
     expect(await screen.findByText('No accounts. No recording. No tracking.')).toBeInTheDocument();
+    expect(await screen.findByText('The server cannot be reached.')).toBeInTheDocument();
+  });
+
+  it('shows the not-found page for unknown paths', async () => {
+    window.history.replaceState(null, '', '/nope');
+    mockApi({});
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
   });
 });

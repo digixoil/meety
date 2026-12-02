@@ -1,8 +1,9 @@
 /** Client-side routes. The server answers every non-API path with index.html. */
 export type Route = { name: 'home' } | { name: 'conference'; key: string } | { name: 'notFound' };
 
-/** Invitation keys: 16 random bytes as unpadded base64url (22 characters). */
-const conferenceKeyPattern = /^[A-Za-z0-9_-]{22}$/;
+/** Invitation keys: 16 random bytes as unpadded base64url (22 characters; the last character
+ * carries 2 data bits, so only A, Q, g and w are canonical there, as on the server). */
+const conferenceKeyPattern = /^[A-Za-z0-9_-]{21}[AQgw]$/;
 
 export function parseRoute(pathname: string): Route {
   if (pathname === '/' || pathname === '') {

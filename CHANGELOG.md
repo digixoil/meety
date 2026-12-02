@@ -8,6 +8,13 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- Web workflow: name entry and change, "forget me", start a meeting, open a
+  pasted invitation link (same site only), conference lookup with distinct
+  "not available" and "temporarily unreachable" pages, name prompt that
+  resumes the intended meeting, pre-join screen with microphone and camera
+  off, copy invitation link, explicit join. No camera, microphone or screen
+  API is touched before the user turns a device on (tested). Audio and video
+  in the meeting itself come next.
 - Identity API: `GET/PUT/DELETE /api/identity` with a protected, HttpOnly,
   SameSite cookie and strict display-name rules.
 - Conferences: create (`POST /api/conferences`), lookup, and join with a
