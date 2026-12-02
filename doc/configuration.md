@@ -52,6 +52,7 @@ reachable server.
 | `MEETY_EDGE_NETWORK`, `MEETY_EDGE_NETWORK_EXTERNAL` | Docker network shared with Traefik; external for an existing proxy |
 | `MEETY_TRAEFIK_ENTRYPOINT`, `MEETY_TRAEFIK_CERTRESOLVER` | Entry point and certificate resolver names used in labels |
 | `MEETY_TRUSTED_PROXY_NETWORK` | Passed to `Meety:Proxy:TrustedNetworks:0` |
+| `MEETY_TRAEFIK_HTTP_PORT`, `MEETY_TRAEFIK_HTTPS_PORT` | Bundled Traefik only: host ports (default 80/443; keep them on servers). With another HTTPS port, the public URLs must include it |
 | `MEETY_ACME_EMAIL`, `MEETY_ACME_CA_SERVER` | Bundled Traefik only: Let's Encrypt account and directory |
 
 Required variables use `${NAME:?message}`: Compose stops with a clear error

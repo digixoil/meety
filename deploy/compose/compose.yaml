@@ -156,8 +156,10 @@ services:
       - --global.checknewversion=false
       - --global.sendanonymoususage=false
     ports:
-      - "${MEETY_TRAEFIK_BIND:-0.0.0.0}:80:80/tcp"
-      - "${MEETY_TRAEFIK_BIND:-0.0.0.0}:443:443/tcp"
+      # Host ports are configurable for machines where 80/443 are taken (for example by Windows
+      # HTTP.sys/IIS). Public deployments keep 80 and 443 (ACME TLS challenge and redirects).
+      - "${MEETY_TRAEFIK_BIND:-0.0.0.0}:${MEETY_TRAEFIK_HTTP_PORT:-80}:80/tcp"
+      - "${MEETY_TRAEFIK_BIND:-0.0.0.0}:${MEETY_TRAEFIK_HTTPS_PORT:-443}:443/tcp"
     volumes:
       # Read-only Docker API access for label discovery (see doc/security.md).
       - /var/run/docker.sock:/var/run/docker.sock:ro

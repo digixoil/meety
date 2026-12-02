@@ -43,7 +43,11 @@ docker compose ps        # app and livekit become "healthy"
 ### Local full stack behind Traefik
 
 Uses `meet.localhost`, `rtc.localhost` and `turn.localhost` (browsers resolve
-`*.localhost` to 127.0.0.1) and needs ports 80 and 443 free. ACME cannot issue
+`*.localhost` to 127.0.0.1). HTTPS needs host port 443 free; the HTTP-to-HTTPS
+redirect listens on 8088, because port 80 is often taken on developer machines
+(on Windows by the HTTP.sys driver, shown as process "System", PID 4). Traefik
+needs a few seconds after start to discover the containers; until then it
+answers 404. ACME cannot issue
 certificates for `.localhost`: Traefik logs ACME errors and serves its
 self-signed default certificate. Accept the browser warning once for
 `https://meet.localhost` and once for `https://rtc.localhost`.
