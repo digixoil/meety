@@ -45,7 +45,8 @@ reachable server.
 | `MEETY_PUBLIC_BASE_URL`, `MEETY_LIVEKIT_PUBLIC_URL` | Public URLs passed to the server (required) |
 | `MEETY_LIVEKIT_API_KEY`, `MEETY_LIVEKIT_API_SECRET` | Shared by the server and LiveKit (required; secret 32+ characters) |
 | `MEETY_RTC_USE_EXTERNAL_IP`, `MEETY_RTC_NODE_IP` | How LiveKit advertises its media address (public server: STUN; local: fixed IP) |
-| `MEETY_RTC_BIND` | Interface for media ports TCP 7881, UDP 7882, UDP 3478 |
+| `MEETY_RTC_BIND` | Interface for the media ports |
+| `MEETY_RTC_TCP_PORT`, `MEETY_RTC_UDP_PORT`, `MEETY_TURN_UDP_PORT` | Media port numbers (default 7881, 7882, 3478). Host and container use the same number because LiveKit advertises it to browsers; change one when it is taken and forward the new number |
 | `MEETY_TURN_ENABLED` | Embedded TURN (UDP 3478, TLS via `turn.*:443`) |
 | `MEETY_ROOM_MAX_PARTICIPANTS`, `MEETY_ROOM_EMPTY_TIMEOUT`, `MEETY_ROOM_DEPARTURE_TIMEOUT` | Room limits and expiry (seconds) |
 | `MEETY_TRAEFIK_ENABLE` | Whether Traefik routes this stack |

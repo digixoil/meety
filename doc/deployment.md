@@ -83,7 +83,10 @@ docker compose up -d --build --wait
    | TCP 7881 | WebRTC over TCP fallback |
    | UDP 3478 | TURN over UDP |
 
-   Media never passes through an HTTP proxy. Behind carrier-grade NAT without
+   Media never passes through an HTTP proxy. When a port is taken on the host
+   (UDP 3478 often is, by another STUN/TURN server), choose another number with
+   `MEETY_RTC_TCP_PORT`, `MEETY_RTC_UDP_PORT` or `MEETY_TURN_UDP_PORT` and
+   forward that number instead. Behind carrier-grade NAT without
    inbound ports, browsers outside the network cannot reach the media ports;
    use a host with a public address.
 3. Registry access: `docker login registry.digixoil.se` (pull account) when the
