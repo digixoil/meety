@@ -28,7 +28,7 @@ steps:
     image: woodpeckerci/plugin-docker-buildx:6.1.2
     settings:
       registry: registry.digixoil.se
-      repo: registry.digixoil.se/digixoil/meety
+      repo: registry.digixoil.se/meety
       tags_file: .tags
       dockerfile: Dockerfile
       context: .

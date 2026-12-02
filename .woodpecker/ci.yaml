@@ -52,7 +52,7 @@ steps:
     depends_on: [dotnet, web, compose]
     settings:
       dry_run: true
-      repo: registry.digixoil.se/digixoil/meety
+      repo: registry.digixoil.se/meety
       dockerfile: Dockerfile
       context: .
       platforms: linux/amd64
