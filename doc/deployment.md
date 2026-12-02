@@ -246,9 +246,10 @@ its output can be shared.
 | Section | Checks |
 | --- | --- |
 | containers | `app` and `livekit` report healthy |
-| DNS | every name resolves, all to the same address |
+| DNS | every name resolves, all to the same address (`*.localhost` counts as loopback) |
 | certificates | valid certificate on 443 for `meet`, `rtc` and `turn` (TURN over TLS) |
-| web app and signaling | ready (LiveKit reachable), version, HSTS, Content-Security-Policy, signaling answers `OK` |
+| web app and signaling | ready (LiveKit reachable), version, HSTS, Content-Security-Policy, signaling answers `OK`, the LiveKit management API is not reachable through the signaling address (HTTPS setups) |
+| proxy trust | `MEETY_TRUSTED_PROXY_NETWORK` is the subnet of the proxy network (with Traefik); otherwise a warning with the value to set |
 | LiveKit media address and ports | the address LiveKit gives browsers is reachable (public for servers), the media ports listen |
 | API flow | set a name, a wrong creation code is refused, start a meeting, join it, a request from another site is refused |
 

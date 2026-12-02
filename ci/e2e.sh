@@ -16,9 +16,10 @@ project="meety-e2e"
 # The browsers run in a container on the Docker host network, where loopback reaches the published
 # media ports; a browser on the host OS needs the LAN address instead (deploy/compose/set-local-ip.sh).
 export MEETY_RTC_NODE_IP=127.0.0.1 MEETY_RTC_BIND=127.0.0.1
-# Short room timeouts and a 2-person cap make lifecycle and capacity observable in tests; the whole
-# browser container shares one address, so the per-address rate limits are raised.
-export MEETY_ROOM_EMPTY_TIMEOUT=10 MEETY_ROOM_DEPARTURE_TIMEOUT=5 MEETY_ROOM_MAX_PARTICIPANTS=2
+# Short room timeouts and a 3-person cap make lifecycle, three-way calls and the full-meeting refusal
+# observable in tests; the whole browser container shares one address, so the per-address rate
+# limits are raised.
+export MEETY_ROOM_EMPTY_TIMEOUT=10 MEETY_ROOM_DEPARTURE_TIMEOUT=5 MEETY_ROOM_MAX_PARTICIPANTS=3
 export MEETY_RATE_CREATE_PER_MINUTE=1000 MEETY_RATE_JOIN_PER_MINUTE=1000 MEETY_RATE_IDENTITY_PER_MINUTE=1000
 api="http://127.0.0.1:${MEETY_APP_PORT:-8080}"
 

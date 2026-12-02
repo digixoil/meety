@@ -35,4 +35,8 @@ internal static partial class HostingLog
 
     [LoggerMessage(EventId = 1401, Level = LogLevel.Warning, Message = "LiveKit {Operation} unreachable")]
     public static partial void LiveKitUnreachable(this ILogger logger, string operation, Exception exception);
+
+    // The exception type only: the body may hold TURN credentials and is never logged.
+    [LoggerMessage(EventId = 1402, Level = LogLevel.Warning, Message = "LiveKit {Operation} returned an unreadable response ({ErrorType})")]
+    public static partial void LiveKitResponseInvalid(this ILogger logger, string operation, string errorType);
 }

@@ -407,26 +407,76 @@ test('S15/S16: a pre-join screen left open cannot revive an ended meeting', asyn
 });
 
 test('S17: a visitor beyond the participant cap is told the meeting is full', async ({ browser }) => {
-  test.skip(maxParticipants !== 2, 'needs the 2-person cap of ci/e2e.sh');
-  const alice = await newVisitor(browser);
-  const bob = await newVisitor(browser);
-  const carol = await newVisitor(browser);
-  const url = await startMeeting(alice.page, 'Alice');
-  await enterMeeting(alice.page);
-  await joinFromLink(bob.page, url, 'Bob');
-  await enterMeeting(bob.page);
+  test.skip(maxParticipants < 2, 'needs the participant cap of ci/e2e.sh');
+  const visitors = await Promise.all(Array.from({ length: maxParticipants + 1 }, () => newVisitor(browser)));
+  const [first, ...others] = visitors;
+  const late = others.pop();
+  if (!first || !late) throw new Error('not enough visitors');
+  const url = await startMeeting(first.page, 'Person 1');
+  await enterMeeting(first.page);
+  for (const [index, visitor] of others.entries()) {
+    await joinFromLink(visitor.page, url, `Person ${index + 2}`);
+    await enterMeeting(visitor.page);
+  }
 
-  await joinFromLink(carol.page, url, 'Carol');
+  await joinFromLink(late.page, url, 'Late');
   // LiveKit reports participant counts a few seconds late; joins closer together than that are still
   // refused by LiveKit, but only with the generic message.
-  await carol.page.waitForTimeout(5000);
-  await carol.page.getByRole('button', { name: 'Join meeting' }).click();
+  await late.page.waitForTimeout(5000);
+  await late.page.getByRole('button', { name: 'Join meeting' }).click();
 
-  await expect(carol.page.getByRole('alert')).toHaveText('The meeting is full. Try again later.');
-  await expect(carol.page.getByRole('button', { name: 'Join meeting' })).toBeEnabled(); // can retry later
-  await expect(alice.page.getByRole('list', { name: 'Participants' }).getByRole('listitem')).toHaveCount(2);
-  await alice.context.close();
-  await bob.context.close();
-  await carol.context.close();
+  await expect(late.page.getByRole('alert')).toHaveText('The meeting is full. Try again later.');
+  await expect(late.page.getByRole('button', { name: 'Join meeting' })).toBeEnabled(); // can retry later
+  await expect(first.page.getByRole('list', { name: 'Participants' }).getByRole('listitem')).toHaveCount(maxParticipants);
+  for (const visitor of visitors) await visitor.context.close();
 });
+
+test('Three people see and hear each other; the other two continue when the creator leaves', async ({ browser }) => {
+  test.skip(maxParticipants !== 0 && maxParticipants < 3, 'needs a participant cap of at least 3');
+  const people = [
+    { name: 'Alice', ...(await newVisitor(browser)) },
+    { name: 'Bob', ...(await newVisitor(browser)) },
+    { name: 'Carol', ...(await newVisitor(browser)) },
+  ];
+  const [alice, bob, carol] = people;
+  if (!alice || !bob || !carol) throw new Error('three visitors expected');
+  const url = await startMeeting(alice.page, 'Alice');
+  await enterMeeting(alice.page);
+  for (const person of [bob, carol]) {
+    await joinFromLink(person.page, url, person.name);
+    await enterMeeting(person.page);
+  }
+  for (const person of people) {
+    await person.page.getByRole('button', { name: 'Microphone: off' }).click();
+    await person.page.getByRole('button', { name: 'Camera: off' }).click();
+  }
+
+  for (const viewer of people) {
+    await expect(viewer.page.getByRole('list', { name: 'Participants' }).getByRole('listitem')).toHaveCount(3);
+    for (const other of people.filter((person) => person !== viewer)) {
+      await expectVideoPlaying(viewer.page, other.name);
+    }
+    await expect.poll(() => liveRemoteAudio(viewer.page)).toBe(2);
+  }
+
+  await alice.page.getByRole('button', { name: 'Leave' }).click();
+  for (const [viewer, other] of [[bob, carol], [carol, bob]] as const) {
+    await expect(viewer.page.getByLabel('Video of Alice')).toHaveCount(0);
+    await expect(viewer.page.getByRole('list', { name: 'Participants' }).getByRole('listitem')).toHaveCount(2);
+    await expectVideoPlaying(viewer.page, other.name);
+    await expect.poll(() => liveRemoteAudio(viewer.page)).toBe(1);
+  }
+  for (const person of people) await person.context.close();
+});
+
+/** Number of audio elements playing a live remote track. */
+function liveRemoteAudio(page: import('@playwright/test').Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      [...document.querySelectorAll('audio')].filter((element) => {
+        const stream = element.srcObject;
+        return stream instanceof MediaStream && stream.getAudioTracks().some((track) => track.readyState === 'live');
+      }).length,
+  );
+}
 

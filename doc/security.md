@@ -33,14 +33,14 @@ Threats and mitigations:
 
 | Threat | Mitigation | Evidence |
 |---|---|---|
-| Guessing a meeting link | 128-bit random keys; no listing; unknown keys answer 404 without reaching LiveKit; join rate limit per address | key tests; API tests |
+| Guessing a meeting link | 128-bit random keys; no listing; malformed keys answer 404 without reaching LiveKit; well-formed unknown keys are looked up in LiveKit, with lookups and joins rate limited per address | key tests; API and abuse tests |
 | Joining an ended meeting or reviving it with an old link or token | LiveKit never auto-creates rooms; join checks existence; tokens grant join only | contract and end-to-end tests (S14–S16) |
 | A token used for more than intended | server-signed, 5-minute admission window, one room, fixed grant allow-list (no room creation, admin, recording or data) | token tests, contract tests |
 | Using another site to act for a visitor (CSRF) | state changes need the exact public `Origin` and a JSON body; SameSite=Lax cookie | API tests |
 | Name spoofing or markup injection | names normalized, invisible and direction-override characters rejected, rendered as text | name tests |
-| Silent camera or microphone use | no media API before an explicit action; tracks stopped when off or leaving | end-to-end tests with call instrumentation |
-| Flooding: meetings, joins, name changes | per-address rate limits, active-meeting cap, optional code to start meetings | abuse tests |
-| Eavesdropping on the network | HTTPS/WSS (HSTS), WebRTC DTLS-SRTP, TURN over TLS | deployment checks |
+| Silent camera or microphone use | no media API before an explicit action; tracks stopped when off or leaving; turning a device off works at once, also while reconnecting; a device that finishes starting after leaving is released, never published | end-to-end tests with call instrumentation; session unit tests |
+| Flooding: meetings, lookups, joins, name changes | per-address rate limits, active-meeting cap (exact for simultaneous starts), optional code to start meetings | abuse tests |
+| Eavesdropping on the network | HTTPS/WSS (HSTS; the server refuses to start with plain HTTP/WS public addresses other than this computer), WebRTC DTLS-SRTP, TURN over TLS | validation tests, deployment checks |
 | Secrets, names or links in logs | no request scopes in logs, no response bodies from LiveKit, log-safety tests; LiveKit sees only hashed room names | log-safety tests, stack log scans |
 | Clickjacking, injected scripts | CSP without third-party origins, `frame-ancestors 'none'`, no inline scripts | header tests |
 
@@ -91,13 +91,18 @@ Accepted risks (documented, not mitigated in this version):
 |---|---|---|
 | Code to start meetings (`MEETY_CREATION_CODE`) | off | 403 `creation-code-required` / `creation-code-invalid`; after 5 wrong codes from one address within 15 minutes: 429 |
 | Meetings at the same time (`MEETY_MAX_ACTIVE_ROOMS`) | 100 | 503 `capacity-reached` |
-| Starting / joining / changing the name per address and minute | 10 / 60 / 30 | 429 `rate-limited` with `Retry-After` |
+| Starting / looking up / joining / changing the name per address and minute | 10 / 60 / 60 / 30 (lookups use the join rate, counted separately) | 429 `rate-limited` with `Retry-After` |
 | Participants per meeting (LiveKit `max_participants`) | 10 | 409 `conference-full` before joining; LiveKit refuses at connect time as well |
 
 Client addresses come from `X-Forwarded-For` only when the request arrives from
 a trusted proxy network (`MEETY_TRUSTED_PROXY_NETWORK`); otherwise the direct
-peer address counts. Behind NAT, many people can share one address. The limits
-are in memory and per app instance. The code is compared in constant time and
+peer address counts. The default (`172.16.0.0/12`) trusts every Docker network;
+set it to the subnet of the network Traefik reaches the app through
+(`./verify.sh` prints it), so another container cannot fake client addresses to
+dodge the limits. On a proxy network shared with other applications, those
+containers stay trusted. Behind NAT, many people can share one address. The limits
+are in memory and per app instance; the active-meeting cap counts every room
+in LiveKit and serializes the starts of this instance. The code is compared in constant time and
 never logged. **Set a code on any server reachable from the internet** until
 you are comfortable with anonymous meeting creation.
 
@@ -112,7 +117,8 @@ you are comfortable with anonymous meeting creation.
   powerful; on shared hosts prefer an existing Traefik or a socket proxy.
 - The app's admin-capable LiveKit API traffic stays on the internal network;
   the public `rtc.*` route carries signaling, which requires a valid token for
-  any action.
+  any action, and excludes the management API (`/twirp`), so it answers 404
+  from outside (`./verify.sh` checks it).
 
 ## Operator responsibilities
 

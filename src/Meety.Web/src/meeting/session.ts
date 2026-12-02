@@ -2,10 +2,13 @@
  * explicit actions; nothing here captures media unless an action asks for it.
  *
  * Consent rules (plan §5): microphone and camera start off; turning a device on creates and
- * publishes a new track; turning it off unpublishes and stops the track so the hardware is released;
- * screen share needs a click per share and stops when the browser's own control ends it; leaving
- * or unmounting disconnects and stops every local track. LiveKit's automatic reconnect republishes
- * only tracks that are on; after a full disconnect the user rejoins with everything off. */
+ * publishes a new track; turning it off unpublishes and stops the track so the hardware is released,
+ * at once and also while reconnecting or while another device starts; screen share needs a click
+ * per share, and its video and audio start and stop together (also when the browser's own control
+ * ends it); leaving or unmounting disconnects and stops every local track, and a device that
+ * finishes starting after that is released, never published. Every acquired track is owned by a
+ * publication or stopped. LiveKit's automatic reconnect republishes only tracks that are on; after
+ * a full disconnect the user rejoins with everything off. */
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
 

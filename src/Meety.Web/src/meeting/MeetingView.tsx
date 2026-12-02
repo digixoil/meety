@@ -67,6 +67,9 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
   const inMeeting = !(meeting.status === 'disconnected' && meeting.endReason);
   const controlsVisible = useAutoHide(fullView && inMeeting, controlsRef);
   const windowSize = useWindowSize();
+  // Starting a device needs a live connection and no other device operation in flight; stopping
+  // one is always possible, also while reconnecting, so capture never depends on the network.
+  const canStart = !meeting.busy && meeting.status === 'connected';
 
   // The page behind must not scroll while the meeting covers it.
   useEffect(() => {
@@ -210,21 +213,21 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
           label="Microphone"
           icon={(on) => <MicrophoneIcon off={!on} />}
           on={meeting.microphoneOn}
-          disabled={meeting.busy || meeting.status !== 'connected'}
+          disabled={!meeting.microphoneOn && !canStart}
           onChange={(on) => void session.setMicrophone(on)}
         />
         <Toggle
           label="Camera"
           icon={(on) => <CameraIcon off={!on} />}
           on={meeting.cameraOn}
-          disabled={meeting.busy || meeting.status !== 'connected'}
+          disabled={!meeting.cameraOn && !canStart}
           onChange={(on) => void session.setCamera(on)}
         />
         <Toggle
           label="Share screen"
           icon={(on) => <ScreenShareIcon off={!on} />}
           on={meeting.screenOn}
-          disabled={meeting.busy || meeting.status !== 'connected'}
+          disabled={!meeting.screenOn && !canStart}
           onChange={(on) => void session.setScreenShare(on)}
         />
         <Toggle

@@ -10,15 +10,15 @@ the key.
 
 | Key | Required | Example | Meaning |
 | --- | --- | --- | --- |
-| `Meety:PublicBaseUrl` | yes | `https://meet.example.com` | Public origin of the application (http/https, no path). Invitation links are built from it, never from the request Host header. State-changing API requests must come from exactly this origin, so users must open the application under it (not, for example, `localhost` when it says `127.0.0.1`). An `https` origin also makes the name cookie `Secure`. |
+| `Meety:PublicBaseUrl` | yes | `https://meet.example.com` | Public origin of the application (http/https, no path). Invitation links are built from it, never from the request Host header. State-changing API requests must come from exactly this origin, so users must open the application under it (not, for example, `localhost` when it says `127.0.0.1`). An `https` origin also makes the name cookie `Secure`. Plain `http` is accepted only for this computer (`localhost`, `*.localhost`, loopback addresses): browsers allow camera and microphone only on secure origins. |
 | `Meety:LiveKit:PublicUrl` | yes | `wss://rtc.example.com` | Signaling URL browsers connect to (ws/wss). Also added to the Content-Security-Policy. |
 | `Meety:LiveKit:ApiUrl` | yes | `http://livekit:7880` | Private URL for the room API and the readiness check. |
 | `Meety:LiveKit:ApiKey` | yes | `APIxxxxxxxx` | LiveKit API key. |
 | `Meety:LiveKit:ApiSecret` | yes | (32+ characters) | LiveKit API secret. Never logged or returned. |
-| `Meety:Proxy:TrustedNetworks:N` | no | `172.16.0.0/12` | CIDR ranges whose `X-Forwarded-For`/`-Proto` are trusted (loopback always). Empty: no proxy trusted. |
+| `Meety:Proxy:TrustedNetworks:N` | no | `172.16.0.0/12` | CIDR ranges whose `X-Forwarded-For`/`-Proto` are trusted (loopback always). Empty: no proxy trusted. Use the subnet of the proxy network rather than the broad default. |
 | `Meety:Abuse:CreationCode` | no | (8+ characters) | Code needed to start a meeting; empty = anyone may start meetings. Joining with a link never needs it. Compared in constant time, never logged |
 | `Meety:Abuse:MaxActiveRooms` | no (100) | `100` | Most meetings at the same time; 0 = no cap. Above it, starting answers 503 `urn:meety:capacity-reached` |
-| `Meety:Abuse:CreatePerMinute`, `JoinPerMinute`, `IdentityPerMinute` | no (10, 60, 30) | | Requests per client address per minute for starting, joining and changing the name; above them 429 `urn:meety:rate-limited` with `Retry-After` |
+| `Meety:Abuse:CreatePerMinute`, `JoinPerMinute`, `IdentityPerMinute` | no (10, 60, 30) | | Requests per client address per minute for starting, joining and changing the name; looking a meeting up uses `JoinPerMinute`, counted separately; above them 429 `urn:meety:rate-limited` with `Retry-After` |
 | `Meety:Abuse:FailedCodesPerQuarterHour` | no (5) | | Wrong codes per client address per 15 minutes; then starting is refused for the rest of the window |
 | `Meety:DataProtection:KeysPath` | no (image: `/data/keys`) | `/data/keys` | Directory of the key ring that protects the display-name cookie. Must be persistent. |
 
@@ -57,7 +57,7 @@ reachable server.
 | `MEETY_TRAEFIK_ENABLE` | Whether Traefik routes this stack |
 | `MEETY_EDGE_NETWORK`, `MEETY_EDGE_NETWORK_EXTERNAL` | Docker network shared with Traefik; external for an existing proxy |
 | `MEETY_TRAEFIK_ENTRYPOINT`, `MEETY_TRAEFIK_CERTRESOLVER` | Entry point and certificate resolver names used in labels |
-| `MEETY_TRUSTED_PROXY_NETWORK` | Passed to `Meety:Proxy:TrustedNetworks:0` (client addresses for rate limits come from the trusted proxy's `X-Forwarded-For`) |
+| `MEETY_TRUSTED_PROXY_NETWORK` | Passed to `Meety:Proxy:TrustedNetworks:0` (client addresses for rate limits come from the trusted proxy's `X-Forwarded-For`). Set it to the subnet of `MEETY_EDGE_NETWORK`; `./verify.sh` prints it and warns while it differs |
 | `MEETY_CREATION_CODE`, `MEETY_MAX_ACTIVE_ROOMS`, `MEETY_RATE_CREATE_PER_MINUTE`, `MEETY_RATE_JOIN_PER_MINUTE`, `MEETY_RATE_IDENTITY_PER_MINUTE`, `MEETY_CREATION_CODE_ATTEMPTS` | Abuse controls (`Meety:Abuse:*` above) |
 | `MEETY_TRAEFIK_HTTP_PORT`, `MEETY_TRAEFIK_HTTPS_PORT` | Bundled Traefik only: host ports (default 80/443; keep them on servers). With another HTTPS port, the public URLs must include it |
 | `MEETY_TRAEFIK_BIND` | Bundled Traefik only: host interface for 80/443 (default all, `0.0.0.0`) |

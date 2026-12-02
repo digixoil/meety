@@ -74,6 +74,37 @@ public sealed class MeetyOptionsValidatorTests
         Assert.True(Validate(options).Failed);
     }
 
+    [Theory]
+    [InlineData("http://meet.example.com", "wss://rtc.example.com", "Meety:PublicBaseUrl must use https")]
+    [InlineData("http://192.168.1.20:8080", "wss://rtc.example.com", "Meety:PublicBaseUrl must use https")]
+    [InlineData("https://meet.example.com", "ws://rtc.example.com", "Meety:LiveKit:PublicUrl must use wss")]
+    public void Validate_PlainHttpOrWsForAnotherComputer_Fails(string baseUrl, string signalingUrl, string expected)
+    {
+        MeetyOptions options = Valid();
+        options.PublicBaseUrl = baseUrl;
+        options.LiveKit.PublicUrl = signalingUrl;
+
+        ValidateOptionsResult result = Validate(options);
+
+        Assert.True(result.Failed);
+        Assert.Contains(expected, result.FailureMessage, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1:8080", "ws://127.0.0.1:7880")]
+    [InlineData("http://localhost:5173", "ws://localhost:7880")]
+    [InlineData("http://meet.localhost", "ws://rtc.localhost")]
+    [InlineData("http://[::1]:8080", "ws://[::1]:7880")]
+    public void Validate_PlainHttpOrWsOnThisComputer_Succeeds(string baseUrl, string signalingUrl)
+    {
+        MeetyOptions options = Valid();
+        options.PublicBaseUrl = baseUrl;
+        options.LiveKit.PublicUrl = signalingUrl;
+        options.LiveKit.ApiUrl = "http://livekit:7880"; // internal management traffic stays plain HTTP
+
+        Assert.True(Validate(options).Succeeded);
+    }
+
     [Fact]
     public void Validate_ShortSecret_FailsWithoutEchoingTheSecret()
     {

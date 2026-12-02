@@ -20,6 +20,11 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
         }
 
         RequireAbsoluteUrl(failures, "Meety:LiveKit:PublicUrl", options.LiveKit.PublicUrl, Uri.UriSchemeWs, Uri.UriSchemeWss);
+
+        // Browsers grant camera and microphone only to secure origins; plain HTTP or WS is usable
+        // only on this computer (loopback, localhost), so refuse it for any other public address.
+        RequireSecureUnlessLocal(failures, "Meety:PublicBaseUrl", options.PublicBaseUrl, Uri.UriSchemeHttp);
+        RequireSecureUnlessLocal(failures, "Meety:LiveKit:PublicUrl", options.LiveKit.PublicUrl, Uri.UriSchemeWs);
         RequireAbsoluteUrl(failures, "Meety:LiveKit:ApiUrl", options.LiveKit.ApiUrl, Uri.UriSchemeHttp, Uri.UriSchemeHttps);
 
         if (string.IsNullOrWhiteSpace(options.LiveKit.ApiKey))
@@ -69,6 +74,21 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
 
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
+
+    private static void RequireSecureUnlessLocal(List<string> failures, string key, string value, string insecureScheme)
+    {
+        if (Uri.TryCreate(value, UriKind.Absolute, out Uri? uri)
+            && string.Equals(uri.Scheme, insecureScheme, StringComparison.OrdinalIgnoreCase)
+            && !IsLocal(uri))
+        {
+            failures.Add($"{key} must use {(insecureScheme == Uri.UriSchemeHttp ? Uri.UriSchemeHttps : Uri.UriSchemeWss)} unless it points to this computer (localhost or a loopback address).");
+        }
+    }
+
+    private static bool IsLocal(Uri uri) =>
+        uri.IsLoopback
+        || string.Equals(uri.IdnHost, "localhost", StringComparison.OrdinalIgnoreCase)
+        || uri.IdnHost.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase);
 
     private static void RequireAbsoluteUrl(List<string> failures, string key, string value, params string[] schemes)
     {

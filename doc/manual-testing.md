@@ -19,6 +19,8 @@ repeatably.
 | M3 | Mobile layout | on a phone in portrait and landscape: controls reachable, captions readable, full view usable |
 | M4 | Screen sharing | desktop browsers share a screen, window and tab; "Stop sharing" in the browser ends it |
 | M5 | Audio quality | two people in different rooms talk for a minute: no echo, no dropouts |
+| M6 | Stop while the network is gone | with the camera and microphone on, cut the device's network (flight mode, Wi-Fi off) and turn both off during "Reconnecting…": the camera light goes off at once; after the network returns, both stay off |
+| M7 | Device lost during a call | unplug the USB camera or microphone in use (or revoke the permission in the browser): the meeting continues and the control shows the device as off or switched; record what the browser does |
 
 ## Release checklist
 
@@ -34,6 +36,8 @@ release image, after `./verify.sh` passes.
 | Deny the camera once: explanation shown, meeting continues (M1) | | | | | |
 | Screen share and stop (M4) | | | | n/a | n/a |
 | Focus a video, full view, controls fade and return (M3) | | | | | |
+| Turn camera and microphone off while reconnecting (M6) | | | | | |
+| Three people in one meeting see and hear each other | | | | | |
 | Leave and rejoin; last person leaves, the link later shows "not available" | | | | | |
 
 Mark each cell pass, fail (with a note) or not run. Record the release

@@ -96,6 +96,26 @@ describe('MeetingView', () => {
     );
   });
 
+  it('lets a device that is on be turned off while reconnecting or busy', async () => {
+    const { session } = renderMeeting();
+    act(() =>
+      session.emit({ ...connected, status: 'reconnecting', microphoneOn: true, screenOn: true }),
+    );
+    const microphone = screen.getByRole('button', { name: 'Microphone: on' });
+    expect(microphone).toHaveAttribute('aria-disabled', 'false');
+    expect(screen.getByRole('button', { name: 'Camera: off' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await userEvent.click(microphone);
+
+    act(() => session.emit({ status: 'connected', busy: true, cameraOn: true }));
+    await userEvent.click(screen.getByRole('button', { name: 'Camera: on' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Share screen: on' }));
+
+    expect(session.calls).toEqual(['connect', 'microphone:false', 'camera:false', 'screen:false']);
+  });
+
   it('ignores clicks on a busy toggle and keeps it focusable', async () => {
     const { session } = renderMeeting();
     act(() => session.emit({ ...connected, busy: true }));

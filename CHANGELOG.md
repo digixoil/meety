@@ -6,6 +6,37 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Devices are always released:** a camera or microphone that started but
+  could not be published, or that finished starting after leaving the
+  meeting, is now stopped instead of staying on.
+- **Turning a device off works while reconnecting** and while another device
+  is starting; the device is released at once, without waiting for the
+  server, and a reconnect does not turn it back on.
+- **Screen sharing** publishes video and audio together or not at all, and
+  stops the shared audio when the browser's own "stop sharing" ends the video.
+- **Active-meeting cap:** simultaneous starts can no longer pass the cap.
+- **Unreadable answers from LiveKit** are reported as "media server
+  unavailable" (503) instead of an unexpected error.
+
+### Security
+
+- Looking a meeting up is rate limited per address, like joining.
+- The public signaling route no longer forwards LiveKit's management API
+  (`/twirp`); `verify.sh` checks it.
+- The server refuses to start with plain `http`/`ws` public addresses other
+  than this computer.
+- `verify.sh` warns when `MEETY_TRUSTED_PROXY_NETWORK` is broader than the
+  proxy network and prints the subnet to set; the presets explain it.
+  `verify.sh` also accepts `*.localhost` names, which the system resolver may
+  not know.
+
+### Tests
+
+- End-to-end: three people see and hear each other and continue when the
+  creator leaves; the meeting-full check runs with a three-person cap.
+
 ## [0.1.0] - 2026-12-02
 
 First release: temporary voice and video meetings for small groups on one

@@ -48,6 +48,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<VisitorIdentity>();
 builder.Services.AddSingleton<LiveKitAccessTokens>();
 builder.Services.AddSingleton<CreationCodeGuard>();
+builder.Services.AddSingleton<RoomCreationGate>();
 builder.Services.AddMeetyRateLimits(settings.Abuse);
 builder.Services.AddHttpClient<ILiveKitRooms, LiveKitRoomClient>(LiveKitRoomClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(5));
 builder.Services.AddHttpClient(LiveKitHealthCheck.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(3));

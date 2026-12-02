@@ -53,7 +53,7 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         using HttpResponseMessage response = await SendAsync("ListRooms", new ListRoomsRequest([name]), cancellationToken).ConfigureAwait(false);
-        ListRoomsResponse? body = await response.Content.ReadFromJsonAsync<ListRoomsResponse>(cancellationToken).ConfigureAwait(false);
+        ListRoomsResponse? body = await ReadAsync<ListRoomsResponse>(response, "ListRooms", cancellationToken).ConfigureAwait(false);
         return body?.Rooms?.Any(room => string.Equals(room.Name, name, StringComparison.Ordinal)) == true;
     }
 
@@ -61,7 +61,7 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         using HttpResponseMessage response = await SendAsync("ListRooms", new ListRoomsRequest([name]), cancellationToken).ConfigureAwait(false);
-        ListRoomsResponse? body = await response.Content.ReadFromJsonAsync<ListRoomsResponse>(cancellationToken).ConfigureAwait(false);
+        ListRoomsResponse? body = await ReadAsync<ListRoomsResponse>(response, "ListRooms", cancellationToken).ConfigureAwait(false);
         RoomInfo? room = body?.Rooms?.FirstOrDefault(room => string.Equals(room.Name, name, StringComparison.Ordinal));
         return room is null ? null : new RoomOccupancy(room.NumParticipants, room.MaxParticipants);
     }
@@ -69,7 +69,7 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
     public async Task<int> CountRoomsAsync(CancellationToken cancellationToken)
     {
         using HttpResponseMessage response = await SendAsync("ListRooms", new ListRoomsRequest([]), cancellationToken).ConfigureAwait(false);
-        ListRoomsResponse? body = await response.Content.ReadFromJsonAsync<ListRoomsResponse>(cancellationToken).ConfigureAwait(false);
+        ListRoomsResponse? body = await ReadAsync<ListRoomsResponse>(response, "ListRooms", cancellationToken).ConfigureAwait(false);
         return body?.Rooms?.Count ?? 0;
     }
 
@@ -104,6 +104,23 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
         }
 
         return response;
+    }
+
+    /// <summary>Reads a JSON body; anything unreadable (not JSON, wrong shape, connection dropped
+    /// mid-body) counts as LiveKit being unavailable, like an unexpected status. An absent or empty
+    /// room list stays valid: LiveKit omits <c>rooms</c> when there are none.</summary>
+    private async Task<T?> ReadAsync<T>(HttpResponseMessage response, string method, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<T>(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is System.Text.Json.JsonException or NotSupportedException or HttpRequestException
+            || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            logger.LiveKitResponseInvalid(method, exception.GetType().Name);
+            throw new LiveKitUnavailableException($"LiveKit {method} returned an unreadable response", exception);
+        }
     }
 
     private sealed record CreateRoomRequest([property: JsonPropertyName("name")] string Name);

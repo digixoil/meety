@@ -17,6 +17,33 @@ public sealed record CreateConferenceRequest(string? CreationCode);
 /// <summary>What the browser needs to know before offering to start a meeting.</summary>
 public sealed record FeaturesResponse(bool CreationCodeRequired);
 
+/// <summary>Serializes the active-meeting count and the room creation that follows it.</summary>
+public sealed class RoomCreationGate : IDisposable
+{
+    private readonly SemaphoreSlim _semaphore = new(1, 1);
+
+    public async Task<IDisposable> EnterAsync(CancellationToken cancellationToken)
+    {
+        await _semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
+        return new Turn(_semaphore);
+    }
+
+    public void Dispose() => _semaphore.Dispose();
+
+    private sealed class Turn(SemaphoreSlim semaphore) : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                semaphore.Release();
+            }
+        }
+    }
+}
+
 public static class ConferenceEndpoints
 {
     public static RouteGroupBuilder MapConferenceEndpoints(this RouteGroupBuilder api)
@@ -24,7 +51,7 @@ public static class ConferenceEndpoints
         RouteGroupBuilder group = api.MapGroup("/conferences").WithTags("Conferences");
 
         group.MapPost("/", CreateAsync).RequireRateLimiting(RateLimitPolicies.Create);
-        group.MapGet("/{key}", GetAsync);
+        group.MapGet("/{key}", GetAsync).RequireRateLimiting(RateLimitPolicies.Lookup);
         group.MapPost("/{key}/join", JoinAsync).RequireRateLimiting(RateLimitPolicies.Join);
         api.MapGet("/features", (CreationCodeGuard guard) => TypedResults.Ok(new FeaturesResponse(guard.Required)));
 
@@ -32,7 +59,7 @@ public static class ConferenceEndpoints
     }
 
     internal static async Task<Results<Created<ConferenceResponse>, ProblemHttpResult>> CreateAsync(
-        HttpContext context, VisitorIdentity identity, CreationCodeGuard codes, ILiveKitRooms rooms,
+        HttpContext context, VisitorIdentity identity, CreationCodeGuard codes, ILiveKitRooms rooms, RoomCreationGate gate,
         IOptions<MeetyOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         // Optional JSON body, read here: a declared optional body would make routing skip this
@@ -84,9 +111,12 @@ public static class ConferenceEndpoints
         }
 
         string key = InvitationKey.Create();
+        int cap = options.Value.Abuse.MaxActiveRooms;
         try
         {
-            int cap = options.Value.Abuse.MaxActiveRooms;
+            // Count and create as one step, so simultaneous starts cannot pass the cap together
+            // (exact for this instance; rooms created elsewhere are counted, not serialized).
+            using IDisposable? turn = cap > 0 ? await gate.EnterAsync(cancellationToken).ConfigureAwait(false) : null;
             if (cap > 0 && await rooms.CountRoomsAsync(cancellationToken).ConfigureAwait(false) >= cap)
             {
                 logger.ActiveRoomCapReached(cap);

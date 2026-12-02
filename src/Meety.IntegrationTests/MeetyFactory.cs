@@ -143,13 +143,30 @@ public sealed class FakeRooms : ILiveKitRooms
         }
     }
 
-    public Task<int> CountRoomsAsync(CancellationToken cancellationToken)
+    /// <summary>Delay before a count is answered: widens the window between counting and creating.</summary>
+    public TimeSpan CountDelay { get; set; }
+
+    public int Count
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _rooms.Count;
+            }
+        }
+    }
+
+    public async Task<int> CountRoomsAsync(CancellationToken cancellationToken)
     {
         Check();
-        lock (_lock)
+        int count = Count;
+        if (CountDelay > TimeSpan.Zero)
         {
-            return Task.FromResult(_rooms.Count);
+            await Task.Delay(CountDelay, cancellationToken).ConfigureAwait(false);
         }
+
+        return count;
     }
 
     public bool Contains(string name)

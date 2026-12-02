@@ -185,8 +185,15 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
 - The pre-join screen touches no media API. The meeting connects receive-only;
   LiveKit does not enumerate devices on connect (checked in end-to-end tests).
 - Microphone and camera: turning on creates and publishes a new track; turning
-  off unpublishes and stops it (hardware released). Screen share needs a click
-  and the browser picker each time; the browser's own "stop sharing" ends it.
+  off unpublishes and stops it (hardware released). Turning on needs a live
+  connection and no other device change in progress; turning off is always
+  possible, also while reconnecting, and releases the device without waiting
+  for the server. Screen share needs a click and the browser picker each time;
+  its video and audio are published together or not at all and stop together,
+  also when the browser's own "stop sharing" ends it.
+- Every captured track belongs to a publication or is stopped: a failed
+  publish releases the device, and a device that finishes starting after
+  leaving or a lost connection is released, never published.
 - Leaving, closing the meeting view and page unload disconnect and stop every
   local track. LiveKit's automatic reconnect keeps only tracks that were on;
   after a full disconnect the visitor rejoins from the pre-join screen with a

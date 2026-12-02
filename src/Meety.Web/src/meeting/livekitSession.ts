@@ -35,6 +35,8 @@ export class LiveKitMeetingSession implements MeetingSession {
   private readonly listeners = new Set<() => void>();
   private state: MeetingSnapshot = initialSnapshot;
   private leaving = false;
+  /** Set by leave and by a final disconnect: late device results are released, never published. */
+  private closed = false;
   private readonly join: JoinParameters;
 
   constructor(join: JoinParameters) {
@@ -56,6 +58,12 @@ export class LiveKitMeetingSession implements MeetingSession {
       .on(RoomEvent.LocalTrackUnpublished, update)
       .on(RoomEvent.ActiveSpeakersChanged, update)
       .on(RoomEvent.AudioPlaybackStatusChanged, update)
+      .on(RoomEvent.LocalTrackUnpublished, (publication: TrackPublication) => {
+        // Screen video gone (app button, browser's "stop sharing", failure): its audio goes too.
+        if (publication.source === Track.Source.ScreenShare) {
+          void this.stopSources(Track.Source.ScreenShareAudio);
+        }
+      })
       .on(RoomEvent.Disconnected, (reason?: DisconnectReason) => this.ended(reason));
   }
 
@@ -80,8 +88,12 @@ export class LiveKitMeetingSession implements MeetingSession {
 
   async leave(): Promise<void> {
     this.leaving = true;
-    await this.room.disconnect(true);
-    this.patch({ status: 'disconnected', endReason: 'left' });
+    this.closed = true;
+    try {
+      await this.room.disconnect(true);
+    } finally {
+      this.patch({ status: 'disconnected', endReason: 'left' });
+    }
   }
 
   setMicrophone(on: boolean): Promise<void> {
@@ -93,25 +105,36 @@ export class LiveKitMeetingSession implements MeetingSession {
   }
 
   async setScreenShare(on: boolean): Promise<void> {
-    if (this.state.busy) return;
+    if (!on) return this.stopSources(Track.Source.ScreenShare, Track.Source.ScreenShareAudio);
+    if (!this.canStart()) return;
     this.patch({ busy: true, deviceError: null });
+    // Tracks acquired but not (yet) owned by a publication; released unless all are published.
+    let pending: LocalTrack[] = [];
     try {
-      if (on) {
-        const tracks = await this.room.localParticipant.createScreenTracks({
-          audio: true,
-          selfBrowserSurface: 'exclude',
-        });
-        for (const track of tracks) {
-          // The browser's own "stop sharing" ends the track: unpublish it too.
-          track.mediaStreamTrack.addEventListener('ended', () => void this.unpublish(track));
-          await this.room.localParticipant.publishTrack(track);
+      pending = await this.room.localParticipant.createScreenTracks({
+        audio: true,
+        selfBrowserSurface: 'exclude',
+      });
+      // The share is one operation: video and its audio are published together or not at all.
+      // The browser's own "stop sharing" ends the video track; LiveKit then unpublishes it, and
+      // the LocalTrackUnpublished handler stops the screen audio with it.
+      if (this.canPublish()) {
+        const published: LocalTrack[] = [];
+        try {
+          for (const track of pending) {
+            await this.room.localParticipant.publishTrack(track);
+            published.push(track);
+          }
+        } catch (error) {
+          await this.release(...published);
+          throw error;
         }
-      } else {
-        await this.unpublishSources(Track.Source.ScreenShare, Track.Source.ScreenShareAudio);
+        if (this.canPublish()) pending = [];
       }
     } catch (error) {
-      this.patch({ deviceError: describeDeviceError(error, 'screen') });
+      if (!this.closed) this.patch({ deviceError: describeDeviceError(error, 'screen') });
     } finally {
+      await this.release(...pending);
       this.patch({ busy: false });
       this.refresh();
     }
@@ -126,49 +149,73 @@ export class LiveKitMeetingSession implements MeetingSession {
     this.patch({ deviceError: null });
   }
 
+  /** Turning a device on needs a live connection and no other device operation in flight;
+   * turning it off never does (see stopSources). */
   private async toggle(
     source: Track.Source.Microphone | Track.Source.Camera,
     on: boolean,
     device: 'microphone' | 'camera',
   ) {
-    if (this.state.busy || this.room.state !== ConnectionState.Connected) return;
+    if (!on) return this.stopSources(source);
+    if (!this.canStart()) return;
     this.patch({ busy: true, deviceError: null });
+    // Acquired but not owned by a publication: released in finally unless publishing succeeds
+    // while the session is still live (a late permission answer after leaving is discarded).
+    let pending: LocalTrack | undefined;
     try {
-      if (on) {
-        const [track] = await createLocalTracks(
-          source === Track.Source.Microphone
-            ? { audio: true, video: false }
-            : { audio: false, video: true },
-        );
-        if (track) {
-          await this.room.localParticipant.publishTrack(track, { source });
-        }
-      } else {
-        await this.unpublishSources(source);
+      [pending] = await createLocalTracks(
+        source === Track.Source.Microphone
+          ? { audio: true, video: false }
+          : { audio: false, video: true },
+      );
+      if (pending && this.canPublish()) {
+        await this.room.localParticipant.publishTrack(pending, { source });
+        if (this.canPublish()) pending = undefined;
       }
     } catch (error) {
-      this.patch({ deviceError: describeDeviceError(error, device) });
+      if (!this.closed) this.patch({ deviceError: describeDeviceError(error, device) });
     } finally {
+      await this.release(...(pending ? [pending] : []));
       this.patch({ busy: false });
       this.refresh();
     }
   }
 
-  private async unpublishSources(...sources: Track.Source[]) {
-    for (const publication of [...this.room.localParticipant.trackPublications.values()]) {
-      if (sources.includes(publication.source) && publication.track) {
-        await this.unpublish(publication.track);
-      }
-    }
+  private canStart(): boolean {
+    return !this.closed && !this.state.busy && this.room.state === ConnectionState.Connected;
   }
 
-  private async unpublish(track: LocalTrack) {
-    await this.room.localParticipant.unpublishTrack(track, true);
-    track.stop();
+  private canPublish(): boolean {
+    return !this.closed && this.room.state === ConnectionState.Connected;
+  }
+
+  /** Stops local capture at once, whatever the connection or another operation is doing: the
+   * SDK stops the track and drops the publication before it negotiates with the server, so a
+   * reconnect cannot republish (and restart) it. Never throws. */
+  private async stopSources(...sources: Track.Source[]) {
+    const tracks = [...this.room.localParticipant.trackPublications.values()]
+      .filter((publication) => sources.includes(publication.source) && publication.track)
+      .map((publication) => publication.track as LocalTrack);
+    await this.release(...tracks);
+  }
+
+  /** Unpublishes (when published) and stops each track; failures are swallowed so every track
+   * is attempted and the device is released even when the server cannot be told. */
+  private async release(...tracks: LocalTrack[]) {
+    if (tracks.length === 0) return;
+    const unpublishing = tracks.map((track) =>
+      this.room.localParticipant.unpublishTrack(track, true).catch(() => undefined),
+    );
+    // The SDK stops the track synchronously when the publication exists; an unpublished or
+    // still-pending track is stopped here. Both are idempotent.
+    for (const track of tracks) track.stop();
+    this.refresh();
+    await Promise.all(unpublishing);
     this.refresh();
   }
 
   private ended(reason?: DisconnectReason) {
+    this.closed = true;
     this.patch({
       status: 'disconnected',
       endReason: this.leaving ? 'left' : disconnectReason(reason),
@@ -210,9 +257,16 @@ export class LiveKitMeetingSession implements MeetingSession {
 
 function hasLiveTrack(publications: Iterable<TrackPublication>, source: Track.Source): boolean {
   for (const publication of publications) {
-    if (publication.source === source && publication.track && !publication.isMuted) return true;
+    if (publication.source === source && isLive(publication)) return true;
   }
   return false;
+}
+
+/** A track counts as on only while it captures: a stopped or ended track is off even while its
+ * publication still exists (for example during a reconnect). */
+function isLive(publication: TrackPublication): boolean {
+  const track = publication.track;
+  return !!track && !publication.isMuted && track.mediaStreamTrack?.readyState !== 'ended';
 }
 
 function view(participant: Participant): ParticipantView {
@@ -223,7 +277,7 @@ function view(participant: Participant): ParticipantView {
   let microphoneOn = false;
   for (const publication of participant.trackPublications.values()) {
     const track = publication.track;
-    if (!track || publication.isMuted) continue;
+    if (!track || !isLive(publication)) continue;
     switch (publication.source) {
       case Track.Source.Camera:
         camera = stableMediaRef(track);

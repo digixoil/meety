@@ -29,6 +29,7 @@ services:
       Meety__LiveKit__ApiUrl: http://livekit:7880
       Meety__LiveKit__ApiKey: ${MEETY_LIVEKIT_API_KEY:?set MEETY_LIVEKIT_API_KEY}
       Meety__LiveKit__ApiSecret: ${MEETY_LIVEKIT_API_SECRET:?set MEETY_LIVEKIT_API_SECRET (at least 32 characters)}
+      # Set it to the proxy network's subnet (verify.sh prints it); the default trusts every Docker network.
       Meety__Proxy__TrustedNetworks__0: ${MEETY_TRUSTED_PROXY_NETWORK:-172.16.0.0/12}
       Meety__DataProtection__KeysPath: /data/keys
       # Abuse controls: optional code to start meetings, active-meeting cap, per-address rates.
@@ -121,8 +122,9 @@ services:
     labels:
       - "traefik.enable=${MEETY_TRAEFIK_ENABLE:-false}"
       - "traefik.docker.network=${MEETY_EDGE_NETWORK:-meety-edge}"
-      # rtc.<domain> -> LiveKit signaling (WebSocket upgrade is handled by Traefik automatically)
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-rtc.rule=Host(`${MEETY_RTC_HOST:-rtc.localhost}`)"
+      # rtc.<domain> -> LiveKit signaling (WebSocket upgrade is handled by Traefik automatically).
+      # Not the management API (/twirp): only the app calls it, over the internal network.
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-rtc.rule=Host(`${MEETY_RTC_HOST:-rtc.localhost}`) && !PathPrefix(`/twirp`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-rtc.entrypoints=${MEETY_TRAEFIK_ENTRYPOINT:-websecure}"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-rtc.tls=true"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-rtc.tls.certresolver=${MEETY_TRAEFIK_CERTRESOLVER:-myresolver}"

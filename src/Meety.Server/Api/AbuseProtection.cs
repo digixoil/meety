@@ -14,6 +14,7 @@ public static class RateLimitPolicies
 {
     public const string Create = "create";
     public const string Join = "join";
+    public const string Lookup = "lookup";
     public const string Identity = "identity";
     public const string RateLimitedType = "urn:meety:rate-limited";
 
@@ -24,6 +25,9 @@ public static class RateLimitPolicies
         {
             options.AddPolicy(Create, context => PerMinute(context, Create, abuse.CreatePerMinute));
             options.AddPolicy(Join, context => PerMinute(context, Join, abuse.JoinPerMinute));
+            // Looking a meeting up reaches LiveKit too; same budget as joining, counted separately
+            // so opening a link and joining it never compete for the same permits.
+            options.AddPolicy(Lookup, context => PerMinute(context, Lookup, abuse.JoinPerMinute));
             options.AddPolicy(Identity, context => PerMinute(context, Identity, abuse.IdentityPerMinute));
             options.OnRejected = async (context, cancellationToken) =>
             {

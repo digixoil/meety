@@ -49,7 +49,15 @@ names=("$meet")
 [ "$public" = true ] && [ "$turn_enabled" = true ] && [ -n "$turn" ] && names+=("$turn")
 for name in "${names[@]}"; do
   address[$name]="$(getent ahostsv4 "$name" | awk 'NR==1 {print $1}')"
-  if [ -n "${address[$name]}" ]; then pass "$name -> ${address[$name]}"; else fail "$name does not resolve"; fi
+  if [ -n "${address[$name]}" ]; then
+    pass "$name -> ${address[$name]}"
+  elif [[ "$name" == localhost || "$name" == *.localhost ]]; then
+    # Browsers and curl resolve *.localhost to loopback themselves (RFC 6761); the system may not.
+    address[$name]=127.0.0.1
+    pass "$name -> 127.0.0.1 (loopback by definition)"
+  else
+    fail "$name does not resolve"
+  fi
 done
 if [ "${#names[@]}" -gt 1 ]; then
   distinct="$(for name in "${names[@]}"; do printf '%s\n' "${address[$name]}"; done | sort -u | wc -l)"
@@ -61,7 +69,7 @@ if [ "$public" != true ]; then
   skip "plain HTTP: no certificates"
 else
   for name in "${names[@]}"; do
-    verify="$(openssl s_client -connect "$name:443" -servername "$name" </dev/null 2>/dev/null | awk -F': ' '/Verify return code/ {print $2; exit}')"
+    verify="$(openssl s_client -connect "${address[$name]:-$name}:443" -servername "$name" </dev/null 2>/dev/null | awk -F': ' '/Verify return code/ {print $2; exit}')"
     case "$verify" in
       "0 (ok)") pass "$name: certificate valid" ;;
       "") fail "$name:443: no TLS answer" ;;
@@ -97,6 +105,31 @@ fi
 if printf '%s' "$headers" | grep -qi "^content-security-policy:.*$signaling"; then pass "CSP allows only this site and $signaling"; else fail "CSP missing or without $signaling"; fi
 rtc_ok="$(get "$rtc_http/")"
 check "$rtc_ok" OK "$rtc_http/ answers OK (signaling)" "$rtc_http/ answered '${rtc_ok:0:40}'"
+
+if [ "$public" = true ]; then
+  twirp="$(get -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$rtc_http/twirp/livekit.RoomService/ListRooms")"
+  case "$twirp" in
+    404) pass "LiveKit management API not reachable through $rtc" ;;
+    401|403) warn "LiveKit management API (/twirp) reachable through $rtc (it still needs the API secret; exclude the path in the router, as deploy/compose/compose.yaml does)" ;;
+    *) warn "LiveKit management API through $rtc answered $twirp (expected 404)" ;;
+  esac
+fi
+
+echo "== proxy trust"
+trusted="$(env_value MEETY_TRUSTED_PROXY_NETWORK)"; trusted="${trusted:-172.16.0.0/12}"
+if [ "$(env_value MEETY_TRAEFIK_ENABLE)" != true ]; then
+  skip "trusted proxy network (no Traefik in front of this stack)"
+else
+  edge="$(env_value MEETY_EDGE_NETWORK)"; edge="${edge:-meety-edge}"
+  subnets="$(docker network inspect "$edge" -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' 2>/dev/null | xargs)"
+  if [ -z "$subnets" ]; then
+    warn "network $edge not found: cannot compare MEETY_TRUSTED_PROXY_NETWORK=$trusted with it"
+  elif [[ " $subnets " == *" $trusted "* ]]; then
+    pass "forwarded client addresses trusted only from the proxy network $edge ($trusted)"
+  else
+    warn "MEETY_TRUSTED_PROXY_NETWORK=$trusted is not the proxy network $edge ($subnets): any container in that range can fake client addresses and dodge rate limits; set it to ${subnets%% *}"
+  fi
+fi
 
 echo "== LiveKit media address and ports"
 node_ip="$(docker compose logs livekit 2>/dev/null | grep -o '"nodeIP":"[^"]*"' | tail -1 | cut -d'"' -f4)"

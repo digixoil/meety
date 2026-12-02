@@ -179,6 +179,62 @@ public sealed class AbuseProtectionTests
     }
 
     [Fact]
+    public async Task Create_SimultaneousStartsAtTheCap_NeverExceedIt()
+    {
+        using MeetyFactory factory = Factory(("Meety:Abuse:MaxActiveRooms", "1"));
+        factory.Rooms.CountDelay = TimeSpan.FromMilliseconds(200);
+        using HttpClient client = await NamedClientAsync(factory);
+
+        HttpResponseMessage[] responses = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => CreateAsync(client)));
+        try
+        {
+            Assert.Equal(1, responses.Count(response => response.StatusCode == HttpStatusCode.Created));
+            Assert.Equal(3, responses.Count(response => response.StatusCode == HttpStatusCode.ServiceUnavailable));
+            Assert.Equal(1, factory.Rooms.Count);
+        }
+        finally
+        {
+            foreach (HttpResponseMessage response in responses)
+            {
+                response.Dispose();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Lookup_AboveTheRate_Returns429_WithoutAskingLiveKit()
+    {
+        using MeetyFactory factory = Factory(("Meety:Abuse:JoinPerMinute", "2"));
+        using HttpClient client = factory.CreateBrowserClient();
+        Uri lookup = new($"/api/conferences/{new string('a', 21)}A", UriKind.Relative);
+
+        (await client.GetAsync(lookup, Ct)).Dispose();
+        (await client.GetAsync(lookup, Ct)).Dispose();
+        int callsBefore = factory.Rooms.Calls;
+        using HttpResponseMessage third = await client.GetAsync(lookup, Ct);
+
+        Assert.Equal((HttpStatusCode)429, third.StatusCode);
+        Assert.Equal("urn:meety:rate-limited", await TypeOfAsync(third));
+        Assert.Equal(callsBefore, factory.Rooms.Calls);
+    }
+
+    [Fact]
+    public async Task Lookup_AndJoin_HaveSeparateBudgets()
+    {
+        using MeetyFactory factory = Factory(("Meety:Abuse:JoinPerMinute", "1"));
+        using HttpClient client = await NamedClientAsync(factory);
+        using HttpResponseMessage created = await CreateAsync(client);
+        using JsonDocument conference = JsonDocument.Parse(await created.Content.ReadAsStringAsync(Ct));
+        string key = conference.RootElement.GetProperty("key").GetString()!;
+
+        using HttpResponseMessage lookup = await client.GetAsync(new Uri($"/api/conferences/{key}", UriKind.Relative), Ct);
+        using HttpResponseMessage join = await client.PostAsync(new Uri($"/api/conferences/{key}/join", UriKind.Relative), null, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, lookup.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, join.StatusCode);
+    }
+
+    [Fact]
     public async Task Create_WithMalformedJsonBody_Returns400()
     {
         using MeetyFactory factory = Factory();
