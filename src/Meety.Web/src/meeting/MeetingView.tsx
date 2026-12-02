@@ -1,7 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PageHeading } from '../components/PageHeading';
+import {
+  focusedKey,
+  noFocusChoice,
+  showAll,
+  tileList,
+  type FocusChoice,
+  type TileView,
+} from './layout';
 import { AudioSink, VideoView } from './Media';
-import type { EndReason, MeetingSession, ParticipantView } from './session';
+import type { EndReason, MeetingSession } from './session';
 import { useMeeting } from './useMeeting';
 
 interface MeetingViewProps {
@@ -26,6 +34,23 @@ const endMessages: Record<EndReason, string> = {
 export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingViewProps) {
   const meeting = useMeeting(session);
   const [copied, setCopied] = useState(false);
+  const [focusChoice, setFocusChoice] = useState<FocusChoice>(noFocusChoice);
+  const tiles = tileList(meeting.participants);
+  const focused = focusedKey(tiles, focusChoice);
+  const backToGrid = () =>
+    setFocusChoice((choice) => showAll(tileList(session.snapshot.participants), choice));
+  const focus = (key: string) => setFocusChoice((choice) => ({ ...choice, manual: key }));
+
+  // Esc returns from the focused view to the grid (same rule as "Show all").
+  useEffect(() => {
+    if (focused === null) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape')
+        setFocusChoice((choice) => showAll(tileList(session.snapshot.participants), choice));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [focused, session]);
 
   if (meeting.status === 'disconnected' && meeting.endReason) {
     const reason = meeting.endReason;
@@ -89,9 +114,33 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
           </button>
         </div>
       )}
-      <ul className="grid" aria-label="Participants">
-        {meeting.participants.flatMap((participant) => tiles(participant))}
-      </ul>
+      {focused === null ? (
+        <ul className="grid" aria-label="Participants">
+          {tiles.map((tile) => (
+            <Tile key={tile.key} tile={tile} onFocus={() => focus(tile.key)} />
+          ))}
+        </ul>
+      ) : (
+        <div className="stage">
+          {tiles
+            .filter((tile) => tile.key === focused)
+            .map((tile) => (
+              <div key={tile.key} className="stage-main" aria-label="Focused video" role="group">
+                <Tile tile={tile} as="div" />
+              </div>
+            ))}
+          <ul className="thumbs" aria-label="Other participants">
+            {tiles
+              .filter((tile) => tile.key !== focused)
+              .map((tile) => (
+                <Tile key={tile.key} tile={tile} onFocus={() => focus(tile.key)} />
+              ))}
+          </ul>
+          <button type="button" className="secondary show-all" onClick={backToGrid}>
+            Show all
+          </button>
+        </div>
+      )}
       {remoteAudio.map((media) => (
         <AudioSink key={media.id} media={media} />
       ))}
@@ -149,47 +198,71 @@ function Toggle({
   );
 }
 
-function tiles(participant: ParticipantView) {
-  const name = participant.isLocal ? `${participant.name} (you)` : participant.name;
-  const items = [
-    <li
-      key={`${participant.id}-camera`}
-      className={participant.isSpeaking ? 'tile speaking' : 'tile'}
-    >
-      {participant.camera ? (
-        <VideoView
-          media={participant.camera}
-          mirrored={participant.isLocal}
-          label={`Video of ${name}`}
-        />
+function Tile({
+  tile,
+  onFocus,
+  as = 'li',
+}: {
+  tile: TileView;
+  onFocus?: () => void;
+  as?: 'li' | 'div';
+}) {
+  const { participant } = tile;
+  const Element = as;
+  const classes = [
+    'tile',
+    tile.kind === 'screen' ? 'screen' : '',
+    tile.kind === 'camera' && participant.isSpeaking ? 'speaking' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const content = tile.media ? (
+    <VideoView
+      media={tile.media}
+      mirrored={participant.isLocal && tile.kind === 'camera'}
+      label={
+        tile.kind === 'screen'
+          ? `Screen of ${tile.label.replace(/: screen$/u, '')}`
+          : `Video of ${tile.label}`
+      }
+    />
+  ) : (
+    <div className="avatar" aria-hidden="true">
+      {initials(participant.name)}
+    </div>
+  );
+  return (
+    <Element className={classes}>
+      {onFocus ? (
+        <button
+          type="button"
+          className="tile-focus"
+          onClick={onFocus}
+          aria-label={`Focus ${tile.label}`}
+        >
+          {content}
+        </button>
       ) : (
-        <div className="avatar" aria-hidden="true">
-          {initials(participant.name)}
-        </div>
+        content
       )}
       <span className="tile-name">
-        {name}
-        <span className="visually-hidden">
-          {participant.microphoneOn ? ', microphone on' : ', microphone off'}
-        </span>
-        {!participant.microphoneOn && (
-          <span className="muted-badge" aria-hidden="true">
-            muted
-          </span>
+        {tile.label}
+        {tile.kind === 'camera' && (
+          <>
+            <span className="visually-hidden">
+              {participant.microphoneOn ? ', microphone on' : ', microphone off'}
+            </span>
+            {!participant.microphoneOn && (
+              <span className="muted-badge" aria-hidden="true">
+                muted
+              </span>
+            )}
+            {participant.isSpeaking && <span className="visually-hidden">, speaking</span>}
+          </>
         )}
-        {participant.isSpeaking && <span className="visually-hidden">, speaking</span>}
       </span>
-    </li>,
-  ];
-  if (participant.screen) {
-    items.push(
-      <li key={`${participant.id}-screen`} className="tile screen">
-        <VideoView media={participant.screen} label={`Screen of ${name}`} />
-        <span className="tile-name">{name}: screen</span>
-      </li>,
-    );
-  }
-  return items;
+    </Element>
+  );
 }
 
 function initials(name: string): string {

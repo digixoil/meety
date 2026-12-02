@@ -13,6 +13,10 @@ All notable changes are recorded here. The format follows
   turned off, copy link, leave, reconnecting banner, "Turn on sound" when
   autoplay is blocked, device error messages, end-of-meeting reasons (left,
   ended, full, removed, connection lost) with rejoin.
+- Focus view: click a video to enlarge it; the others float as thumbnails
+  (a row below it on phones); click a thumbnail to switch, "Show all" or Esc to
+  return; a remote screen share is focused automatically until sent back to
+  the grid; a focused participant who leaves returns everyone to the grid.
 - End-to-end tests with Playwright and simulated devices (`ci/e2e.sh`).
 - Web workflow: name entry and change, "forget me", start a meeting, open a
   pasted invitation link (same site only), conference lookup with distinct

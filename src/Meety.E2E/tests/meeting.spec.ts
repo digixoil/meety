@@ -125,3 +125,31 @@ test('S03: a direct link without a saved name asks for one, then shows the pre-j
   await host.context.close();
   await guest.context.close();
 });
+
+test('Focus: a remote video can be enlarged while the others float as thumbnails', async ({ browser }) => {
+  const alice = await newVisitor(browser);
+  const bob = await newVisitor(browser);
+  const url = await startMeeting(alice.page, 'Alice');
+  await enterMeeting(alice.page);
+  await joinFromLink(bob.page, url, 'Bob');
+  await enterMeeting(bob.page);
+  await alice.page.getByRole('button', { name: 'Camera: off' }).click();
+  await expectVideoPlaying(bob.page, 'Alice');
+
+  await bob.page.getByRole('button', { name: 'Focus Alice' }).click();
+
+  const stage = bob.page.getByRole('group', { name: 'Focused video' });
+  await expect(stage.getByLabel('Video of Alice', { exact: true })).toBeVisible();
+  await expectVideoPlaying(bob.page, 'Alice');
+  const thumbs = bob.page.getByRole('list', { name: 'Other participants' });
+  await expect(thumbs.getByText('Bob (you)')).toBeVisible();
+  const stageBox = await stage.boundingBox();
+  const thumbBox = await thumbs.boundingBox();
+  expect(stageBox && thumbBox && stageBox.width * stageBox.height > 4 * thumbBox.width * thumbBox.height).toBe(true);
+
+  await bob.page.keyboard.press('Escape');
+  await expect(bob.page.getByRole('list', { name: 'Participants' }).getByRole('listitem')).toHaveCount(2);
+  await alice.context.close();
+  await bob.context.close();
+});
+

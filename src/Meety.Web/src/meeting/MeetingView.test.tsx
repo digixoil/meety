@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expectNoMediaAccess, watchMediaDevices } from '../test-utils';
 import { FakeSession, participant } from './fakeSession';
@@ -169,6 +169,90 @@ describe('MeetingView', () => {
     expect(screen.getByText('Bob').closest('li')).toHaveClass('speaking');
     expect(screen.getByText(', speaking')).toBeInTheDocument();
     expect(screen.getByText(', microphone off')).toBeInTheDocument();
+  });
+});
+
+describe('MeetingView focus', () => {
+  const media = (id: string) => ({ id, attach: () => () => undefined });
+  const three = {
+    status: 'connected' as const,
+    participants: [
+      participant({ id: 'me', name: 'Alice', isLocal: true }),
+      participant({ id: 'p2', name: 'Bob', camera: media('bob-cam') }),
+      participant({ id: 'p3', name: 'Cy' }),
+    ],
+  };
+
+  it('enlarges a clicked tile and docks the others as thumbnails', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(three));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Focus Bob' }));
+
+    expect(screen.getByRole('group', { name: 'Focused video' })).toContainElement(
+      screen.getByLabelText('Video of Bob'),
+    );
+    const thumbs = screen.getByRole('list', { name: 'Other participants' });
+    expect(within(thumbs).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(thumbs).getByRole('button', { name: 'Focus Alice (you)' })).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Participants' })).not.toBeInTheDocument();
+  });
+
+  it('switches focus from a thumbnail and returns to the grid with Show all', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(three));
+    await userEvent.click(screen.getByRole('button', { name: 'Focus Bob' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Focus Cy' }));
+    expect(
+      within(screen.getByRole('group', { name: 'Focused video' })).getByText('Cy'),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(
+      within(screen.getByRole('list', { name: 'Participants' })).getAllByRole('listitem'),
+    ).toHaveLength(3);
+  });
+
+  it('returns to the grid with Escape', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(three));
+    await userEvent.click(screen.getByRole('button', { name: 'Focus Bob' }));
+
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.getByRole('list', { name: 'Participants' })).toBeInTheDocument();
+  });
+
+  it('returns to the grid when the focused participant leaves', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(three));
+    await userEvent.click(screen.getByRole('button', { name: 'Focus Bob' }));
+
+    act(() => session.emit({ participants: three.participants.filter((p) => p.id !== 'p2') }));
+
+    expect(screen.getByRole('list', { name: 'Participants' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Focused video' })).not.toBeInTheDocument();
+  });
+
+  it('focuses a new screen share automatically until the user sends it back to the grid', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(three));
+
+    act(() =>
+      session.emit({
+        participants: three.participants.map((p) =>
+          p.id === 'p2' ? { ...p, screen: media('bob-screen') } : p,
+        ),
+      }),
+    );
+    expect(
+      within(screen.getByRole('group', { name: 'Focused video' })).getByLabelText('Screen of Bob'),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show all' }));
+    expect(screen.getByRole('list', { name: 'Participants' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Focus Bob: screen' })).toBeInTheDocument();
   });
 });
 

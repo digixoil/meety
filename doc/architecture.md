@@ -116,6 +116,11 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   local track. LiveKit's automatic reconnect keeps only tracks that were on;
   after a full disconnect the visitor rejoins from the pre-join screen with a
   new token and everything off.
+- Layout: a grid of tiles (camera or avatar per participant, one tile per
+  screen share). Clicking a tile focuses it; the other tiles float as
+  thumbnails. The rules live in `src/meeting/layout.ts`: a manual pick wins
+  while its tile exists, a remote screen share is focused automatically unless
+  the user sent it back to the grid, and a vanished tile is never focused.
 - Blocked autoplay shows a "Turn on sound" button; device errors (denied, not
   found, in use) are explained without leaving the meeting.
 
