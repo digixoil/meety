@@ -1,0 +1,3 @@
+# Instance secrets (the *.example files are committed)
+secrets.properties
+livekit.yaml

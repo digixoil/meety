@@ -28,7 +28,7 @@ part of the Meety stack.
 | Camera, microphone and screen only after you switch them on | Start capture automatically, record, or track you |
 | Grid, focus and full view on desktop and phone | Need an app or a browser extension |
 | End meetings by itself when everyone has left | Keep anything about a meeting after it ends |
-| Run on one host with Docker Compose (Kubernetes planned) | Need a database, Redis or a SaaS media provider |
+| Run with Docker Compose or on Kubernetes (example included) | Need a database, Redis or a SaaS media provider |
 | Encrypt media in transit (WebRTC, TLS) | End-to-end encryption through the media server (not yet) |
 | Optional code to start meetings, rate limits, meeting caps | Waiting rooms, hosts or removing participants |
 
@@ -108,7 +108,7 @@ Traefik, standalone server with Let's Encrypt) are in
 | `src/Meety.UnitTests/`, `src/Meety.IntegrationTests/` | xUnit tests (integration tests include LiveKit contract tests) |
 | `src/Meety.E2E/` | Playwright end-to-end and accessibility tests |
 | `deploy/compose/` | Docker Compose stack, presets, `set-local-ip.sh`, `verify.sh` |
-| `deploy/kubernetes/` | Placeholder for the planned Kubernetes deployment |
+| `deploy/kubernetes/` | Kustomize example: app and LiveKit on Kubernetes |
 | `ci/` | Gate, end-to-end and release scripts used locally and by CI |
 | `.woodpecker/` | Woodpecker CI workflows |
 | `doc/` | User guide, deployment, configuration, security, testing, architecture |

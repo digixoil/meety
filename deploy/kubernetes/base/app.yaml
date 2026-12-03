@@ -1,0 +1,112 @@
+# The Meety web application and API. One replica: rate limits are kept in memory per process,
+# and the key ring (protects the display-name cookie) lives on a ReadWriteOnce volume.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: meety-keys
+  labels:
+    app.kubernetes.io/name: meety
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 16Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: meety
+  labels:
+    app.kubernetes.io/name: meety
+    app.kubernetes.io/component: app
+spec:
+  replicas: 1
+  # The key ring volume is ReadWriteOnce: the old pod releases it before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: meety
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: meety
+        app.kubernetes.io/component: app
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654
+        runAsGroup: 1654
+        fsGroup: 1654
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: meety
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            # Non-secret instance settings (Meety__* variables, see doc/configuration.md).
+            - configMapRef:
+                name: meety-config
+            # Meety__LiveKit__ApiKey, Meety__LiveKit__ApiSecret, optional Meety__Abuse__CreationCode.
+            - secretRef:
+                name: meety-secrets
+          env:
+            - name: Meety__LiveKit__ApiUrl
+              value: http://livekit:7880
+            - name: Meety__DataProtection__KeysPath
+              value: /data/keys
+          volumeMounts:
+            - name: keys
+              mountPath: /data/keys
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 15
+            timeoutSeconds: 5
+          # Readiness on /health/live, not /health/ready: with one replica, dropping the pod while
+          # LiveKit is down would replace the app's own "media server unavailable" answers with a
+          # bare 503 from the ingress. Monitor /health/ready (LiveKit reachable) instead.
+          readinessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: keys
+          persistentVolumeClaim:
+            claimName: meety-keys
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: meety
+  labels:
+    app.kubernetes.io/name: meety
+spec:
+  selector:
+    app.kubernetes.io/name: meety
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

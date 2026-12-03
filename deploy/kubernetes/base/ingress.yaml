@@ -1,0 +1,32 @@
+# meet.<domain> -> app; rtc.<domain>/rtc -> LiveKit signaling (WebSocket). Only the /rtc prefix
+# is routed, so the LiveKit management API (/twirp) is not reachable from outside.
+# Host names are filled in by the overlay; the TLS secrets come from cert-manager or by hand.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: meety
+spec:
+  rules:
+    - host: MEET_HOST
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: meety
+                port: { name: http }
+    - host: RTC_HOST
+      http:
+        paths:
+          - path: /rtc
+            pathType: Prefix
+            backend:
+              service:
+                name: livekit
+                port: { name: http }
+  tls:
+    - hosts: [MEET_HOST]
+      secretName: meety-meet-tls
+    - hosts: [RTC_HOST]
+      secretName: meety-rtc-tls

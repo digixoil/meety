@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: meety
+  labels:
+    # LiveKit publishes its media ports on the node (hostPort), which the baseline and restricted
+    # Pod Security profiles forbid; everything else here meets the restricted profile, so warnings
+    # and audit entries show anything else that falls short of it.
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

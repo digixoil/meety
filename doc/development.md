@@ -35,6 +35,7 @@ the server is reachable.
 | Web only | `ci/gates.sh web` or `cd src/Meety.Web && npm run gates` |
 | Fix formatting | `cd src && dotnet format Meety.slnx`; `cd src/Meety.Web && npm run format` |
 | Validate Compose files | `sh ci/compose-check.sh` |
+| Validate the Kubernetes example | `sh ci/kubernetes-check.sh` (needs kubectl and kubeconform, or the `alpine/k8s` image) |
 | Build the image | `docker build -t meety:local .` |
 | Full stack from source | see [deployment.md](deployment.md#local-full-stack) |
 

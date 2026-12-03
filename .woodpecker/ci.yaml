@@ -47,9 +47,15 @@ steps:
     commands:
       - sh ci/compose-check.sh
 
+  kubernetes:
+    image: alpine/k8s:1.35.0
+    depends_on: []
+    commands:
+      - sh ci/kubernetes-check.sh
+
   image-build:
     image: woodpeckerci/plugin-docker-buildx:6.1.2
-    depends_on: [dotnet, web, compose]
+    depends_on: [dotnet, web, compose, kubernetes]
     settings:
       dry_run: true
       repo: registry.digixoil.se/meety

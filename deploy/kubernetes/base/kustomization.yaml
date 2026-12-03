@@ -1,0 +1,24 @@
+# Meety base: the application and its LiveKit server, deployed together into one namespace.
+# Instance settings (host names, image tag, secrets, LiveKit configuration) come from an overlay;
+# start from overlays/example. Render with: kubectl kustomize <overlay>
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: meety
+    includeSelectors: false
+
+resources:
+  - app.yaml
+  - livekit.yaml
+  - ingress.yaml
+  - networkpolicy.yaml
+
+images:
+  - name: meety
+    newName: registry.digixoil.se/meety
+    newTag: 0.1.1
+  - name: livekit
+    newName: livekit/livekit-server
+    newTag: v1.13.11

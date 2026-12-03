@@ -1,0 +1,44 @@
+# Enforced only when the cluster's network plugin supports NetworkPolicy (k3s does by default).
+# The app accepts HTTP from anywhere in the cluster (the ingress controller); LiveKit signaling and
+# its management API accept only the app and the ingress controller (its namespace is set by the
+# overlay); media ports stay open, as browsers reach them directly.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: meety
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: meety
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: livekit
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: livekit
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: meety
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: INGRESS_NAMESPACE
+      ports:
+        - port: 7880
+        - port: 5349
+    - ports:
+        - port: 7881
+          protocol: TCP
+        - port: 7882
+          protocol: UDP
+        - port: 3478
+          protocol: UDP

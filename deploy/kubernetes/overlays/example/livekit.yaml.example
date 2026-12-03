@@ -1,0 +1,31 @@
+# Copy to livekit.yaml (git-ignored): the LiveKit configuration, stored as a Secret.
+# Mirrors the Compose stack's LIVEKIT_CONFIG; keep the two in step.
+port: 7880
+logging:
+  level: info
+  json: true
+  pion_level: error
+keys:
+  # The same pair as in secrets.properties.
+  APIchangeme: change-me-to-a-secret-of-at-least-32-characters
+rtc:
+  # Must equal the hostPort numbers in the base (LiveKit advertises these numbers to browsers).
+  tcp_port: 7881
+  udp_port: 7882
+  # Discover the node's public address through STUN; on a LAN-only cluster set node_ip instead.
+  use_external_ip: true
+  # node_ip: 203.0.113.10
+room:
+  auto_create: false
+  empty_timeout: 300
+  departure_timeout: 60
+  max_participants: 10
+  enable_remote_unmute: false
+turn:
+  # Relay for networks that block UDP and direct TCP: UDP 3478 on the node and, with the
+  # traefik-turn-tls component, TLS on port 443 of the TURN host name.
+  enabled: false
+  domain: turn.example.com
+  udp_port: 3478
+  tls_port: 5349
+  external_tls: true

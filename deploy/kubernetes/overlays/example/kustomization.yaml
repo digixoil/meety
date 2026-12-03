@@ -1,0 +1,75 @@
+# Example instance. Copy this folder, then edit:
+#   config.properties          host names (public URLs), trusted proxy network, abuse limits
+#   secrets.properties         from secrets.properties.example (LiveKit API key and secret)
+#   livekit.yaml               from livekit.yaml.example (the same key and secret, TURN host name)
+#   the patches below          ingress class, TLS issuer, ingress controller namespace
+# Render: kubectl kustomize .      Apply: kubectl apply -k .
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: meety
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+# Optional: TURN over TLS on port 443 through Traefik (SNI routing); needs turn.enabled in
+# livekit.yaml and the TURN host name in the component's IngressRouteTCP.
+# components:
+#   - ../../components/traefik-turn-tls
+
+images:
+  - name: meety
+    newName: registry.digixoil.se/meety
+    newTag: 0.1.1
+
+configMapGenerator:
+  - name: meety-config
+    envs: [config.properties]
+
+secretGenerator:
+  - name: meety-secrets
+    envs: [secrets.properties]
+  - name: livekit-config
+    files: [livekit.yaml]
+
+# Generated names carry a content hash, so a changed setting or secret rolls the pods.
+
+replacements:
+  # Ingress host names follow the public URLs in config.properties (the part after "//").
+  - source:
+      kind: ConfigMap
+      name: meety-config
+      fieldPath: data.Meety__PublicBaseUrl
+      options: { delimiter: "//", index: 1 }
+    targets:
+      - select: { kind: Ingress, name: meety }
+        fieldPaths: [spec.rules.0.host, spec.tls.0.hosts.0]
+  - source:
+      kind: ConfigMap
+      name: meety-config
+      fieldPath: data.Meety__LiveKit__PublicUrl
+      options: { delimiter: "//", index: 1 }
+    targets:
+      - select: { kind: Ingress, name: meety }
+        fieldPaths: [spec.rules.1.host, spec.tls.1.hosts.0]
+
+patches:
+  # Ingress controller and certificates: here Traefik (the k3s default) with a cert-manager
+  # ClusterIssuer named letsencrypt. Without cert-manager, remove the annotation and create the
+  # TLS secrets meety-meet-tls and meety-rtc-tls yourself.
+  - target: { kind: Ingress, name: meety }
+    patch: |-
+      - op: add
+        path: /spec/ingressClassName
+        value: traefik
+      - op: add
+        path: /metadata/annotations
+        value:
+          cert-manager.io/cluster-issuer: letsencrypt
+  # Namespace of the ingress controller: it may reach LiveKit signaling (k3s: kube-system).
+  - target: { kind: NetworkPolicy, name: livekit }
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0/from/1/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: kube-system

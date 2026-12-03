@@ -287,8 +287,23 @@ covered by [manual-testing.md](manual-testing.md).
 | No sound until clicked | The browser blocked autoplay: use "Turn on sound". |
 | "Try again in N seconds." | A rate limit for that address (429); many people behind one shared address (office, school) share it: raise `MEETY_RATE_*` ([configuration.md](configuration.md)). |
 
-## Kubernetes (planned)
+## Kubernetes
 
-`deploy/kubernetes/` is reserved for manifests or a chart that deploy the
-application and LiveKit together. Until then Compose is the supported
-deployment.
+`deploy/kubernetes/` holds a generic Kustomize example that deploys the app
+and LiveKit together: a base, an example overlay to copy, and an optional
+component for TURN over TLS through Traefik. Its README covers prerequisites,
+install, checks, upgrade and rollback.
+
+How it differs from Compose:
+
+- Signaling goes through the ingress on `/rtc` only. The LiveKit management
+  API is not routed, and network policies limit who reaches it inside the
+  cluster.
+- LiveKit's media ports are `hostPort`s on the node labelled `meety.media=true`.
+  Forward them to that node; the namespace therefore enforces the `privileged`
+  Pod Security profile.
+- Readiness uses `/health/live`, so the app stays reachable and reports
+  "Media server unavailable" itself while LiveKit is down.
+- Secrets are generated from git-ignored files in the overlay.
+
+Compose remains fully supported.

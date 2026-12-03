@@ -120,11 +120,11 @@ variables select it ([deployment.md](deployment.md)):
 - local or standalone with the bundled Traefik (`COMPOSE_PROFILES=traefik`);
 - server behind an existing Traefik (shared Docker network, labels).
 
-Kubernetes is planned. The application is already stateless apart from the key
-ring, configured only through environment variables, and exposes probe
-endpoints, so the move needs manifests, not code changes. LiveKit on Kubernetes
-usually needs host networking for its media ports; that is decided when the
-Kubernetes deployment is built.
+Kubernetes: a Kustomize example in `deploy/kubernetes/` runs the same image
+and LiveKit with no code changes. The app is stateless apart from the key ring,
+which lives on a small volume. LiveKit publishes its media ports on one node
+with `hostPort` and receives signaling through the ingress. See
+[deployment.md](deployment.md#kubernetes).
 
 ## API rules
 

@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Kubernetes example** (`deploy/kubernetes/`): a Kustomize base with the app
+  and LiveKit, an example overlay and optional TURN over TLS through Traefik.
+  `ci/kubernetes-check.sh` validates it in CI. It was checked on k3s with the
+  end-to-end tests. The example runs release 0.1.1 unchanged.
+
 ## [0.1.1] - 2026-12-03
 
 Fixes for device handling and server limits, a tighter deployment surface and
