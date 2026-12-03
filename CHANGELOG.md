@@ -18,6 +18,12 @@ All notable changes are recorded here. The format follows
   as the pod gateway, not with its own address. The README says which
   address to trust, and the condition: the ingress controller must be
   reachable only through the edge.
+- **Docker Hub:** releases are also published as `russlank/meety` (same
+  images as the project registry, from 0.1.2). The repository holds its
+  overview page (`deploy/dockerhub/README.md`); the release steps copy each
+  release there and update the page. The server presets now name the
+  current release, `0.1.2` (they still said `0.1.0`), and the Docker Hub
+  image.
 
 ## [0.1.2] - 2026-12-03
 

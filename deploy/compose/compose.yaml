@@ -17,7 +17,7 @@ x-logging: &logging
 
 services:
   app:
-    image: ${MEETY_IMAGE:-registry.digixoil.se/meety}:${MEETY_VERSION:?set MEETY_VERSION (image tag, for example 0.1.0)}
+    image: ${MEETY_IMAGE:-registry.digixoil.se/meety}:${MEETY_VERSION:?set MEETY_VERSION (image tag, for example 0.1.2)}
     restart: unless-stopped
     depends_on:
       livekit:

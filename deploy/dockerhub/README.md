@@ -1,0 +1,125 @@
+![Meety — Meet, simply.](https://raw.githubusercontent.com/russlank/meety/v0.1.2/doc/branding/banner/meety-banner-light.png)
+
+**Meet, simply.**
+
+Meety is a lightweight, self-hosted web application for temporary voice and video meetings. Pick a display name, start a meeting, share its link and connect. No accounts, no client installation, no database and no external communication service required.
+
+Designed for small groups, friends and families who want to run their own communication infrastructure.
+
+[Source code](https://github.com/russlank/meety) · [User guide](https://github.com/russlank/meety/blob/v0.1.2/doc/user-guide.md) · [Deployment guide](https://github.com/russlank/meety/blob/v0.1.2/doc/deployment.md) · [Changelog](https://github.com/russlank/meety/blob/v0.1.2/CHANGELOG.md)
+
+![Meety meeting with two participants](https://raw.githubusercontent.com/russlank/meety/v0.1.2/doc/images/meeting.png)
+
+*Screenshot from automated browser tests using simulated cameras with illustrated avatars.*
+
+## Features
+
+- Temporary meetings with randomly generated invitation links.
+- Voice, video and screen sharing, with responsive grid, focus and full-screen views.
+- Camera, microphone and screen capture require an explicit user action; participants can join with devices off.
+- Automatic meeting expiration when everyone leaves, with a configurable grace period.
+- Optional meeting-creation code, participant and meeting limits, and rate limiting.
+- Self-hosted WebRTC media through LiveKit, with TCP and TURN fallback options.
+- Light and dark themes; application assets and fonts served locally.
+- Docker Compose deployment with an existing or bundled Traefik; a single-node Kubernetes/Kustomize example is also included.
+
+## Image and version
+
+This repository distributes the **Meety application container** (ASP.NET Core/.NET 10 and a React/TypeScript web client). LiveKit is a separate required container. A reverse proxy provides HTTPS, signaling and optional TURN/TLS routing for remote deployments.
+
+```sh
+docker pull russlank/meety:0.1.2
+```
+
+Version `0.1.2` targets `linux/amd64`. It includes the media cleanup, privacy and branding improvements of 0.1.1, corrected client addresses behind multiple trusted proxies, corrected source revision reporting, and the Kubernetes deployment example.
+
+| Tag | Meaning |
+| --- | --- |
+| `0.1.2` | This exact release (recommended for deployments) |
+| `0.1`, `0` | The newest release of that minor or major version |
+| `latest` | The newest stable release |
+
+Only releases are published here; there are no development or pre-release tags. For reproducible deployments pin a release tag, or its digest:
+
+```sh
+docker pull russlank/meety@sha256:0f5e7cf8ebe2d1e50c56e1fef828cf2bf66e8102f3e963a1747ee77789bcc40e
+```
+
+The image carries OCI labels (version, source commit) and a build provenance attestation; `docker buildx imagetools inspect russlank/meety:0.1.2` shows them. A running server reports its version and commit at `/system/component-identity`.
+
+## Getting started
+
+Use the Compose stack from the matching source tag. The application image alone is not a complete meeting server.
+
+Requirements for a public installation: Linux x86-64, Docker Engine 24+ with Compose v2, reachable media ports, suitable upload bandwidth and DNS names for the application, signaling and TURN. The deployment guide explains local testing, NAT, TLS and existing reverse proxies.
+
+```sh
+git clone --branch v0.1.2 --depth 1 https://github.com/russlank/meety.git
+cd meety/deploy/compose
+cp presets/server-standalone.env.example .env
+chmod 600 .env
+```
+
+If you already operate Traefik, use `presets/server-edge.env.example` instead.
+
+Generate unique LiveKit credentials:
+
+```sh
+docker run --rm livekit/livekit-server:v1.13.11 generate-keys
+```
+
+Edit `.env`. The presets in the `v0.1.2` source name the project's own registry and an older version, so set the image explicitly:
+
+```dotenv
+MEETY_IMAGE=docker.io/russlank/meety
+MEETY_VERSION=0.1.2
+```
+
+Set your actual domains and public URLs, LiveKit API key and secret, a strong meeting-creation code, and the trusted reverse-proxy subnet. For standalone Traefik, configure the ACME email. Follow the [configuration reference](https://github.com/russlank/meety/blob/v0.1.2/doc/configuration.md) before exposing the service.
+
+Point the three DNS names at the host and open these ports in the firewall (and forward them through NAT):
+
+| Port | Purpose | Standalone | Behind your Traefik |
+| --- | --- | --- | --- |
+| TCP 80, 443 | HTTPS, signaling, TURN over TLS, certificates | bundled Traefik | your Traefik |
+| UDP 7882 | WebRTC media | yes | yes |
+| TCP 7881 | Media when UDP is blocked | yes | yes |
+| UDP 3478 | TURN for strict NATs | yes | yes |
+
+The media ports go straight to LiveKit; they are not HTTP routes of the reverse proxy.
+
+```sh
+docker compose config --quiet
+docker compose pull
+docker compose up -d --wait
+./verify.sh
+```
+
+Open your configured HTTPS meeting URL and test with another browser on a different network. Deployment checks alone do not prove that all media fallback paths work.
+
+To upgrade, set the new `MEETY_VERSION` in `.env`, then `docker compose pull`, `docker compose up -d --wait` and `./verify.sh`. Read the changelog first: some releases add settings. Restarting only the application does not end active meetings; restarting LiveKit does.
+
+For cluster deployments, see the [Kubernetes example](https://github.com/russlank/meety/tree/v0.1.2/deploy/kubernetes). It is an initial single-node media deployment example, not a high-availability solution.
+
+## Privacy and limitations
+
+Meety does not implement meeting recording, persistent meeting history or analytics. Media is encrypted in transit with WebRTC; **end-to-end media encryption is not implemented in v0.1.2**. The media server and web origin must be trusted. Network infrastructure may retain operational metadata.
+
+Anyone who has a valid invitation link can join an active meeting. Display names are not verified identities. There are no accounts, waiting rooms, moderators, persistent chat or participant removal in this release. The optional creation code protects starting meetings, not joining them.
+
+Meety is an early release for small groups. It is not a claim of unlimited capacity or verified compatibility with every browser and firewall. Review the [security documentation](https://github.com/russlank/meety/blob/v0.1.2/doc/security.md) before exposing your installation.
+
+## Documentation and support
+
+- [GitHub repository](https://github.com/russlank/meety)
+- [Architecture](https://github.com/russlank/meety/blob/v0.1.2/doc/architecture.md)
+- [Deployment and operations](https://github.com/russlank/meety/blob/v0.1.2/doc/deployment.md)
+- [Configuration](https://github.com/russlank/meety/blob/v0.1.2/doc/configuration.md)
+- [Manual testing](https://github.com/russlank/meety/blob/v0.1.2/doc/manual-testing.md)
+- [Changelog](https://github.com/russlank/meety/blob/v0.1.2/CHANGELOG.md)
+- [Issues and feedback](https://github.com/russlank/meety/issues)
+- [Security reporting](https://github.com/russlank/meety/blob/v0.1.2/SECURITY.md) — report vulnerabilities privately.
+
+## License
+
+Meety's own code is distributed under the [MIT license](https://github.com/russlank/meety/blob/v0.1.2/LICENSE). The container and the deployment stack include third-party software subject to its respective licenses. The bundled Manrope typeface is licensed under the SIL Open Font License 1.1.

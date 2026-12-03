@@ -64,16 +64,30 @@ the server is reachable.
 1. Set `VersionPrefix` in `src/Directory.Build.props` and clear `VersionSuffix`;
    move the *Unreleased* changelog entries under the new version, with known
    limitations. Check that the documentation matches the release (settings,
-   screenshots: [testing.md](testing.md#running)).
+   screenshots: [testing.md](testing.md#running)). Set `MEETY_VERSION` in
+   the server presets (`deploy/compose/.env.example`, `presets/server-*.env.example`)
+   to the new version.
 2. Merge to `main`; CI publishes the moving `dev` image.
 3. Tag `v<version>` on that commit and push the tag. The tag pipeline checks
    that the tag equals the build version and publishes `X.Y.Z`, `X.Y`, `X`
    and `latest` to `registry.digixoil.se/meety` (a pre-release such
    as `v0.2.0-rc.1` publishes only its exact tag). No commit-SHA tags are
    published, so the registry keeps one image per release plus `dev`.
-4. Deploy the release image to a test server, run `deploy/compose/verify.sh`
+4. Copy the release to Docker Hub (`russlank/meety`, manual for now) without
+   rebuilding, so both registries serve the same digest:
+   ```sh
+   hub=docker.io/russlank/meety
+   docker buildx imagetools create -t $hub:X.Y.Z -t $hub:X.Y -t $hub:X -t $hub:latest \
+     registry.digixoil.se/meety:X.Y.Z
+   ```
+   A pre-release gets only its exact tag. Check that the digests match with
+   `docker buildx imagetools inspect`. Then update the overview in
+   [deploy/dockerhub/README.md](../deploy/dockerhub/README.md): every link
+   and the clone command are pinned to the release tag, plus the version,
+   tag table and digest. Paste it into the repository's overview on Docker Hub.
+5. Deploy the release image to a test server, run `deploy/compose/verify.sh`
    and the release checklist in [manual-testing.md](manual-testing.md).
-5. Set `VersionSuffix` back to `dev` (and bump `VersionPrefix`) for the next cycle.
+6. Set `VersionSuffix` back to `dev` (and bump `VersionPrefix`) for the next cycle.
 
 ## CI
 

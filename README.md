@@ -109,6 +109,7 @@ Traefik, standalone server with Let's Encrypt) are in
 | `src/Meety.E2E/` | Playwright end-to-end and accessibility tests |
 | `deploy/compose/` | Docker Compose stack, presets, `set-local-ip.sh`, `verify.sh` |
 | `deploy/kubernetes/` | Kustomize example: app and LiveKit on Kubernetes |
+| `deploy/dockerhub/` | Overview page of the Docker Hub repository `russlank/meety` |
 | `ci/` | Gate, end-to-end and release scripts used locally and by CI |
 | `.woodpecker/` | Woodpecker CI workflows |
 | `doc/` | User guide, deployment, configuration, security, testing, architecture |
@@ -118,6 +119,8 @@ Traefik, standalone server with Let's Encrypt) are in
 
 Version 0.1.2 is the current release: meetings for small groups on one server.
 Changes are listed in [CHANGELOG.md](CHANGELOG.md), with known limitations.
+Release images are on Docker Hub as
+[`russlank/meety`](https://hub.docker.com/r/russlank/meety).
 
 ## Contributing and security
 
