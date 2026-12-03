@@ -116,7 +116,7 @@ Traefik, standalone server with Let's Encrypt) are in
 
 ## Status
 
-Version 0.1.0 is the first release: meetings for small groups on one server.
+Version 0.1.1 is the current release: meetings for small groups on one server.
 Changes are listed in [CHANGELOG.md](CHANGELOG.md), with known limitations.
 
 ## Contributing and security

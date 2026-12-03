@@ -233,7 +233,7 @@ docker compose up -d --wait
   needs the code; joining with a link does not. Without it, anyone who finds
   the address can start meetings
   ([security.md](security.md#abuse-controls)).
-- Pin a release in `MEETY_VERSION` (for example `0.1.0`); `dev` follows `main`.
+- Pin a release in `MEETY_VERSION` (for example `0.1.1`); `dev` follows `main`.
 - Run the real-device checks in [manual-testing.md](manual-testing.md) once.
 
 ## Verifying a deployment

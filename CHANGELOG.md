@@ -6,6 +6,16 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-03
+
+Fixes for device handling and server limits, a tighter deployment surface and
+the Meety branding.
+
+Upgrading: HTTPS deployments need no change. Plain `http`/`ws` public addresses
+are now refused unless they point to this computer. Behind Traefik, set
+`MEETY_TRUSTED_PROXY_NETWORK` to the proxy network's subnet (`verify.sh`
+prints it). The known limitations of 0.1.0 still apply.
+
 ### Changed
 
 - **Branding:** Meety logo in the header, "Meet, simply." on the home page,
@@ -115,5 +125,6 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/russlank/meety/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/russlank/meety/releases/tag/v0.1.0

@@ -44,7 +44,7 @@ reachable server.
 | `COMPOSE_PATH_SEPARATOR` | `:` so `COMPOSE_FILE` works on every OS |
 | `COMPOSE_PROFILES` | `traefik` to run the bundled Traefik; empty otherwise |
 | `COMPOSE_PROJECT_NAME` | Prefix for containers, volumes and Traefik router names; unique per host |
-| `MEETY_IMAGE`, `MEETY_VERSION` | Application image and tag (required): a release such as `0.1.0` in production, `dev` for test servers |
+| `MEETY_IMAGE`, `MEETY_VERSION` | Application image and tag (required): a release such as `0.1.1` in production, `dev` for test servers |
 | `MEETY_LIVEKIT_IMAGE`, `MEETY_TRAEFIK_IMAGE` | Pinned LiveKit and bundled Traefik images (defaults `livekit/livekit-server:v1.13.11`, `traefik:v3.7.20`); change together with the stack after testing |
 | `MEETY_MEET_HOST`, `MEETY_RTC_HOST`, `MEETY_TURN_HOST` | Public host names routed by Traefik |
 | `MEETY_PUBLIC_BASE_URL`, `MEETY_LIVEKIT_PUBLIC_URL` | Public URLs passed to the server (required) |
