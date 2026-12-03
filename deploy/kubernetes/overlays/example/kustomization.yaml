@@ -18,10 +18,11 @@ resources:
 # components:
 #   - ../../components/traefik-turn-tls
 
+# The release to run (upgrade and roll back here). `name` is the image as written in the base;
+# add newName to pull it from another registry. LiveKit: name livekit/livekit-server.
 images:
-  - name: meety
-    newName: registry.digixoil.se/meety
-    newTag: 0.1.1
+  - name: registry.digixoil.se/meety
+    newTag: 0.1.2
 
 configMapGenerator:
   - name: meety-config

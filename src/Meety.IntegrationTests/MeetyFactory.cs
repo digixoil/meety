@@ -1,6 +1,7 @@
 using System.Net;
 using Meety.Server.Diagnostics;
 using Meety.Server.Media;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -28,6 +29,10 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
 
     /// <summary>In-memory stand-in for the LiveKit room API.</summary>
     public FakeRooms Rooms { get; } = new();
+
+    /// <summary>Address of the direct peer (the nearest proxy), as the server sees the connection.
+    /// Null: the test server leaves it unset.</summary>
+    public string? PeerAddress { get; set; }
 
     /// <summary>Settings applied on top of the valid defaults (value null removes nothing; use "" to blank).</summary>
     public Dictionary<string, string> Overrides { get; } = [];
@@ -62,6 +67,7 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
             services.AddHttpClient(LiveKitHealthCheck.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => new StubHandler(() => LiveKitStatus));
             services.AddSingleton<ILiveKitRooms>(Rooms);
+            services.AddSingleton<IStartupFilter>(new PeerAddressFilter(() => PeerAddress));
         });
     }
 
@@ -85,6 +91,25 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
         {
             Directory.Delete(_webRoot, recursive: true);
         }
+    }
+
+    /// <summary>Sets the connection's remote address before any application middleware runs,
+    /// as a real server would from the TCP connection.</summary>
+    private sealed class PeerAddressFilter(Func<string?> peer) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((context, nextMiddleware) =>
+            {
+                if (peer() is { } address)
+                {
+                    context.Connection.RemoteIpAddress = IPAddress.Parse(address);
+                }
+
+                return nextMiddleware(context);
+            });
+            next(app);
+        };
     }
 
     private sealed class StubHandler(Func<HttpStatusCode?> status) : HttpMessageHandler

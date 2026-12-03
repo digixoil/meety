@@ -21,6 +21,8 @@ coverage/
 !*.env.example
 !.env.example
 appsettings.*.local.json
+# Commit resolved by CI for the image build
+src/Meety.Server/.source-revision
 deploy/compose/data/
 
 # Playwright

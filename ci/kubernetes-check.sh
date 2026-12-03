@@ -1,7 +1,8 @@
 #!/bin/sh
 # Renders the Kubernetes example (deploy/kubernetes/overlays/example) with its committed
-# *.example files, with and without the TURN/TLS component, and validates the result against the
-# Kubernetes and Traefik schemas. Also checks that LiveKit's advertised media ports equal the
+# *.example files, with and without the TURN/TLS component, and validates the result and the
+# cluster-side settings against the Kubernetes, Traefik and k3s schemas. Also checks that the
+# overlay's image tag reaches the app and that LiveKit's advertised media ports equal the
 # hostPort numbers. Needs kubectl and kubeconform (the alpine/k8s image has both) and network
 # access for the schemas. Never contacts a cluster.
 #
@@ -37,6 +38,23 @@ sed -e 's|^# components:|components:|' -e 's|^#   - ../../components/traefik-tur
   "$overlay/kustomization.yaml" > "$work/k.yaml" && mv "$work/k.yaml" "$overlay/kustomization.yaml"
 grep -q '^components:' "$overlay/kustomization.yaml" || { echo "FAIL  could not enable the TURN component"; exit 1; }
 check example-with-turn-tls
+
+# The cluster-side example (k3s Traefik settings) is applied on its own by the cluster admin.
+if kubeconform -strict -summary -schema-location default -schema-location "$crds" "$root/deploy/kubernetes/cluster/"*.yaml; then
+  echo "ok    cluster settings"
+else
+  echo "FAIL  cluster settings"
+  failed=1
+fi
+
+# The overlay's `images:` entry must reach the Deployment (upgrades and rollbacks are made there).
+sed -e 's|^    newTag: .*|    newTag: 9.9.9-check|' "$overlay/kustomization.yaml" > "$work/k.yaml" && mv "$work/k.yaml" "$overlay/kustomization.yaml"
+if kubectl kustomize "$overlay" | grep -q 'image: registry.digixoil.se/meety:9.9.9-check$'; then
+  echo "ok    the overlay's image tag reaches the app Deployment"
+else
+  echo "FAIL  the overlay's image tag does not reach the app Deployment"
+  failed=1
+fi
 
 # LiveKit advertises the ports from its configuration; the node must publish exactly those.
 for key in tcp_port udp_port; do

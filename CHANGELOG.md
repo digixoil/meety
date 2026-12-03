@@ -6,12 +6,45 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-03
+
+Correct visitor addresses behind several proxies, and a Kubernetes example
+with the cluster requirements it depends on.
+
+Upgrading: list **every** proxy between visitors and the app in
+`Meety:Proxy:TrustedNetworks` (Compose: `MEETY_TRUSTED_PROXY_NETWORK`, one
+proxy, unchanged). On Kubernetes, also make the ingress controller keep the
+visitor's address (see "Client addresses" in `deploy/kubernetes/README.md`).
+
+### Fixed
+
+- **Visitors behind more than one proxy shared one address.** With an edge
+  proxy in front of an ingress controller, Meety used the edge proxy's address
+  for every visitor. All visitors then shared the rate limits, and one
+  person's wrong creation codes locked everyone out of starting meetings.
+  `X-Forwarded-For` is now read from the right for as long as each hop is a
+  trusted proxy; entries a visitor adds are still ignored.
+- **Release images reported the tag object instead of the commit** in
+  `/system/component-identity`. The publishing pipeline now resolves the
+  checked-out commit.
+
 ### Added
 
 - **Kubernetes example** (`deploy/kubernetes/`): a Kustomize base with the app
   and LiveKit, an example overlay and optional TURN over TLS through Traefik.
-  `ci/kubernetes-check.sh` validates it in CI. It was checked on k3s with the
-  end-to-end tests. The example runs release 0.1.1 unchanged.
+  - The README lists the cluster requirements: `hostPort` support and
+    admission, NetworkPolicy, the visitor's address through the ingress
+    controller, and UDP buffers.
+  - It covers two scenarios (the cluster facing the internet, or behind an
+    edge proxy) and has a k3s Traefik settings file.
+  - `ci/kubernetes-check.sh` validates the example in CI. It was checked on
+    k3s with the end-to-end tests, and in production behind an edge proxy.
+- **`deploy/kubernetes/verify.sh`** checks any deployment from outside by its
+  public names: certificates, readiness, headers, signaling, the management
+  API not exposed, an API flow up to a token LiveKit accepts, and TURN over
+  TLS.
+- Deployment guide: "Client addresses and proxies", and UDP buffer sizes for
+  LiveKit hosts.
 
 ## [0.1.1] - 2026-12-03
 

@@ -15,7 +15,7 @@ the key.
 | `Meety:LiveKit:ApiUrl` | yes | `http://livekit:7880` | Private URL for the room API and the readiness check. |
 | `Meety:LiveKit:ApiKey` | yes | `APIxxxxxxxx` | LiveKit API key. |
 | `Meety:LiveKit:ApiSecret` | yes | (32+ characters) | LiveKit API secret. Never logged or returned. |
-| `Meety:Proxy:TrustedNetworks:N` | no | `172.16.0.0/12` | CIDR ranges whose `X-Forwarded-For`/`-Proto` are trusted (loopback always). Empty: no proxy trusted. Use the subnet of the proxy network rather than the broad default. |
+| `Meety:Proxy:TrustedNetworks:N` | no | `172.16.0.0/12` | CIDR ranges of the proxies whose `X-Forwarded-For`/`-Proto` are trusted (loopback always). `X-Forwarded-For` is read from the right while each hop is in these ranges, so list **every** proxy between visitors and the app (an edge proxy in front of an ingress controller is two) and nothing visitors can reach directly. Empty: no proxy trusted. Use the subnet of the proxy network rather than the broad default ([deployment.md](deployment.md#client-addresses-and-proxies)). |
 | `Meety:Abuse:CreationCode` | no | (8+ characters) | Code needed to start a meeting; empty = anyone may start meetings. Joining with a link never needs it. Compared in constant time, never logged |
 | `Meety:Abuse:MaxActiveRooms` | no (100) | `100` | Most meetings at the same time; 0 = no cap. Above it, starting answers 503 `urn:meety:capacity-reached` |
 | `Meety:Abuse:CreatePerMinute`, `JoinPerMinute`, `IdentityPerMinute` | no (10, 60, 30) | | Requests per client address per minute for starting, joining and changing the name; looking a meeting up uses `JoinPerMinute`, counted separately; above them 429 `urn:meety:rate-limited` with `Retry-After` |
@@ -44,7 +44,7 @@ reachable server.
 | `COMPOSE_PATH_SEPARATOR` | `:` so `COMPOSE_FILE` works on every OS |
 | `COMPOSE_PROFILES` | `traefik` to run the bundled Traefik; empty otherwise |
 | `COMPOSE_PROJECT_NAME` | Prefix for containers, volumes and Traefik router names; unique per host |
-| `MEETY_IMAGE`, `MEETY_VERSION` | Application image and tag (required): a release such as `0.1.1` in production, `dev` for test servers |
+| `MEETY_IMAGE`, `MEETY_VERSION` | Application image and tag (required): a release such as `0.1.2` in production, `dev` for test servers |
 | `MEETY_LIVEKIT_IMAGE`, `MEETY_TRAEFIK_IMAGE` | Pinned LiveKit and bundled Traefik images (defaults `livekit/livekit-server:v1.13.11`, `traefik:v3.7.20`); change together with the stack after testing |
 | `MEETY_MEET_HOST`, `MEETY_RTC_HOST`, `MEETY_TURN_HOST` | Public host names routed by Traefik |
 | `MEETY_PUBLIC_BASE_URL`, `MEETY_LIVEKIT_PUBLIC_URL` | Public URLs passed to the server (required) |

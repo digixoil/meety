@@ -1,0 +1,31 @@
+# Cluster-side settings for Meety on k3s (the bundled Traefik), applied once by the cluster
+# administrator: kubectl apply -f k3s-traefik-config.yaml (k3s redeploys Traefik with them).
+# Not part of the Kustomize overlay: it changes the cluster's shared ingress controller.
+#
+# Why: Meety limits requests per visitor address, so the address must survive every hop.
+#   - externalTrafficPolicy: Local keeps the source address of connections to Traefik (the
+#     default, Cluster, replaces it with a node address: all visitors would share one budget).
+#     Traefik must then run on the node that receives the traffic.
+#   - forwardedHeaders.trustedIPs: only when an edge proxy sits in front of the cluster. Traefik
+#     keeps that proxy's X-Forwarded-For (the visitor's address) instead of dropping it. List
+#     only the edge proxy's address(es) as Traefik sees them; never set `insecure: true`.
+# Meety then trusts Traefik's pod network and the edge proxy's addresses
+# (Meety__Proxy__TrustedNetworks__0, __1 in the overlay's config.properties).
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    service:
+      spec:
+        externalTrafficPolicy: Local
+    # Behind an edge proxy only (replace the example range with the edge's address):
+    ports:
+      web:
+        forwardedHeaders:
+          trustedIPs: [192.0.2.10/32]
+      websecure:
+        forwardedHeaders:
+          trustedIPs: [192.0.2.10/32]

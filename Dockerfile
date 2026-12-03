@@ -28,9 +28,13 @@ COPY src/Meety.Server/Meety.Server.csproj src/Meety.Server/packages.lock.json Me
 RUN \
     dotnet restore Meety.Server/Meety.Server.csproj --locked-mode
 COPY src/Meety.Server/ Meety.Server/
+# CI may resolve the commit into Meety.Server/.source-revision: on tag builds the pipeline's
+# commit variable can name the annotated tag object instead of the tagged commit.
 RUN \
+    revision="${SOURCE_REVISION_ID}"; \
+    if [ -s Meety.Server/.source-revision ]; then revision="$(cat Meety.Server/.source-revision)"; fi; \
     dotnet publish Meety.Server/Meety.Server.csproj -c Release --no-restore -o /out/app \
-      -p:SourceRevisionId="${SOURCE_REVISION_ID}" \
+      -p:SourceRevisionId="${revision}" \
       -p:SourceBranch="${SOURCE_BRANCH}" \
       -p:RepositoryUrl="${REPOSITORY_URL}" \
       -p:EnableSourceControlManagerQueries=false \

@@ -30,10 +30,14 @@ if (!string.IsNullOrWhiteSpace(settings.DataProtection.KeysPath))
     dataProtection.PersistKeysToFileSystem(new DirectoryInfo(settings.DataProtection.KeysPath));
 }
 
-// Forwarded headers are trusted only from configured proxy networks (plus loopback).
+// Forwarded headers are trusted only from configured proxy networks (plus loopback). The chain is
+// walked from the right for as long as each hop is a trusted proxy, so the visitor's address is
+// found behind several proxies (an edge proxy in front of a cluster's ingress controller); the
+// first untrusted address is the client, and anything a visitor adds to the left of it is ignored.
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = null;
     foreach (string network in settings.Proxy.TrustedNetworks)
     {
         if (System.Net.IPNetwork.TryParse(network, out System.Net.IPNetwork parsed))

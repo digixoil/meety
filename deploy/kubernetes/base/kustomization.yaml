@@ -15,10 +15,5 @@ resources:
   - ingress.yaml
   - networkpolicy.yaml
 
-images:
-  - name: meety
-    newName: registry.digixoil.se/meety
-    newTag: 0.1.1
-  - name: livekit
-    newName: livekit/livekit-server
-    newTag: v1.13.11
+# Images are named in full in the manifests (app.yaml, livekit.yaml); overlays change them with
+# `images:` entries whose name is the image name without the tag.

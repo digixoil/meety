@@ -14,6 +14,8 @@ deploy/kubernetes/
     secrets.properties.example  LiveKit API key and secret, optional creation code
     livekit.yaml.example      LiveKit configuration (stored as a Secret)
   components/traefik-turn-tls/  optional TURN over TLS on 443 through Traefik
+  cluster/k3s-traefik-config.yaml  cluster-side Traefik settings for k3s (applied by the cluster admin)
+  verify.sh                   checks a deployment from outside, by its public names
 ```
 
 ## How it fits together
@@ -52,23 +54,111 @@ deploy/kubernetes/
   against `restricted`, so any other gap is reported. Everything apart from
   LiveKit's host ports meets the `restricted` profile.
 
-## Prerequisites
+## Cluster requirements
 
-1. **Cluster:** Kubernetes 1.29 or later, with an ingress controller that
-   supports WebSocket. The example assumes Traefik, the k3s default.
-   - Without cert-manager, remove the annotation in the overlay and create the
-     TLS secrets `meety-meet-tls` and `meety-rtc-tls` yourself.
-   - The cluster needs a default StorageClass for the 16 MiB key ring PVC.
-2. **DNS:** `meet.<domain>` and `rtc.<domain>` (and `turn.<domain>` with the
-   TURN component) resolve to the ingress address.
-3. **Media node:** label it with `kubectl label node <node> meety.media=true`.
-   - Forward TCP 7881 and UDP 7882 (and UDP 3478 with TURN) from the public
-     address to that node, and allow them in its firewall.
-   - The ports must be free on the node, and the network plugin must support
-     `hostPort` (portmap); k3s, Calico and Cilium do.
-4. **Image access:** the app image `registry.digixoil.se/meety:0.1.1` is set
-   under `images:` in the overlay; point it at your own registry if needed. For
-   a private registry, add an image pull secret to the `meety` Deployment.
+What the cluster must provide. Its administrator sets these up once; the
+overlay does not change shared cluster components.
+
+| # | Requirement | Why | Check |
+|---|---|---|---|
+| 1 | Kubernetes 1.29 or later; a default StorageClass | the 16 MiB key ring volume | `kubectl get storageclass` shows a `(default)` |
+| 2 | An ingress controller with WebSocket support (the example assumes Traefik, the k3s default) | signaling is a WebSocket on `rtc.<domain>/rtc` | `verify.sh`: "reaches LiveKit" |
+| 3 | A network plugin with `hostPort` support (portmap; k3s, Calico and Cilium have it) | LiveKit's media ports are published on its node | `ss -lntu` on the node shows 7881/tcp, 7882/udp |
+| 4 | Admission allows `hostPort` in the namespace: Pod Security `privileged` (set by `namespace.yaml`), and an exception in Kyverno or Gatekeeper if they run | baseline and restricted forbid `hostPort` | the LiveKit pod is created (`kubectl -n meety get pods`) |
+| 5 | NetworkPolicy enforced by the network plugin (k3s: yes) | otherwise the policies are kept but have no effect | a pod in another namespace cannot reach `livekit.meety:7880` |
+| 6 | **The visitor's address reaches the ingress controller** (Service `externalTrafficPolicy: Local` or an equivalent) and, behind an edge proxy, the controller **trusts that proxy's forwarded headers** ([Client addresses](#client-addresses)) | rate limits and the creation-code lockout count per visitor address; otherwise all visitors share one budget | starting meetings from two public addresses: one is limited, the other is not |
+| 7 | A media node labelled `meety.media=true`; its TCP 7881, UDP 7882 (and UDP 3478 with TURN) free, open in its firewall and forwarded from the public address | browsers send media straight to LiveKit | real-device call (`doc/manual-testing.md`) |
+| 8 | UDP buffers of the media node raised: `sysctl -w net.core.rmem_max=5000000 net.core.wmem_max=5000000` (persist in `/etc/sysctl.d/`) | LiveKit warns "UDP receive buffer is too small for a production set-up" (its warning names the size it expects); small buffers can drop packets in larger meetings | the warning is absent from `kubectl -n meety logs deploy/livekit` |
+| 9 | TLS for `meet.<domain>` and `rtc.<domain>`: cert-manager with an issuer, or certificates at an edge proxy | browsers need HTTPS for camera and microphone | `verify.sh`: certificates |
+| 10 | Optional TURN over TLS on 443 of `turn.<domain>`: a TCP route by SNI to LiveKit port 5349 (Traefik `IngressRouteTCP` component, or the edge proxy) | networks that allow only HTTPS | `verify.sh <meet> <rtc> <turn>`: STUN over TLS |
+| 11 | DNS: the names resolve to the ingress (or edge) address; synchronized node clocks | join tokens are valid for minutes | `verify.sh`: DNS |
+| 12 | Pull access to the image (`registry.digixoil.se/meety:0.1.2`, or your copy) | | the app pod starts; for a private registry add an image pull secret to the `meety` Deployment |
+
+## Scenarios
+
+| | A. Cluster faces the internet | B. Behind an edge proxy |
+|---|---|---|
+| Example | k3s on a server with ports 80/443 | a cluster behind an existing proxy (Docker Traefik, a CDN) that terminates TLS |
+| Path of a page request | visitor → ingress controller → app | visitor → edge proxy → ingress controller → app |
+| TLS | cert-manager (overlay annotation and `tls:` as in the example) | at the edge: remove the annotation and the `tls:` section (patch below) |
+| Ingress controller setting | `externalTrafficPolicy: Local` | `externalTrafficPolicy: Local` and `forwardedHeaders.trustedIPs` = the edge's address |
+| `Meety__Proxy__TrustedNetworks__N` | `__0` = the controller's pod network (k3s `10.42.0.0/16`) | `__0` = the controller's pod network, `__1` = the edge's address as the controller sees it |
+| TURN over TLS | component `traefik-turn-tls` | an SNI TCP route at the edge to a NodePort for LiveKit 5349 |
+
+For k3s, [cluster/k3s-traefik-config.yaml](cluster/k3s-traefik-config.yaml)
+holds the controller settings for both (the `trustedIPs` part only for B).
+
+Overlay changes for B (in `kustomization.yaml`, replacing the Ingress patch):
+
+```yaml
+patches:
+  - target: { kind: Ingress, name: meety }
+    patch: |-
+      - op: add
+        path: /spec/ingressClassName
+        value: traefik
+      - op: remove
+        path: /spec/tls
+```
+
+For TURN over TLS through the edge, expose LiveKit's TURN port on a node port
+for the edge's TCP route (the edge terminates TLS, as `turn.external_tls`
+expects):
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: livekit-turn-tls
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: livekit
+  ports:
+    - port: 5349
+      targetPort: turn-tls
+      nodePort: 30349
+```
+
+Then let the `livekit` network policy admit that traffic on port 5349: add an
+`ipBlock` for the address it arrives from (through a NodePort usually a node
+address, not the edge's) to the policy's first rule.
+
+## Client addresses
+
+Meety counts its rate limits and failed creation codes per visitor address,
+which it takes from `X-Forwarded-For`. It reads that header from the right,
+one hop at a time, for as long as each hop is a trusted proxy
+(`Meety__Proxy__TrustedNetworks__N`). The first untrusted address is the
+visitor; anything a visitor writes into the header is to the left of it and
+is ignored. Hence:
+
+- **List every proxy between the visitors and the app**, and nothing else: the
+  ingress controller's pod network, plus the edge proxy's address in
+  scenario B. A visitor-facing range in the list would let visitors choose
+  their address.
+- **Every proxy must pass the visitor's address on.** The ingress controller
+  must see the real source (`externalTrafficPolicy: Local`; with `Cluster`,
+  kube-proxy replaces it with a node address). Behind an edge proxy, the
+  controller must trust the edge's `X-Forwarded-For`: Traefik drops the header
+  from untrusted senders. Never use Traefik's `forwardedHeaders.insecure`.
+- **Symptom when it is wrong:** many visitors see "Try again in N seconds" at
+  once, or one person's wrong creation codes block everyone from starting
+  meetings for a quarter hour.
+
+To see what arrives, run `traefik/whoami` behind the same ingress for a
+moment. Its `X-Forwarded-For` should end with the visitor's address (scenario
+A), or with the visitor's and then the edge's address (B). The last address
+in it is what goes into `trustedIPs` and `TrustedNetworks__1`:
+
+```sh
+kubectl create namespace whoami
+kubectl -n whoami create deployment whoami --image=traefik/whoami:v1.11
+kubectl -n whoami expose deployment whoami --port 80
+kubectl -n whoami create ingress whoami --rule="whoami.<domain>/*=whoami:80"   # plus a DNS name (and the edge route, in B)
+curl -s https://whoami.<domain>/ | grep -E 'RemoteAddr|X-Forwarded-For'
+kubectl delete namespace whoami
+```
 
 ## Install
 
@@ -94,8 +184,9 @@ Settings to check:
 | Setting | Where | Value |
 |---|---|---|
 | Public URLs | `config.properties` | `https://meet.<domain>` and `wss://rtc.<domain>`, without a port, path or trailing slash (the ingress host names are cut from them) |
-| Trusted proxy network | `config.properties` | the pod network of the ingress controller (k3s: `10.42.0.0/16`); client addresses forwarded by anything else are ignored |
-| Ingress class, TLS issuer | `kustomization.yaml` patches | your controller and cert-manager issuer |
+| Trusted proxies | `config.properties` | every proxy hop: the ingress controller's pod network (k3s: `10.42.0.0/16`), plus the edge proxy in scenario B ([Client addresses](#client-addresses)) |
+| Image | `kustomization.yaml` `images:` | the release tag; `newName` for another registry |
+| Ingress class, TLS issuer | `kustomization.yaml` patches | your controller and cert-manager issuer (scenario B: no TLS in the cluster) |
 | Ingress controller namespace | `kustomization.yaml` patches | where its pods run (k3s: `kube-system`) |
 | Public media address | `livekit.yaml` | `use_external_ip: true` finds it with STUN; on a LAN-only cluster set `node_ip` |
 | Creation code | `secrets.properties` | at least 8 characters before the address is shared |
@@ -107,22 +198,37 @@ restarts exactly the pods that use them.
 
 ## Check the deployment
 
+From any computer, by the public names (no cluster access needed):
+
 ```sh
-curl -fsS https://meet.<domain>/health/ready              # 200: app up and LiveKit reachable
-curl -fsS https://meet.<domain>/system/component-identity # version and commit
-curl -s -o /dev/null -w '%{http_code}\n' -X POST https://rtc.<domain>/twirp/livekit.RoomService/ListRooms   # 404
-kubectl -n meety logs deploy/livekit | grep -o '"nodeIP":"[^"]*"'   # the public address, not a private one
+MEETY_CREATION_CODE='<code, if set>' deploy/kubernetes/verify.sh meet.<domain> rtc.<domain> turn.<domain>
 ```
 
-Then hold a call between a computer and a phone on mobile data (the real-device
-checks in `doc/manual-testing.md`).
+It prints `PASS`, `FAIL` or `WARN` per check, never secrets, and exits 0
+without a `FAIL`. It checks DNS, certificates, readiness, version, HSTS and
+CSP, signaling through the ingress, that `/twirp` is not reachable, an API flow
+up to a join token LiveKit accepts, the cross-site refusal and (with a TURN
+name) TURN over TLS. It works for Compose deployments too.
+
+In the cluster:
+
+```sh
+kubectl -n meety get pods                                            # both Running, 1/1
+kubectl -n meety logs deploy/livekit | grep -o '"nodeIP":"[^"]*"'    # the public address, not a private one
+kubectl -n meety logs deploy/livekit | grep -c 'UDP receive buffer'  # 0 once the node's buffers are raised
+```
+
+Not visible from one computer: per-visitor rate limits (start meetings from
+two public addresses, [Client addresses](#client-addresses)) and the media
+ports (hold a call between a computer and a phone on mobile data, the
+real-device checks in `doc/manual-testing.md`).
 
 ## Upgrade, roll back, remove
 
 | Task | How |
 |---|---|
-| Upgrade the app | set the new `newTag` under `images:` (read the CHANGELOG upgrade notes), `kubectl apply -k .`, check as above. Meetings continue, since only the app restarts |
-| Upgrade LiveKit | change the `livekit` image in the overlay's `images:` and compare `livekit.yaml` with the newest example. LiveKit restarts and active meetings end |
+| Upgrade the app | set the new `newTag` under `images:` (entry `registry.digixoil.se/meety`) (read the CHANGELOG upgrade notes), `kubectl apply -k .`, check as above. Meetings continue, since only the app restarts |
+| Upgrade LiveKit | add an `images:` entry `name: livekit/livekit-server` with the new `newTag` and compare `livekit.yaml` with the newest example. LiveKit restarts and active meetings end |
 | Roll back | set the previous `newTag` and `kubectl apply -k .` (keep the overlay in version control to have the history). `kubectl -n meety rollout undo deploy/meety` also works, but the next `apply` reverts it |
 | Rotate the LiveKit keys | new pair in both `secrets.properties` and `livekit.yaml`, `kubectl apply -k .`; both pods restart and active meetings end |
 | Remove | `kubectl delete -k .` deletes everything, including the key ring PVC (saved names reset) |
@@ -132,8 +238,8 @@ checks in `doc/manual-testing.md`).
 - One app replica and one LiveKit node. Several app replicas would need a
   shared key ring (ReadWriteMany volume or Secret) and a different approach
   to rate limits.
-- TURN over TLS is wired for Traefik only (the `IngressRouteTCP` in the
-  component). Other controllers need their own TCP passthrough or SNI routing,
-  or a separate IP address for TURN.
+- TURN over TLS is wired for Traefik (the `IngressRouteTCP` component) and
+  for an edge proxy (scenario B). Other controllers need their own TCP
+  passthrough or SNI routing, or a separate IP address for TURN.
 - Cloud load balancers often handle UDP poorly; on a home server, forward the
   media ports straight to the media node.

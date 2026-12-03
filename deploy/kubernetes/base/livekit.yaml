@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: livekit
-          image: livekit
+          image: livekit/livekit-server:v1.13.11
           args: ["--config", "/etc/livekit/livekit.yaml"]
           ports:
             - name: http

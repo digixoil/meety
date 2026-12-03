@@ -96,7 +96,10 @@ Accepted risks (documented, not mitigated in this version):
 
 Client addresses come from `X-Forwarded-For` only when the request arrives from
 a trusted proxy network (`MEETY_TRUSTED_PROXY_NETWORK`); otherwise the direct
-peer address counts. The default (`172.16.0.0/12`) trusts every Docker network;
+peer address counts. The header is read from the right while each hop is a
+trusted proxy, so chains of proxies (edge proxy, then ingress controller) work
+when all of them are listed; addresses a visitor writes into the header stay
+to the left of the visitor's real address and are ignored. The default (`172.16.0.0/12`) trusts every Docker network;
 set it to the subnet of the network Traefik reaches the app through
 (`./verify.sh` prints it), so another container cannot fake client addresses to
 dodge the limits. On a proxy network shared with other applications, those

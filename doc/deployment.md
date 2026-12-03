@@ -39,6 +39,7 @@ flowchart TD
 | Disk | About 0.6 GB for images (app 0.2 GB, LiveKit 0.1 GB, Traefik 0.25 GB); logs are capped at 3 x 10 MB per container. Nothing else grows. |
 | Clock | Synchronized (NTP): admission tokens are valid for minutes. |
 | Tools for the deployment check | `curl`, `openssl`, `python3`, `ss` (standard on most Linux servers). |
+| UDP buffers | For more than a few people per meeting, raise the host's UDP buffers: `sysctl -w net.core.rmem_max=5000000 net.core.wmem_max=5000000`, kept in `/etc/sysctl.d/`. LiveKit logs "UDP receive buffer is too small for a production set-up" while they are smaller than it expects. |
 
 ### Bandwidth
 
@@ -111,6 +112,26 @@ flowchart LR
 4. **Hairpin NAT** (devices in the server's own LAN using the public address)
    must be supported by the router, or LAN devices need split DNS for all three
    names; see [Troubleshooting](#troubleshooting).
+
+### Client addresses and proxies
+
+Meety limits starts, joins and name changes per visitor address, and locks
+out an address after repeated wrong creation codes. Behind proxies it takes
+that address from `X-Forwarded-For`, read from the right for as long as each
+hop is a trusted proxy (`Meety:Proxy:TrustedNetworks`). Every proxy on the way
+must be listed and must pass the address on; otherwise all visitors share one
+address, so one busy person (or one wrong-code guesser) blocks everybody.
+
+| Deployment | Proxies | Trusted networks | Also needed |
+| --- | --- | --- | --- |
+| Compose behind an existing Traefik | Traefik | the subnet of its Docker network (`MEETY_TRUSTED_PROXY_NETWORK`; `./verify.sh` prints it) | |
+| Compose with the bundled Traefik | Traefik | the subnet of the `meety-edge` network | |
+| Kubernetes facing the internet | ingress controller | its pod network | the controller keeps the source address (`externalTrafficPolicy: Local`) |
+| Kubernetes behind an edge proxy | edge proxy, ingress controller | the pod network and the edge's address | as above, and the controller trusts the edge's forwarded headers |
+
+Details and a way to see what arrives: `deploy/kubernetes/README.md`,
+"Client addresses". A proxy that visitors can reach directly must never be in
+the list.
 
 ### Browsers
 
@@ -233,7 +254,7 @@ docker compose up -d --wait
   needs the code; joining with a link does not. Without it, anyone who finds
   the address can start meetings
   ([security.md](security.md#abuse-controls)).
-- Pin a release in `MEETY_VERSION` (for example `0.1.1`); `dev` follows `main`.
+- Pin a release in `MEETY_VERSION` (for example `0.1.2`); `dev` follows `main`.
 - Run the real-device checks in [manual-testing.md](manual-testing.md) once.
 
 ## Verifying a deployment
@@ -285,7 +306,7 @@ covered by [manual-testing.md](manual-testing.md).
 | Works at home, not from a company network | UDP is blocked there: the browser falls back to TCP 7881 or TURN over TLS on 443; check that both reach the host. |
 | "Access to your camera was blocked" | The browser or the phone's system settings deny the site; see the [user guide](user-guide.md#camera-or-microphone-blocked). |
 | No sound until clicked | The browser blocked autoplay: use "Turn on sound". |
-| "Try again in N seconds." | A rate limit for that address (429); many people behind one shared address (office, school) share it: raise `MEETY_RATE_*` ([configuration.md](configuration.md)). |
+| "Try again in N seconds." | A rate limit for that address (429); many people behind one shared address (office, school) share it: raise `MEETY_RATE_*` ([configuration.md](configuration.md)). If unrelated visitors hit it together, Meety sees a proxy's address instead of theirs: see [Client addresses and proxies](#client-addresses-and-proxies). |
 
 ## Kubernetes
 
@@ -305,5 +326,12 @@ How it differs from Compose:
 - Readiness uses `/health/live`, so the app stays reachable and reports
   "Media server unavailable" itself while LiveKit is down.
 - Secrets are generated from git-ignored files in the overlay.
+- The cluster must provide a few things the overlay cannot: `hostPort`
+  support, admission for it, NetworkPolicy, a visitor address that survives
+  the ingress controller, and raised UDP buffers on the media node. The
+  README lists them as "Cluster requirements". It covers two scenarios: the
+  cluster facing the internet, or behind an edge proxy that terminates TLS.
+- `deploy/kubernetes/verify.sh <meet> <rtc> [turn]` checks any deployment
+  from outside by its public names.
 
 Compose remains fully supported.

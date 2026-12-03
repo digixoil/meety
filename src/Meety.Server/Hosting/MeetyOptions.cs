@@ -64,7 +64,8 @@ public sealed class LiveKitOptions
 /// <summary>Reverse proxies whose X-Forwarded-* headers are trusted.</summary>
 public sealed class ProxyOptions
 {
-    /// <summary>CIDR ranges of trusted proxies, for example <c>172.16.0.0/12</c>. Empty: trust none.</summary>
+    /// <summary>CIDR ranges of trusted proxies, for example <c>172.16.0.0/12</c>: every proxy between
+    /// visitors and the app (an edge proxy and an ingress controller are two). Empty: trust none.</summary>
     public IList<string> TrustedNetworks { get; } = [];
 }
 

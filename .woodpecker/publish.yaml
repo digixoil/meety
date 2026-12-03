@@ -23,6 +23,8 @@ steps:
     image: mcr.microsoft.com/dotnet/sdk:10.0.404-noble
     commands:
       - bash ci/image-tags.sh "$${CI_COMMIT_TAG:-}" "$${CI_COMMIT_BRANCH:-}"
+      # The checked-out commit, never an annotated tag object (read by the Dockerfile).
+      - git -c safe.directory="*" rev-parse --verify "HEAD^{commit}" > src/Meety.Server/.source-revision
 
   publish:
     image: woodpeckerci/plugin-docker-buildx:6.1.2
