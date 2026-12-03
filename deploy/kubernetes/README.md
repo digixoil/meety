@@ -82,7 +82,7 @@ overlay does not change shared cluster components.
 | Path of a page request | visitor → ingress controller → app | visitor → edge proxy → ingress controller → app |
 | TLS | cert-manager (overlay annotation and `tls:` as in the example) | at the edge: remove the annotation and the `tls:` section (patch below) |
 | Ingress controller setting | `externalTrafficPolicy: Local` | `externalTrafficPolicy: Local` and `forwardedHeaders.trustedIPs` = the edge's address |
-| `Meety__Proxy__TrustedNetworks__N` | `__0` = the controller's pod network (k3s `10.42.0.0/16`) | `__0` = the controller's pod network, `__1` = the edge's address as the controller sees it |
+| `Meety__Proxy__TrustedNetworks__N` | `__0` = the controller's pod network (k3s `10.42.0.0/16`) | `__0` = the controller's pod network, `__1` = the edge's address as the controller sees it (not needed when that is the pod gateway, see below) |
 | TURN over TLS | component `traefik-turn-tls` | an SNI TCP route at the edge to a NodePort for LiveKit 5349 |
 
 For k3s, [cluster/k3s-traefik-config.yaml](cluster/k3s-traefik-config.yaml)
@@ -146,6 +146,24 @@ is ignored. Hence:
   once, or one person's wrong creation codes block everyone from starting
   meetings for a quarter hour.
 
+**An edge proxy in Docker on a cluster node** (for example a Docker Traefik in
+front of k3s on the same host) usually does not arrive with its own address.
+Docker masquerades traffic that leaves its bridge network, so the in-cluster
+Traefik sees the pod gateway (k3s: `10.42.0.1`).
+
+- Trust exactly that address in `forwardedHeaders.trustedIPs`
+  (`10.42.0.1/32`).
+- Meety needs no `TrustedNetworks__1` then, since the gateway lies inside
+  the pod network in `__0`.
+- **Condition:** every connection that reaches Traefik through that NAT is
+  now trusted. Traefik's ports must therefore be reachable only through the
+  edge, from the internet and from the LAN. Check from another machine that
+  the node's Traefik ports (its LoadBalancer or NodePorts) do not answer.
+- Processes and containers on that host itself arrive the same way. They can
+  choose the address Meety sees, and they share one rate-limit budget. That
+  is acceptable when the host is yours; it is why a deployment check run on
+  the host counts against one shared address.
+
 To see what arrives, run `traefik/whoami` behind the same ingress for a
 moment. Its `X-Forwarded-For` should end with the visitor's address (scenario
 A), or with the visitor's and then the edge's address (B). The last address
@@ -205,7 +223,11 @@ MEETY_CREATION_CODE='<code, if set>' deploy/kubernetes/verify.sh meet.<domain> r
 ```
 
 It prints `PASS`, `FAIL` or `WARN` per check, never secrets, and exits 0
-without a `FAIL`. It checks DNS, certificates, readiness, version, HSTS and
+without a `FAIL`. With a creation code, each run uses one of the 5 wrong-code
+attempts per quarter hour of the address it runs from. After 5 runs within 15
+minutes, starting from that address is locked for the rest of the quarter hour.
+The script then reports the limit as a `WARN` and skips start and join. Run it
+from a machine whose address nobody else needs for starting meetings. It checks DNS, certificates, readiness, version, HSTS and
 CSP, signaling through the ingress, that `/twirp` is not reachable, an API flow
 up to a join token LiveKit accepts, the cross-site refusal and (with a TURN
 name) TURN over TLS. It works for Compose deployments too.

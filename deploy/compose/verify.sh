@@ -175,22 +175,37 @@ api() { get -c "$jar" -b "$jar" -H "Origin: $base" -H 'Content-Type: application
 status="$(api -o /dev/null -w '%{http_code}' -X PUT -d '{"displayName":"Deployment check"}' "$base/api/identity")"
 check "$status" 200 "set a display name" "set a display name: $status"
 code="$(env_value MEETY_CREATION_CODE)"
+# Starting is limited per visitor address (10 per minute; 5 wrong codes in a quarter hour lock the
+# address out of starting), and everything on this host shares one address. The start with the
+# right code shows a limit without spending a wrong attempt; the wrong-code check runs last, only
+# when the start was not limited.
+limited() { printf '%s' "$1" | head -1 | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("title", "rate limited"))
+except ValueError: print("rate limited")'; }
 if [ -n "$code" ]; then
   body="$(python3 -c 'import json,sys; print(json.dumps({"creationCode": sys.argv[1]}))' "$code")"
-  denied="$(api -o /dev/null -w '%{http_code}' -X POST -d '{"creationCode":"definitely-wrong"}' "$base/api/conferences")"
-  check "$denied" 403 "a wrong creation code is refused" "a wrong creation code answered $denied"
 else
   body='{}'
   if [ "$public" = true ]; then warn "no MEETY_CREATION_CODE: anyone who finds the address can start meetings"; fi
 fi
 created="$(api -w '\n%{http_code}' -X POST -d "$body" "$base/api/conferences")"
-if [ "$(printf '%s' "$created" | tail -1)" = 201 ]; then
-  key="$(printf '%s' "$created" | head -1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')"
-  pass "start a meeting"
-  joined="$(api -o /dev/null -w '%{http_code}' -X POST "$base/api/conferences/$key/join")"
-  check "$joined" 200 "join it (token issued; the empty meeting ends by itself)" "join answered $joined"
-else
-  fail "start a meeting answered $(printf '%s' "$created" | tail -1)"
+case "$(printf '%s' "$created" | tail -1)" in
+  201)
+    key="$(printf '%s' "$created" | head -1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')"
+    pass "start a meeting"
+    joined="$(api -o /dev/null -w '%{http_code}' -X POST "$base/api/conferences/$key/join")"
+    check "$joined" 200 "join it (token issued; the empty meeting ends by itself)" "join answered $joined"
+    ;;
+  429) warn "starting is limited for this host's address right now ($(limited "$created")); try again later" ;;
+  *) fail "start a meeting answered $(printf '%s' "$created" | tail -1)" ;;
+esac
+if [ -n "$code" ] && [ "$(printf '%s' "$created" | tail -1)" != 429 ]; then
+  denied="$(api -w '\n%{http_code}' -X POST -d '{"creationCode":"definitely-wrong"}' "$base/api/conferences")"
+  case "$(printf '%s' "$denied" | tail -1)" in
+    403) pass "a wrong creation code is refused (uses 1 of this address's 5 wrong attempts per quarter hour)" ;;
+    429) warn "wrong-code check limited for this host's address ($(limited "$denied"))" ;;
+    *) fail "a wrong creation code answered $(printf '%s' "$denied" | tail -1)" ;;
+  esac
 fi
 foreign="$(get -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' "$base/api/conferences")"
 check "$foreign" 403 "requests from another site are refused" "a cross-site request answered $foreign"

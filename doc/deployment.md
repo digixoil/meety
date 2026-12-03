@@ -129,7 +129,8 @@ address, so one busy person (or one wrong-code guesser) blocks everybody.
 | Kubernetes facing the internet | ingress controller | its pod network | the controller keeps the source address (`externalTrafficPolicy: Local`) |
 | Kubernetes behind an edge proxy | edge proxy, ingress controller | the pod network and the edge's address | as above, and the controller trusts the edge's forwarded headers |
 
-Details and a way to see what arrives: `deploy/kubernetes/README.md`,
+Details, the case of an edge proxy in Docker on a cluster node (Docker
+masquerades it), and a way to see what arrives: `deploy/kubernetes/README.md`,
 "Client addresses". A proxy that visitors can reach directly must never be in
 the list.
 
@@ -273,6 +274,11 @@ its output can be shared.
 | proxy trust | `MEETY_TRUSTED_PROXY_NETWORK` is the subnet of the proxy network (with Traefik); otherwise a warning with the value to set |
 | LiveKit media address and ports | the address LiveKit gives browsers is reachable (public for servers), the media ports listen |
 | API flow | set a name, a wrong creation code is refused, start a meeting, join it, a request from another site is refused |
+
+With a creation code set, each run uses one of the host's 5 wrong-code
+attempts per quarter hour. After 5 runs within 15 minutes, starting from the
+host is locked until the quarter hour ends, and the script reports that as a
+`WARN`.
 
 Right after `docker compose up -d --wait`, Traefik may need a few seconds to
 add the routes (it answers 404 until then); the script waits for that. What it

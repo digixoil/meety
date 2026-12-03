@@ -6,7 +6,9 @@
 # Works for any deployment shape (Kubernetes, Compose, behind an edge proxy). Never prints secrets.
 #
 # Usage: deploy/kubernetes/verify.sh <meet-name> <rtc-name> [turn-name]
-#   MEETY_CREATION_CODE=...   the instance's creation code, if it has one (read, never printed)
+#   MEETY_CREATION_CODE=...   the instance's creation code, if it has one (read, never printed);
+#                             each run then uses 1 of the 5 wrong-code attempts per quarter hour
+#                             of the address it runs from
 # Not covered (needs other networks, real devices or two public addresses): media ports, calls,
 # separate rate limits per visitor; see the README "Check the deployment".
 set -uo pipefail
@@ -64,10 +66,15 @@ trap 'rm -f "$jar"' EXIT
 api() { curl -s -c "$jar" -b "$jar" -H "Origin: https://$meet" -H 'Content-Type: application/json' "$@"; }
 status="$(api -o /dev/null -w '%{http_code}' -X PUT -d '{"displayName":"Deployment check"}' "https://$meet/api/identity")"
 [ "$status" = 200 ] && pass "set a display name" || fail "set a display name: $status"
+# Starting meetings is limited per visitor address (10 per minute; 5 wrong codes in a quarter
+# hour lock the address out of starting). Everything behind one address shares these budgets, for
+# example every process on the server itself. The start with the right code shows a limit without
+# spending a wrong attempt; the wrong-code check runs last and only when the start was not limited.
+limited() { printf '%s' "$1" | head -1 | python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("title", "rate limited"))
+except ValueError: print("rate limited")'; }
 if [ -n "${MEETY_CREATION_CODE:-}" ]; then
   body="$(python3 -c 'import json,os; print(json.dumps({"creationCode": os.environ["MEETY_CREATION_CODE"]}))')"
-  denied="$(api -o /dev/null -w '%{http_code}' -X POST -d '{"creationCode":"definitely-wrong"}' "https://$meet/api/conferences")"
-  [ "$denied" = 403 ] && pass "a wrong creation code is refused" || fail "a wrong creation code answered $denied"
 else
   body='{}'
 fi
@@ -86,8 +93,17 @@ case "$(printf '%s' "$created" | tail -1)" in
     fi
     ;;
   403) if [ -z "${MEETY_CREATION_CODE:-}" ]; then warn "starting needs a creation code: set MEETY_CREATION_CODE to check the rest of the flow"; else fail "the creation code was refused"; fi ;;
+  429) warn "starting is limited for this address right now ($(limited "$created")); try again later" ;;
   *) fail "start a meeting answered $(printf '%s' "$created" | tail -1)" ;;
 esac
+if [ -n "${MEETY_CREATION_CODE:-}" ] && [ "$(printf '%s' "$created" | tail -1)" != 429 ]; then
+  denied="$(api -w '\n%{http_code}' -X POST -d '{"creationCode":"definitely-wrong"}' "https://$meet/api/conferences")"
+  case "$(printf '%s' "$denied" | tail -1)" in
+    403) pass "a wrong creation code is refused (uses 1 of this address's wrong attempts per quarter hour)" ;;
+    429) warn "wrong-code check limited for this address ($(limited "$denied"))" ;;
+    *) fail "a wrong creation code answered $(printf '%s' "$denied" | tail -1)" ;;
+  esac
+fi
 foreign="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://evil.example' "https://$meet/api/conferences")"
 [ "$foreign" = 403 ] && pass "requests from another site are refused" || fail "a cross-site request answered $foreign"
 

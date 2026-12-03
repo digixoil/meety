@@ -6,6 +6,19 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Deployment checks and rate limits:** both `verify.sh` scripts report a
+  rate limit or creation-code lockout of the address they run from as a
+  warning that names the limit, instead of failing. They spend a wrong-code
+  attempt only when starting was not limited. The documentation explains
+  that each run with a code uses one of the address's 5 wrong attempts per
+  quarter hour.
+- **Kubernetes README:** an edge proxy in Docker on a cluster node arrives
+  as the pod gateway, not with its own address. The README says which
+  address to trust, and the condition: the ingress controller must be
+  reachable only through the edge.
+
 ## [0.1.2] - 2026-12-03
 
 Correct visitor addresses behind several proxies, and a Kubernetes example
