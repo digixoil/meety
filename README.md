@@ -1,6 +1,14 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="doc/branding/banner/meety-banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="doc/branding/banner/meety-banner-light.svg">
+    <img src="doc/branding/banner/meety-banner-light.svg" alt="Meety — Meet, simply." width="100%">
+  </picture>
+</p>
+
 # Meety
 
-> Just share a link and meet.
+> Meet, simply. Just share a link and meet.
 
 Meety is a small, self-hosted web application for temporary voice and video
 meetings. A visitor picks a display name, starts a meeting, shares the link, and
@@ -104,6 +112,7 @@ Traefik, standalone server with Let's Encrypt) are in
 | `ci/` | Gate, end-to-end and release scripts used locally and by CI |
 | `.woodpecker/` | Woodpecker CI workflows |
 | `doc/` | User guide, deployment, configuration, security, testing, architecture |
+| `doc/branding/` | Logo, symbol, icons, banners and palette (SVG masters with PNG exports) |
 
 ## Status
 
@@ -118,4 +127,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 MIT for Meety's own code ([LICENSE](LICENSE)). Container images also contain
 third-party software (for example LiveKit, Traefik, .NET) under their own
-licenses.
+licenses. The web client bundles the Manrope typeface (SIL Open Font License
+1.1, served from Meety itself at `/licenses/manrope-OFL.txt`).

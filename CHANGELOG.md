@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Branding:** Meety logo in the header, "Meet, simply." on the home page,
+  new favicon and touch icon, brand colors for light and dark themes (checked
+  for WCAG AA contrast) and the Manrope typeface, served by Meety itself. The
+  logo, icons, banners and palette are in `doc/branding/`.
+
 ### Fixed
 
 - **Devices are always released:** a camera or microphone that started but

@@ -20,7 +20,11 @@ export function App() {
     <div className="page">
       <header className="header">
         <a className="brand" href="/">
-          Meety
+          {/* The logo follows the system theme, like the rest of the page. */}
+          <picture>
+            <source srcSet="/branding/meety-logo-dark.svg" media="(prefers-color-scheme: dark)" />
+            <img src="/branding/meety-logo-light.svg" alt="Meety" width="460" height="145" />
+          </picture>
         </a>
       </header>
       <main className="main">

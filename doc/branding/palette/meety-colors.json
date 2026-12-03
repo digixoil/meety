@@ -1,0 +1,30 @@
+{
+  "light": {
+    "primary": "#0D9488",
+    "accent": "#14B8A6",
+    "ink": "#102B3B",
+    "muted": "#526873",
+    "surface": "#F0FDFA"
+  },
+  "dark": {
+    "primary": "#2DD4BF",
+    "accent": "#99F6E4",
+    "ink": "#F0FDFA",
+    "muted": "#B4CFD2",
+    "surface": "#0B202A"
+  },
+  "mono-dark": {
+    "primary": "#102B3B",
+    "accent": "#102B3B",
+    "ink": "#102B3B",
+    "muted": "#102B3B",
+    "surface": "#FFFFFF"
+  },
+  "mono-light": {
+    "primary": "#FFFFFF",
+    "accent": "#FFFFFF",
+    "ink": "#FFFFFF",
+    "muted": "#FFFFFF",
+    "surface": "#0B202A"
+  }
+}

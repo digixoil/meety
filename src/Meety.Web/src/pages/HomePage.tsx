@@ -58,6 +58,7 @@ export function HomePage() {
   return (
     <section aria-labelledby="home-title" className="stack">
       <div id="home-title">
+        <p className="tagline">Meet, simply.</p>
         <PageHeading>Just share a link and meet.</PageHeading>
       </div>
       {state.status === 'loading' && <p aria-busy="true">Loading…</p>}

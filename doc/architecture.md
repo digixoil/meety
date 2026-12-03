@@ -182,6 +182,12 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
 
 ## Web client and media
 
+- Look: brand palette and logo from `doc/branding/` (copies of the web assets in
+  `src/Meety.Web/public/branding/`, colors as CSS variables in `styles.css`,
+  light or dark with the system theme); the Manrope typeface comes from the
+  `@fontsource-variable/manrope` package and is served by Meety itself (no font
+  requests to other sites, CSP `font-src 'self'`).
+
 - The pre-join screen touches no media API. The meeting connects receive-only;
   LiveKit does not enumerate devices on connect (checked in end-to-end tests).
 - Microphone and camera: turning on creates and publishes a new track; turning

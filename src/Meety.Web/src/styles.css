@@ -1,5 +1,7 @@
 :root {
+  /* Manrope, self-hosted (no font requests to other sites); system fonts until it loads. */
   font-family:
+    'Manrope Variable',
     system-ui,
     -apple-system,
     'Segoe UI',
@@ -7,7 +9,32 @@
     sans-serif;
   line-height: 1.5;
   color-scheme: light dark;
-  --accent: #2f6feb;
+  /* Brand palette (doc/branding). Text and control colors are chosen for WCAG AA contrast:
+     the light accent is the darker brand teal so white text on it stays readable. */
+  --surface: #f0fdfa;
+  --panel: #ffffff;
+  --ink: #102b3b;
+  --muted: #526873;
+  --accent: #0f766e;
+  --on-accent: #ffffff;
+  --highlight: #2dd4bf;
+  --control: #24414d;
+  --tile: #14262e;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #0b202a;
+    --panel: #12303d;
+    --ink: #f0fdfa;
+    --muted: #b4cfd2;
+    --accent: #2dd4bf;
+    --on-accent: #0b202a;
+    --control: #2b4a57;
+    --tile: #061419;
+  }
 }
 
 * {
@@ -33,10 +60,29 @@ body {
 }
 
 .brand {
-  font-weight: 700;
-  font-size: 1.25rem;
-  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
   text-decoration: none;
+}
+
+.brand img {
+  display: block;
+  /* About 140 px wide, the smallest size the branding guide recommends for the logo. */
+  height: 2.75rem;
+  width: auto;
+}
+
+.tagline {
+  margin: 0;
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+h1,
+h2 {
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .main {
@@ -47,7 +93,7 @@ body {
 
 .footer {
   font-size: 0.875rem;
-  opacity: 0.75;
+  color: var(--muted);
   flex-wrap: wrap;
 }
 
@@ -73,7 +119,7 @@ label {
 input {
   font: inherit;
   padding: 0.5rem 0.75rem;
-  border: 1px solid #8b8f98;
+  border: 1px solid var(--muted);
   border-radius: 0.5rem;
   width: 100%;
   max-width: 28rem;
@@ -87,7 +133,8 @@ button {
   border-radius: 0.5rem;
   border: 1px solid var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -131,7 +178,7 @@ input:focus-visible {
 
 .hint {
   font-size: 0.875rem;
-  opacity: 0.8;
+  color: var(--muted);
 }
 
 .error {
@@ -189,7 +236,7 @@ input:focus-visible {
 .tile {
   position: relative;
   aspect-ratio: 16 / 9;
-  background: #1d2129;
+  background: var(--tile);
   border-radius: 0.75rem;
   overflow: hidden;
   display: grid;
@@ -212,7 +259,7 @@ input:focus-visible {
 }
 
 .tile.speaking::after {
-  border-color: #3fb950;
+  border-color: var(--highlight);
   transition: border-color 0.1s ease-out 0s;
 }
 
@@ -237,7 +284,7 @@ input:focus-visible {
   display: grid;
   place-items: center;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 1.5rem;
   font-weight: 700;
 }
@@ -301,7 +348,7 @@ input:focus-visible {
   justify-content: center;
   padding: 0.75rem;
   border-radius: 0.75rem;
-  background: Canvas;
+  background: var(--panel);
   box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 20%);
 }
 
@@ -313,7 +360,7 @@ input:focus-visible {
   display: inline-grid;
   place-items: center;
   border: none;
-  background: #3a3f4b;
+  background: var(--control);
   color: #fff;
 }
 
@@ -332,6 +379,7 @@ input:focus-visible {
 
 .icon-button.toggle.on {
   background: var(--accent);
+  color: var(--on-accent);
 }
 
 .icon-button.danger {

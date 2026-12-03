@@ -11,14 +11,18 @@ async function expectAccessible(page: Page, screen: string) {
   expect(problems, problems.join('\n')).toEqual([]);
 }
 
-for (const viewport of [
+// Both themes: the brand colors differ between light and dark, and contrast is checked in each.
+for (const [viewport, colorScheme] of [
   { name: 'desktop', width: 1280, height: 800 },
   { name: 'phone', width: 390, height: 844 },
-]) {
-  test(`S31: every screen passes the WCAG 2.2 AA checks (${viewport.name})`, async ({ browser }) => {
+].flatMap((size) => (['light', 'dark'] as const).map((scheme) => [size, scheme] as const))) {
+  test(`S31: every screen passes the WCAG 2.2 AA checks (${viewport.name}, ${colorScheme})`, async ({ browser }) => {
     const alice = await newVisitor(browser);
     const bob = await newVisitor(browser);
-    for (const visitor of [alice, bob]) await visitor.page.setViewportSize(viewport);
+    for (const visitor of [alice, bob]) {
+      await visitor.page.setViewportSize(viewport);
+      await visitor.page.emulateMedia({ colorScheme });
+    }
     const page = alice.page;
 
     await page.goto('/');
