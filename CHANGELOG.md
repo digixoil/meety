@@ -6,6 +6,14 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-05
+
+Robustness fixes for the camera, joining and the end of a meeting, found in
+a code review of the web client.
+
+Upgrading: no setting changes. Set `MEETY_VERSION=0.1.4` (Kubernetes:
+`newTag` in the overlay); also on Docker Hub as `docker.io/russlank/meety:0.1.4`.
+
 ### Fixed
 
 - **Camera stayed on after a switch:** turning the camera off, or leaving,
@@ -36,6 +44,22 @@ All notable changes are recorded here. The format follows
   captured device is released if handing it to the media library fails;
   "Turn on sound" and the meeting sounds no longer raise unhandled errors
   when the browser refuses playback.
+
+### Known limitations
+
+- Anyone with a link can join while the meeting exists: no host, waiting room
+  or removal of participants.
+- No end-to-end encryption: the media server can read the media it forwards.
+- One app instance per deployment; rate limits are per instance.
+- Camera switching was checked on a computer and two phones. Not yet checked
+  on real devices: a device that stops by itself and the pre-join prompts on
+  Safari and Firefox ([manual-testing.md](doc/manual-testing.md), M7, M9).
+  Not yet tested: iOS Safari in the release checklist, and a network that
+  blocks UDP.
+- Bandwidth figures in the documentation are estimates; no load test yet.
+- Two people joining the last free place within about 3 seconds can both
+  pass the "meeting full" check; the second is then refused by LiveKit with a
+  general message.
 
 ## [0.1.3] - 2026-12-04
 
@@ -282,7 +306,8 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/russlank/meety/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/russlank/meety/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/russlank/meety/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/russlank/meety/compare/v0.1.0...v0.1.1
