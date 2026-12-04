@@ -31,7 +31,7 @@ import {
   type MeetingSnapshot,
 } from './session';
 import { playCue, setSoundsEnabled, soundsEnabled, unlockSounds } from './sounds';
-import { useAutoHide } from './useAutoHide';
+import { useAutoHide, wakeZoneAttribute } from './useAutoHide';
 import { useWindowSize } from './useWindowSize';
 import { useMeeting } from './useMeeting';
 
@@ -488,6 +488,7 @@ function CameraSwitch({
     <div
       ref={rootRef}
       className="camera-switch"
+      {...{ [wakeZoneAttribute]: '' }}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && open) {
           event.stopPropagation();
@@ -511,7 +512,12 @@ function CameraSwitch({
         <SwitchCameraIcon />
       </button>
       {open && (
-        <ul className="camera-list" aria-label="Cameras" style={place}>
+        <ul
+          className="camera-list"
+          aria-label="Cameras"
+          style={place}
+          {...{ [wakeZoneAttribute]: '' }}
+        >
           {meeting.cameras.map((camera) => {
             const current = camera.id === meeting.activeCameraId;
             return (

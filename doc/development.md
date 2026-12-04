@@ -73,18 +73,18 @@ the server is reachable.
    and `latest` to `registry.digixoil.se/meety` (a pre-release such
    as `v0.2.0-rc.1` publishes only its exact tag). No commit-SHA tags are
    published, so the registry keeps one image per release plus `dev`.
-4. Copy the release to Docker Hub (`russlank/meety`, manual for now) without
-   rebuilding, so both registries serve the same digest:
-   ```sh
-   hub=docker.io/russlank/meety
-   docker buildx imagetools create -t $hub:X.Y.Z -t $hub:X.Y -t $hub:X -t $hub:latest \
-     registry.digixoil.se/meety:X.Y.Z
-   ```
-   A pre-release gets only its exact tag. Check that the digests match with
-   `docker buildx imagetools inspect`. Then update the overview in
-   [deploy/dockerhub/README.md](../deploy/dockerhub/README.md): every link
-   and the clone command are pinned to the release tag, plus the version,
-   tag table and digest. Paste it into the repository's overview on Docker Hub.
+   Before the tag, pin the Docker Hub overview
+   [deploy/dockerhub/README.md](../deploy/dockerhub/README.md) to the release:
+   every link and the clone command, the version, tag table and
+   `MEETY_VERSION`. `ci/dockerhub-readme-check.sh v<version>` checks it; the
+   tag pipeline runs it before publishing anything and stops on a stale page.
+4. The tag pipeline then copies the release to Docker Hub (`russlank/meety`)
+   with the same tags, without rebuilding (`ci/dockerhub-copy.sh`), checks
+   that both registries serve the same digest, and sets the Docker Hub
+   overview from the README (`ci/dockerhub-overview.py`). Docker Hub gets no
+   `dev` and no pre-releases. Edit the overview only in the repository: each
+   release overwrites the page. To correct the page between releases, start
+   a manual pipeline run on `main` (it changes only the overview, no image).
 5. Deploy the release image to a test server, run `deploy/compose/verify.sh`
    and the release checklist in [manual-testing.md](manual-testing.md).
 6. Set `VersionSuffix` back to `dev` (and bump `VersionPrefix`) for the next cycle.
@@ -95,6 +95,10 @@ Woodpecker runs `.woodpecker/ci.yaml` (gates for .NET and web, Compose
 validation, image dry-run build) on every push, pull request and tag, and
 `.woodpecker/publish.yaml` after it on `main` (tag `dev`) and `v*` tags
 (release tags). The repository
-needs the secrets `digixoil_registry_username` and `digixoil_registry_password`.
+needs the secrets `digixoil_registry_username` and `digixoil_registry_password`,
+and for Docker Hub `dockerhub_username` and `dockerhub_token` (an access token
+with the "Read, Write, Delete" scope, which changing the overview needs). A
+manual run publishes only the Docker Hub overview. A failed overview update
+does not fail the release; the image copy does.
 The scripts in `ci/` contain all logic, so another CI provider only needs to
 call them.

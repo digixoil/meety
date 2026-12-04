@@ -603,6 +603,52 @@ describe('MeetingView camera switch', () => {
     expect(session.calls).toContain('switchCamera');
   });
 
+  it('in full view, the pointer near the switch brings it and the controls back', () => {
+    vi.useFakeTimers();
+    try {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+      const { session } = renderMeeting();
+      act(() => session.emit({ ...withCamera, cameras: twoCameras, activeCameraId: 'cam-a' }));
+      const controls = screen.getByRole('toolbar', { name: 'Meeting controls' });
+      const meetingSection = screen.getByRole('region', { name: 'Meeting' });
+      const button = screen.getByRole('button', { name: 'Switch camera to USB camera' });
+      // The switch sits at the top right (jsdom lays nothing out).
+      vi.spyOn(button.parentElement as HTMLElement, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(900, 20, 40, 40),
+      );
+      const moveMouse = (clientX: number, clientY: number) =>
+        act(() => {
+          fireEvent.mouseMove(window, { clientX, clientY });
+        });
+
+      act(() => vi.advanceTimersByTime(3100));
+      expect(meetingSection).toHaveClass('idle');
+
+      moveMouse(300, 300); // far from the switch and from the bottom edge
+      expect(meetingSection).toHaveClass('idle');
+
+      moveMouse(850, 60); // 50 px from the switch
+      expect(meetingSection).not.toHaveClass('idle');
+      expect(controls).not.toHaveClass('hidden');
+      act(() => vi.advanceTimersByTime(3100));
+      expect(meetingSection).toHaveClass('idle');
+
+      moveMouse(920, 40); // over the switch: stays while the pointer rests there
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(meetingSection).not.toHaveClass('idle');
+
+      moveMouse(300, 300); // away again: fades after the delay
+      act(() => vi.advanceTimersByTime(3100));
+      expect(meetingSection).toHaveClass('idle');
+
+      act(() => button.focus()); // keyboard focus on the switch keeps it
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(meetingSection).not.toHaveClass('idle');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('moves between computer cameras even when the built-in one reports itself as front-facing', async () => {
     const { session } = renderMeeting();
     act(() =>

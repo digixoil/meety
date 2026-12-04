@@ -68,6 +68,10 @@ export async function joinFromLink(page: Page, url: string, name: string): Promi
 export async function enterMeeting(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Join meeting' }).click();
   await expect(page.getByRole('button', { name: 'Microphone: off' })).toBeEnabled();
+  // The meeting opens in full view, where the controls fade after 3 s and then ignore the
+  // pointer; a click does not wake them. Rest the pointer on them, as a person reaching for a
+  // control would. Tests of the fading move the pointer away themselves.
+  await page.getByRole('toolbar', { name: 'Meeting controls' }).hover();
 }
 
 /** The remote video of `name` is playing and its frames advance. */

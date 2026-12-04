@@ -34,6 +34,9 @@ All notable changes are recorded here. The format follows
 
 - **Full view first:** a meeting opens in full view (the whole window, the
   whole screen on phones). The Full view button or Esc shows the page again.
+- **Waking the controls in full view:** moving the pointer near the camera
+  switch brings it and the controls back, not only the bottom edge; they stay
+  while the pointer rests on the switch or it has keyboard focus.
 - **Steadier layout:** a caption keeps its height when the muted badge
   appears or goes, and the banners (connecting, reconnecting, sound blocked,
   device errors) float over the top of the meeting instead of pushing the
@@ -55,8 +58,11 @@ All notable changes are recorded here. The format follows
   reachable only through the edge.
 - **Docker Hub:** releases are also published as `russlank/meety` (same
   images as the project registry, from 0.1.2). The repository holds its
-  overview page (`deploy/dockerhub/README.md`); the release steps copy each
-  release there and update the page. The server presets now name the
+  overview page (`deploy/dockerhub/README.md`). The tag pipeline copies
+  each release there with the same tags and digest, never `dev` or
+  pre-releases, and sets the page from that file; a manual run updates only
+  the page. A release tag whose overview still names another version stops
+  before anything is published. The server presets now name the
   current release, `0.1.2` (they still said `0.1.0`), and the Docker Hub
   image.
 

@@ -39,13 +39,13 @@ Version `0.1.2` targets `linux/amd64`. It includes the media cleanup, privacy an
 | `0.1`, `0` | The newest release of that minor or major version |
 | `latest` | The newest stable release |
 
-Only releases are published here; there are no development or pre-release tags. For reproducible deployments pin a release tag, or its digest:
+Only releases are published here; there are no development or pre-release tags. Each release is copied from the project's build registry without rebuilding, so both serve the same digest. For reproducible deployments pin a release tag, or its digest, which `docker buildx imagetools inspect russlank/meety:0.1.2` prints:
 
 ```sh
-docker pull russlank/meety@sha256:0f5e7cf8ebe2d1e50c56e1fef828cf2bf66e8102f3e963a1747ee77789bcc40e
+docker pull russlank/meety@sha256:<digest>
 ```
 
-The image carries OCI labels (version, source commit) and a build provenance attestation; `docker buildx imagetools inspect russlank/meety:0.1.2` shows them. A running server reports its version and commit at `/system/component-identity`.
+The image carries OCI labels (version, source commit) and a build provenance attestation; the same command shows them. A running server reports its version and commit at `/system/component-identity`.
 
 ## Getting started
 

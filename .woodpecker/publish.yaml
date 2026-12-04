@@ -1,13 +1,19 @@
 # Publishes the application image to registry.digixoil.se after the ci workflow passed.
 #   push to main  -> dev
 #   tag vX.Y.Z    -> X.Y.Z, X.Y, X, latest (tag must equal the MSBuild version; pre-releases: exact only)
+#                    then the same image (same digest, no rebuild) to Docker Hub russlank/meety with
+#                    the same tags, and its overview from deploy/dockerhub/README.md. Docker Hub never
+#                    gets dev or pre-releases.
+#   manual run    -> only the Docker Hub overview, from the commit it runs on (no image)
 # No commit-SHA tags, so the registry does not accumulate one image per commit.
-# Repository secrets: digixoil_registry_username, digixoil_registry_password.
+# Repository secrets: digixoil_registry_username, digixoil_registry_password,
+#   dockerhub_username, dockerhub_token (a Docker Hub access token, scope "Read, Write, Delete").
 when:
   - event: push
     branch: main
   - event: tag
     ref: refs/tags/v*
+  - event: manual
 
 depends_on: [ci]
 
@@ -18,9 +24,13 @@ steps:
       - event: tag
     commands:
       - bash ci/check-version.sh "$${CI_COMMIT_TAG}"
+      # Before anything is published: the Docker Hub overview must be pinned to this release.
+      - bash ci/dockerhub-readme-check.sh "$${CI_COMMIT_TAG}"
 
   tags:
     image: mcr.microsoft.com/dotnet/sdk:10.0.404-noble
+    when:
+      - event: [push, tag]
     commands:
       - bash ci/image-tags.sh "$${CI_COMMIT_TAG:-}" "$${CI_COMMIT_BRANCH:-}"
       # The checked-out commit, never an annotated tag object (read by the Dockerfile).
@@ -28,6 +38,8 @@ steps:
 
   publish:
     image: woodpeckerci/plugin-docker-buildx:6.1.2
+    when:
+      - event: [push, tag]
     settings:
       registry: registry.digixoil.se
       repo: registry.digixoil.se/meety
@@ -43,3 +55,36 @@ steps:
         SOURCE_REVISION_ID: ${CI_COMMIT_SHA}
         SOURCE_BRANCH: ${CI_COMMIT_REF}
         REPOSITORY_URL: ${CI_REPO_URL}
+
+  # Copies the release just published, registry to registry (buildx imagetools, no daemon): same
+  # digest and provenance attestation. The tags come from .tags; the script skips pre-releases.
+  dockerhub:
+    image: docker:29.10.1-cli
+    when:
+      - event: tag
+    environment:
+      SOURCE_USERNAME:
+        from_secret: digixoil_registry_username
+      SOURCE_PASSWORD:
+        from_secret: digixoil_registry_password
+      DOCKERHUB_USERNAME:
+        from_secret: dockerhub_username
+      DOCKERHUB_TOKEN:
+        from_secret: dockerhub_token
+    commands:
+      - sh ci/dockerhub-copy.sh "$${CI_COMMIT_TAG}"
+
+  # Text only: a failure here (token scope, Docker Hub down) does not fail the release; a manual
+  # run sets it again.
+  dockerhub-overview:
+    image: python:3.15.2-alpine3.24
+    when:
+      - event: [tag, manual]
+    failure: ignore
+    environment:
+      DOCKERHUB_USERNAME:
+        from_secret: dockerhub_username
+      DOCKERHUB_TOKEN:
+        from_secret: dockerhub_token
+    commands:
+      - python3 ci/dockerhub-overview.py "$${CI_COMMIT_TAG:-}"

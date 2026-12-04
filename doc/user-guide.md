@@ -97,8 +97,9 @@ When someone shares their screen, it is enlarged automatically.
 A meeting opens in **full view**: it uses the whole window (on a phone, the
 whole screen). **Full view** in the controls, or Esc, shows the page around
 it again; the pictures below show both. The controls float over
-the video and fade after a few seconds; move the pointer near the bottom edge,
-touch the screen or press Tab to bring them back. Esc leaves a focused video
+the video and fade after a few seconds, with the camera switch on your
+picture; move the pointer near the bottom edge or near where the camera switch
+was, touch the screen or press Tab to bring them back. Esc leaves a focused video
 first, then full view.
 
 ![Full view: both videos fill the window, controls float at the bottom](images/full-view.png)
