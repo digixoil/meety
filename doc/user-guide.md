@@ -53,7 +53,7 @@ meeting too.
 | Share screen | Shares a screen, window or tab; the browser asks which each time. Stop with the same button or the browser's own "Stop sharing". Not available on most phones. |
 | Sounds | Turns the meeting sounds on or off (see below). This browser remembers the choice. |
 | Copy link | Copies the invitation link again. |
-| Full view | The meeting fills the whole window. |
+| Full view | The meeting fills the whole window; this is how a meeting opens. Press it (or Esc) to see the page around the meeting again, and again to go back. |
 | Leave | Leaves the meeting; the others stay. |
 
 Short, quiet tones tell you what happens without looking:
@@ -94,7 +94,9 @@ When someone shares their screen, it is enlarged automatically.
 
 ### Full view
 
-**Full view** uses the whole window for the meeting. The controls float over
+A meeting opens in **full view**: it uses the whole window (on a phone, the
+whole screen). **Full view** in the controls, or Esc, shows the page around
+it again; the pictures below show both. The controls float over
 the video and fade after a few seconds; move the pointer near the bottom edge,
 touch the screen or press Tab to bring them back. Esc leaves a focused video
 first, then full view.

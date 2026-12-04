@@ -282,9 +282,17 @@ test('Full view fills the window; controls float, fade and come back; captions s
   await joinFromLink(bob.page, url, 'Bob');
   await enterMeeting(bob.page);
   await bob.page.getByRole('button', { name: 'Camera: off' }).click();
+  await bob.page.getByRole('button', { name: 'Microphone: off' }).click();
   await expectVideoPlaying(alice.page, 'Bob');
   const page = alice.page;
   const shots = process.env.MEETY_E2E_SHOTS ?? 'test-results';
+
+  // The meeting opened in full view.
+  await expect(page.getByRole('region', { name: 'Meeting' })).toHaveClass(/full-view/);
+  // Captions keep one height with and without the muted badge (Alice muted, Bob talking).
+  await expect(page.locator('.tile-name', { hasText: 'Bob' }).locator('.muted-badge')).toHaveCount(0);
+  const heights = await page.locator('.grid .tile-name').evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().height));
+  expect(new Set(heights).size, `caption heights ${heights.join(', ')}`).toBe(1);
 
   const inside = async (selector: string) => {
     const viewport = page.viewportSize()!;
@@ -302,8 +310,10 @@ test('Full view fills the window; controls float, fade and come back; captions s
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
-    await page.getByRole('button', { name: 'Full view' }).click();
     const meeting = page.getByRole('region', { name: 'Meeting' });
+    if (!/full-view/u.test((await meeting.getAttribute('class')) ?? '')) {
+      await page.getByRole('button', { name: 'Full view' }).click();
+    }
     await expect(meeting).toHaveClass(/full-view/);
     expect(await meeting.boundingBox()).toEqual({ x: 0, y: 0, ...viewport });
     expect(await inside('.tile-name')).toBe(true);

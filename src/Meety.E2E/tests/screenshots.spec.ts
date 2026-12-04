@@ -106,6 +106,11 @@ test('Documentation screenshots', async ({ browser, baseURL }) => {
     // The "You are muted" note fades a few seconds after entering; the pictures show the plain view.
     await expect(alice.page.getByText('You are muted. Others cannot hear you.')).toHaveCount(0, { timeout: 10_000 });
 
+    // The meeting opens in full view; the page view first, full view further below. A click, not
+    // Esc: a key press would leave a keyboard focus ring on the last control in the pictures.
+    await alice.page.getByRole('button', { name: 'Full view' }).click();
+    await bob.page.getByRole('button', { name: 'Full view' }).click();
+    await expect(alice.page.locator('.full-view')).toHaveCount(0);
     // Default view: grid (with Bob's speaking ring when his beep is detected), then one video focused.
     await speaking(alice.page, 'Bob');
     await shot(alice.page, 'meeting');

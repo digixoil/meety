@@ -32,6 +32,12 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- **Full view first:** a meeting opens in full view (the whole window, the
+  whole screen on phones). The Full view button or Esc shows the page again.
+- **Steadier layout:** a caption keeps its height when the muted badge
+  appears or goes, and the banners (connecting, reconnecting, sound blocked,
+  device errors) float over the top of the meeting instead of pushing the
+  videos down.
 - **Lost devices:** a camera or microphone that stops by itself (unplugged,
   permission withdrawn) is turned off with a message. Before, the media
   library restarted capture on another device, or after the permission was

@@ -92,6 +92,10 @@ test('S31: the whole flow works with the keyboard only', async ({ browser }) => 
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: 'Camera: off' })).toBeVisible();
 
+  // The meeting opens in full view; Esc returns to the page, the Full view button goes back.
+  await expect(page.getByRole('region', { name: 'Meeting' })).toHaveClass(/full-view/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: 'Meeting' })).not.toHaveClass(/full-view/);
   await tabTo('Full view');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('region', { name: 'Meeting' })).toHaveClass(/full-view/);

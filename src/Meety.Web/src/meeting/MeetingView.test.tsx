@@ -393,11 +393,10 @@ describe('MeetingView full view', () => {
     vi.useRealTimers();
   });
 
-  it('toggles full view and locks page scrolling while it is on', () => {
+  it('opens in full view, toggles it, and locks page scrolling while it is on', () => {
     const { session } = renderMeeting();
     act(() => session.emit(two));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
     expect(meetingSection()).toHaveClass('full-view');
     expect(screen.getByRole('button', { name: 'Full view' })).toHaveAttribute(
       'aria-pressed',
@@ -408,13 +407,15 @@ describe('MeetingView full view', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
     expect(meetingSection()).not.toHaveClass('full-view');
     expect(document.documentElement).not.toHaveClass('meety-full-view');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
+    expect(meetingSection()).toHaveClass('full-view');
   });
 
   it('fades the controls after inactivity and wakes them near the bottom edge only', () => {
     vi.useFakeTimers();
     const { session } = renderMeeting();
     act(() => session.emit(two));
-    fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
     fireEvent.mouseLeave(controls());
 
     act(() => vi.advanceTimersByTime(3100));
@@ -441,7 +442,6 @@ describe('MeetingView full view', () => {
     vi.useFakeTimers();
     const { session } = renderMeeting();
     act(() => session.emit(two));
-    fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
 
     fireEvent.mouseEnter(controls());
     act(() => vi.advanceTimersByTime(10_000));
@@ -460,6 +460,7 @@ describe('MeetingView full view', () => {
     vi.useFakeTimers();
     const { session } = renderMeeting();
     act(() => session.emit(two));
+    fireEvent.click(screen.getByRole('button', { name: 'Full view' })); // back to the page
 
     act(() => vi.advanceTimersByTime(10_000));
 
@@ -469,7 +470,6 @@ describe('MeetingView full view', () => {
   it('Escape leaves the focused video first, then full view', () => {
     const { session } = renderMeeting();
     act(() => session.emit(two));
-    fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
     fireEvent.click(screen.getByRole('button', { name: 'Focus Bob' }));
 
     fireEvent.keyDown(window, { key: 'Escape' });
@@ -500,7 +500,6 @@ describe('MeetingView full view', () => {
   it('releases the page when the meeting ends while in full view', () => {
     const { session } = renderMeeting();
     act(() => session.emit(two));
-    fireEvent.click(screen.getByRole('button', { name: 'Full view' }));
 
     act(() => session.emit({ status: 'disconnected', endReason: 'connection-lost' }));
 

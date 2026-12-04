@@ -264,6 +264,10 @@ input:focus-visible {
   width: min(80rem, 100% - 2rem);
 }
 
+.meeting {
+  position: relative;
+}
+
 .meeting > * + * {
   margin-top: 1rem;
 }
@@ -340,7 +344,11 @@ input:focus-visible {
   /* Never wider than the tile: long names are cut with an ellipsis (full name in the tooltip). */
   max-width: calc(100% - 1rem);
   min-width: 0;
-  padding: 0.125rem 0.5rem;
+  /* A fixed height that already holds the muted badge: the caption never grows or shrinks when
+     the badge comes and goes; only its width changes, at the end away from the name. */
+  box-sizing: border-box;
+  height: 1.75rem;
+  padding: 0 0.25rem 0 0.5rem;
   border-radius: 0.375rem;
   background: rgb(0 0 0 / 60%);
   color: #fff;
@@ -359,8 +367,8 @@ input:focus-visible {
 
 .muted-badge {
   flex-shrink: 0;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: 1.25rem;
+  height: 1.25rem;
   border-radius: 50%;
   background: #c62828;
   color: #fff;
@@ -370,13 +378,14 @@ input:focus-visible {
 }
 
 .muted-badge .icon {
-  width: 1rem;
-  height: 1rem;
+  width: 0.875rem;
+  height: 0.875rem;
 }
 
 .thumbs .muted-badge {
-  width: 1rem;
-  height: 1rem;
+  width: 0.9375rem;
+  height: 0.9375rem;
+  box-shadow: 0 0 0 1.5px rgb(255 255 255 / 85%);
 }
 
 .thumbs .muted-badge .icon {
@@ -635,6 +644,8 @@ button.danger {
 
 .thumbs .tile-name {
   font-size: 0.75rem;
+  height: 1.375rem;
+  padding: 0 0.25rem 0 0.375rem;
   left: 0.25rem;
   bottom: 0.25rem;
   max-width: calc(100% - 0.5rem);
@@ -737,8 +748,9 @@ html.meety-full-view body {
   max-height: calc(100% - 7rem);
 }
 
-/* Banners (reconnecting, sound blocked, device errors) float at the top, inside the window. */
-.full-view .banners {
+/* Banners (connecting, reconnecting, sound blocked, device errors) float at the top of the
+   meeting in both views: they never push the videos down and pull them back up. */
+.meeting .banners {
   position: absolute;
   top: 0.75rem;
   left: 50%;
@@ -749,13 +761,13 @@ html.meety-full-view body {
   gap: 0.5rem;
 }
 
-.full-view .banners:empty,
-.full-view .status-line:empty {
+.meeting .banners:empty,
+.meeting .status-line:empty {
   display: none;
 }
 
-.full-view .banners .notice,
-.full-view .status-line p {
+.meeting .banners .notice,
+.meeting .status-line p {
   margin: 0;
   padding: 0.75rem 1rem;
   border-radius: 0.5rem;

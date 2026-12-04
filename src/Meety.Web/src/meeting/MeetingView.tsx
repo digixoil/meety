@@ -77,8 +77,9 @@ export function MeetingView({
     setFocusChoice((choice) => showAll(tileList(session.snapshot.participants), choice));
   const focus = (key: string) => setFocusChoice((choice) => ({ ...choice, manual: key }));
 
-  // Full view: the meeting fills the window; controls float over it and fade when idle.
-  const [fullView, setFullView] = useState(false);
+  // Full view: the meeting fills the window; controls float over it and fade when idle. It is how
+  // a meeting opens (most useful on phones); the Full view button or Esc returns to the page.
+  const [fullView, setFullView] = useState(true);
   const controlsRef = useRef<HTMLDivElement>(null);
   const inMeeting = !(meeting.status === 'disconnected' && meeting.endReason);
   const controlsVisible = useAutoHide(fullView && inMeeting, controlsRef);
