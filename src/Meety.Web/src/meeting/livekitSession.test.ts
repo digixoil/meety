@@ -580,7 +580,11 @@ describe('LiveKitMeetingSession camera list and switching', () => {
   });
 
   it('flips between the front and the back camera on phones', async () => {
-    fake.listCameras.mockResolvedValue(twoCameras);
+    fake.listCameras.mockResolvedValue([
+      { id: 'front', label: 'Front Camera' },
+      { id: 'back', label: 'Back Camera' },
+      { id: 'back-wide', label: 'Back Ultra Wide Camera' },
+    ]);
     const { session } = await withCamera({ deviceId: 'front', facingMode: 'user' });
     expect(session.snapshot.cameraFacing).toBe('user');
     fake.captureCamera.mockResolvedValue(
@@ -591,6 +595,31 @@ describe('LiveKitMeetingSession camera list and switching', () => {
 
     expect(fake.captureCamera).toHaveBeenCalledWith({ facingMode: 'environment' });
     expect(session.snapshot.cameraFacing).toBe('environment');
+  });
+
+  it('keeps moving between two computer cameras when one of them reports itself as front-facing', async () => {
+    // A USB camera (no side) and a built-in one that the browser reports as "user": there is no
+    // back camera, so the switch must move between the two devices, never ask for a back camera.
+    const usbAndBuiltIn = [
+      { id: 'usb', label: 'USB Camera' },
+      { id: 'built-in', label: 'Integrated Camera' },
+    ];
+    fake.listCameras.mockResolvedValue(usbAndBuiltIn);
+    const { session } = await withCamera({ deviceId: 'usb' });
+    fake.captureCamera.mockImplementation((target) =>
+      Promise.resolve(
+        'deviceId' in target && target.deviceId === 'built-in'
+          ? new fake.FakeMediaTrack({ deviceId: 'built-in', facingMode: 'user' })
+          : new fake.FakeMediaTrack({ deviceId: 'usb' }),
+      ),
+    );
+
+    await session.switchCamera();
+    expect(session.snapshot).toMatchObject({ activeCameraId: 'built-in', cameraFacing: 'user' });
+    await session.switchCamera();
+
+    expect(fake.captureCamera).toHaveBeenLastCalledWith({ deviceId: 'usb' });
+    expect(session.snapshot).toMatchObject({ activeCameraId: 'usb', deviceError: null });
   });
 
   it('switches to a chosen camera, and ignores choosing the current one', async () => {

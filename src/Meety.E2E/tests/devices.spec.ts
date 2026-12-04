@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { chromium, expect, test, type Page } from '@playwright/test';
 import { expectVideoPlaying, joinFromLink, media, newVisitor, secondCamera, startMeeting } from './helpers';
 
 const liveVideoLabels = async (page: Page) =>
@@ -78,6 +78,41 @@ test('Camera switch: one tap moves to the other camera, the previous one is rele
   await expectVideoPlaying(bob.page, 'Alice');
   await alice.context.close();
   await bob.context.close();
+});
+
+test('Camera switch: two real cameras, back and forth several times, one camera running at a time', async ({ baseURL }) => {
+  // Chromium's own simulated devices, two of them: real device ids and settings, as on a computer.
+  const browser = await chromium.launch({
+    args: ['--use-fake-device-for-media-stream=device-count=2', '--use-fake-ui-for-media-stream'],
+  });
+  try {
+    const { context, page } = await newVisitor(browser);
+    await context.grantPermissions(['camera', 'microphone'], { origin: baseURL });
+    await startMeeting(page, 'Alice');
+    await page.getByRole('button', { name: 'Join meeting' }).click();
+    await page.getByRole('button', { name: 'Camera: off' }).click();
+    await expect(page.getByRole('button', { name: 'Camera: on' })).toBeVisible();
+
+    const deviceId = () =>
+      page.evaluate(() => {
+        const record = (window as unknown as { __media: { tracks: MediaStreamTrack[] } }).__media;
+        return record.tracks.find((track) => track.kind === 'video' && track.readyState === 'live')?.getSettings().deviceId;
+      });
+    const first = await deviceId();
+    for (let round = 0; round < 4; round++) {
+      const before = await deviceId();
+      await page.getByRole('button', { name: /^Switch camera to / }).click();
+      // During the switch no camera runs (the current one stops first); then exactly the other one.
+      await expect.poll(async () => { const now = await deviceId(); return !!now && now !== before; }).toBe(true);
+      await expect(page.getByRole('button', { name: /^Switch camera to / })).not.toHaveAttribute('aria-disabled', 'true');
+      expect(await liveVideoLabels(page)).toHaveLength(1);
+      await expect(page.getByRole('alert')).toHaveCount(0);
+    }
+    expect(await deviceId()).toBe(first);
+    await context.close();
+  } finally {
+    await browser.close();
+  }
 });
 
 test('A camera that stops by itself is turned off with a message; nothing else starts', async ({ browser }) => {

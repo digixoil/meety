@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { expectNoMediaAccess, watchMediaDevices } from '../test-utils';
 import { FakeSession, participant } from './fakeSession';
 import { MeetingView } from './MeetingView';
-import { describeDeviceError } from './session';
+import { cameraSide, describeDeviceError } from './session';
 import { playCue, setSoundsEnabled, unlockSounds } from './sounds';
 
 vi.mock('./sounds', () => ({
@@ -555,6 +555,10 @@ describe('MeetingView camera switch', () => {
   };
   const builtIn = { id: 'cam-a', label: 'Built-in camera' };
   const twoCameras = [builtIn, { id: 'cam-b', label: 'USB camera' }];
+  const phoneCameras = [
+    { id: 'front', label: 'Front Camera' },
+    { id: 'back', label: 'Back Camera' },
+  ];
 
   it('shows no switch with one camera or while the camera is off', () => {
     const { session } = renderMeeting();
@@ -600,12 +604,28 @@ describe('MeetingView camera switch', () => {
     expect(session.calls).toContain('switchCamera');
   });
 
-  it('flips front and back on phones and mirrors only the front camera', async () => {
+  it('moves between computer cameras even when the built-in one reports itself as front-facing', async () => {
     const { session } = renderMeeting();
     act(() =>
       session.emit({
         ...withCamera,
         cameras: twoCameras,
+        activeCameraId: 'cam-a',
+        cameraFacing: 'user',
+      }),
+    );
+
+    expect(screen.queryByRole('button', { name: 'Switch to the back camera' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Switch camera to USB camera' }));
+    expect(session.calls).toContain('switchCamera');
+  });
+
+  it('flips front and back on phones and mirrors only the front camera', async () => {
+    const { session } = renderMeeting();
+    act(() =>
+      session.emit({
+        ...withCamera,
+        cameras: phoneCameras,
         activeCameraId: 'cam-a',
         cameraFacing: 'user',
       }),
@@ -711,5 +731,21 @@ describe('MeetingView muted hint', () => {
     act(() => session.emit(connected));
     expect(screen.getByText(hint)).toBeInTheDocument();
     expectNoMediaAccess(media);
+  });
+});
+
+describe('cameraSide', () => {
+  it.each([
+    ['Front Camera', 'user'],
+    ['Back Camera', 'environment'],
+    ['Back Ultra Wide Camera', 'environment'],
+    ['camera2 1, facing front', 'user'],
+    ['camera2 0, facing back', 'environment'],
+    ['Surface Camera Rear', 'environment'],
+    ['FaceTime HD Camera', null],
+    ['Integrated Camera', null],
+    ['USB Camera (046d:0825)', null],
+  ] as const)('%s -> %s', (label, side) => {
+    expect(cameraSide(label)).toBe(side);
   });
 });

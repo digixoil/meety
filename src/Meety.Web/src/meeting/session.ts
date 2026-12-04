@@ -119,8 +119,23 @@ export type CameraSwitchMode = 'none' | 'flip' | 'next' | 'choose';
 
 export function cameraSwitchMode(snapshot: MeetingSnapshot): CameraSwitchMode {
   if (!snapshot.cameraOn || snapshot.cameras.length < 2) return 'none';
-  if (snapshot.cameraFacing) return 'flip';
+  // Front/back only when the camera in use reports its side and another camera is named for the
+  // other side (phones: "Back Camera", "camera2 0, facing back"). Computers often report a
+  // built-in camera as front-facing with no back camera at all: there the switch moves between
+  // the devices instead.
+  const facing = snapshot.cameraFacing;
+  if (facing) {
+    const other = facing === 'user' ? 'environment' : 'user';
+    if (snapshot.cameras.some((camera) => cameraSide(camera.label) === other)) return 'flip';
+  }
   return snapshot.cameras.length === 2 ? 'next' : 'choose';
+}
+
+/** The side a camera is on, from its name (labels are English in the browsers checked). */
+export function cameraSide(label: string): CameraFacing | null {
+  if (/\b(back|rear|environment|world)\b/iu.test(label)) return 'environment';
+  if (/\b(front|user|selfie)\b/iu.test(label)) return 'user';
+  return null;
 }
 
 /** The camera a one-tap switch moves to when there is no front/back: the next one in the list. */

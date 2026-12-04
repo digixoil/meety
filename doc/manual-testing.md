@@ -21,7 +21,7 @@ repeatably.
 | M5 | Audio quality | two people in different rooms talk for a minute: no echo, no dropouts |
 | M6 | Stop while the network is gone | with the camera and microphone on, cut the device's network (flight mode, Wi-Fi off) and turn both off during "Reconnecting…": the camera light goes off at once; after the network returns, both stay off |
 | M7 | Device lost during a call | unplug the USB camera or microphone in use (or revoke the permission in the browser): the meeting continues, the device shows as off with "Your camera stopped" (or microphone), and no other device starts by itself; plugging it back in starts nothing until turned on |
-| M8 | Camera switch | phone: flip front/back with the camera on, the other side sees the change, the own picture is mirrored for the front camera only; computer with two cameras: switch, the first camera's light goes off; with a camera added or removed during the call the switch appears or disappears |
+| M8 | Camera switch | phone: flip front/back with the camera on, the other side sees the change, the own picture is mirrored for the front camera only; computer with two cameras (also a built-in plus a USB camera): switch back and forth several times, the previous camera's light goes off each time; with a camera added or removed during the call the switch appears or disappears |
 | M9 | Pre-join switches | switch microphone and camera on before joining: one permission prompt (Chrome; Safari and Firefox may ask per device) after entering, both on; deny: the meeting continues with the explanation; after Leave and Rejoin the switches are off again |
 
 ## Release checklist

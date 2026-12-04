@@ -14,6 +14,7 @@ import {
 import { captureCamera, captureTracks, facingOf, listCameras, type CameraTarget } from './capture';
 import { stableMediaRef } from './mediaRefs';
 import {
+  cameraSwitchMode,
   describeDeviceError,
   deviceStoppedMessage,
   initialSnapshot,
@@ -322,7 +323,9 @@ export class LiveKitMeetingSession implements MeetingSession {
   ): CameraTarget | null {
     if (cameraId) return cameraId === currentId ? null : { deviceId: cameraId };
     const facing = this.state.cameraFacing;
-    if (facing) return { facingMode: facing === 'user' ? 'environment' : 'user' };
+    if (facing && cameraSwitchMode(this.state) === 'flip') {
+      return { facingMode: facing === 'user' ? 'environment' : 'user' };
+    }
     const next = nextCamera({ ...this.state, activeCameraId: currentId ?? null });
     return next && next.id !== currentId ? { deviceId: next.id } : null;
   }

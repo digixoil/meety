@@ -202,8 +202,10 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   the visitor did not choose.
 - Camera switching: cameras are listed (`enumerateDevices`) only while the
   camera is on, again on a device change. The switch on the own picture flips
-  front/back where the browser reports the camera's side (phones), else moves
-  to the other camera or offers a list. The current camera stops first (phones
+  front/back only where the camera in use reports its side and another camera
+  is named for the other side (phones); computers often report a built-in
+  camera as front-facing with no back camera, so there it moves to the other
+  camera (by device id) or offers a list. The current camera stops first (phones
   open one at a time), then the new track replaces it in the same publication,
   so the others see the change without a new tile. If the new camera fails,
   the previous one is restarted; if that fails too, the camera goes off. The
