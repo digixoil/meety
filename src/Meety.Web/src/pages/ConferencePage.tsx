@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   api,
   ApiError,
@@ -14,7 +14,8 @@ import { useIdentity } from '../identity';
 import { LiveKitMeetingSession } from '../meeting/livekitSession';
 import { MeetingView } from '../meeting/MeetingView';
 import { unlockSounds } from '../meeting/sounds';
-import type { MeetingSession } from '../meeting/session';
+import { MicrophoneIcon, CameraIcon } from '../meeting/Icons';
+import { noDevices, type DeviceChoice, type MeetingSession } from '../meeting/session';
 
 type Lookup =
   | { status: 'loading' }
@@ -23,10 +24,11 @@ type Lookup =
   | { status: 'unavailable'; message: string };
 
 /** Conference page: checks the meeting, asks for a missing name, then shows the pre-join screen.
- * Nothing here touches camera or microphone; joining starts with both off. */
-export type SessionFactory = (join: JoinInfo) => MeetingSession;
+ * Nothing here touches camera or microphone. The pre-join switches only record which devices to
+ * start once the meeting is connected; they are off whenever the screen opens. */
+export type SessionFactory = (join: JoinInfo, devices: DeviceChoice) => MeetingSession;
 
-const liveKitSessions: SessionFactory = (join) => new LiveKitMeetingSession(join);
+const liveKitSessions: SessionFactory = (join, devices) => new LiveKitMeetingSession(join, devices);
 
 export function ConferencePage({
   conferenceKey,
@@ -41,6 +43,8 @@ export function ConferencePage({
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [session, setSession] = useState<MeetingSession | null>(null);
+  // In memory only, never stored: off on every visit, reload and return from a meeting.
+  const [devices, setDevices] = useState<DeviceChoice>(noDevices);
 
   useEffect(() => {
     let active = true;
@@ -67,7 +71,7 @@ export function ConferencePage({
     setJoinError(null);
     try {
       // The token stays in memory only; it is never stored or put in the URL.
-      setSession(createSession(await api.joinConference(conferenceKey)));
+      setSession(createSession(await api.joinConference(conferenceKey), devices));
     } catch (error) {
       if (error instanceof ApiError && error.type === ProblemTypes.conferenceNotFound) {
         setLookup({ status: 'notFound' });
@@ -115,8 +119,13 @@ export function ConferencePage({
       <MeetingView
         session={session}
         inviteUrl={conference.url}
-        onRejoin={() => setSession(null)}
+        microphoneOnJoin={devices.microphone}
+        onRejoin={() => {
+          setDevices(noDevices);
+          setSession(null);
+        }}
         onGone={() => {
+          setDevices(noDevices);
           setSession(null);
           setLookup({ status: 'notFound' });
         }}
@@ -156,13 +165,24 @@ export function ConferencePage({
           Change name
         </button>
       </p>
-      <ul className="devices" aria-label="Devices when you join">
-        <li>Microphone: off</li>
-        <li>Camera: off</li>
-      </ul>
+      <div className="devices" role="group" aria-label="Devices when you join">
+        <DeviceSwitch
+          label="Microphone"
+          icon={(on) => <MicrophoneIcon off={!on} />}
+          on={devices.microphone}
+          onChange={(microphone) => setDevices((choice) => ({ ...choice, microphone }))}
+        />
+        <DeviceSwitch
+          label="Camera"
+          icon={(on) => <CameraIcon off={!on} />}
+          on={devices.camera}
+          onChange={(camera) => setDevices((choice) => ({ ...choice, camera }))}
+        />
+      </div>
       <p className="hint">
-        You can listen and watch without sharing. Turn on your microphone or camera after joining;
-        your browser asks for permission then.
+        {devices.microphone || devices.camera
+          ? 'Your browser asks for permission when you enter the meeting.'
+          : 'You can listen and watch without sharing. Switch a device on to have it on when you enter, or turn it on later in the meeting.'}
       </p>
       <div className="actions">
         <button type="button" onClick={() => void join()} disabled={joining}>
@@ -176,6 +196,35 @@ export function ConferencePage({
       )}
       <CopyLink url={conference.url} />
     </section>
+  );
+}
+
+/** A pre-join switch: records the choice only; no device is touched until the meeting connects. */
+function DeviceSwitch({
+  label,
+  icon,
+  on,
+  onChange,
+}: {
+  label: string;
+  icon: (on: boolean) => ReactNode;
+  on: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      className={on ? 'device-switch on' : 'device-switch'}
+      onClick={() => onChange(!on)}
+    >
+      <span className="device-switch-icon">{icon(on)}</span>
+      <span>{label}</span>
+      <span className="device-switch-state" aria-hidden="true">
+        {on ? 'On' : 'Off'}
+      </span>
+    </button>
   );
 }
 

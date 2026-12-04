@@ -12,6 +12,7 @@ test('S04: home, name, pre-join and receive-only join capture nothing', async ({
   expect(record.calls).toEqual([]); // not even device enumeration
   expect(record.liveTracks).toEqual([]);
   await expect(page.getByRole('button', { name: 'Camera: off' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByText('You are muted. Others cannot hear you.')).toBeVisible();
   await context.close();
 });
 

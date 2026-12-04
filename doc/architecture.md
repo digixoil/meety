@@ -188,8 +188,26 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   `@fontsource-variable/manrope` package and is served by Meety itself (no font
   requests to other sites, CSP `font-src 'self'`).
 
-- The pre-join screen touches no media API. The meeting connects receive-only;
+- The pre-join screen touches no media API. Its Microphone and Camera
+  switches (off on every visit, kept in memory only) record which devices to
+  start; the meeting connects receive-only and then starts the chosen devices
+  with one `getUserMedia` call. When both are chosen and the call fails, each
+  is tried alone, so one blocked or missing device does not keep the other off.
   LiveKit does not enumerate devices on connect (checked in end-to-end tests).
+- Capture lives in `src/meeting/capture.ts`: Meety calls `getUserMedia` itself
+  and hands the tracks to LiveKit as provided by the application. For such
+  tracks the SDK neither restarts an ended track on another device nor follows
+  a changed default device. A track that ends by itself (unplugged, permission
+  withdrawn) is unpublished and stopped, with a message; nothing starts that
+  the visitor did not choose.
+- Camera switching: cameras are listed (`enumerateDevices`) only while the
+  camera is on, again on a device change. The switch on the own picture flips
+  front/back where the browser reports the camera's side (phones), else moves
+  to the other camera or offers a list. The current camera stops first (phones
+  open one at a time), then the new track replaces it in the same publication,
+  so the others see the change without a new tile. If the new camera fails,
+  the previous one is restarted; if that fails too, the camera goes off. The
+  own picture is mirrored for the front camera only.
 - Microphone and camera: turning on creates and publishes a new track; turning
   off unpublishes and stops it (hardware released). Turning on needs a live
   connection and no other device change in progress; turning off is always
@@ -200,6 +218,14 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
 - Every captured track belongs to a publication or is stopped: a failed
   publish releases the device, and a device that finishes starting after
   leaving or a lost connection is released, never published.
+- A stop always wins: each stop of a source (microphone, camera, screen)
+  invalidates a start of it still in flight, so what that start acquires or
+  publishes afterwards is released. Stopping a screen share while its audio
+  is still being published ends both.
+- A session is single-use: `useMeeting` connects it once and leaves on a real
+  unmount (on the next task, so React StrictMode's immediate cleanup and
+  setup in development does not end the meeting); a left session never
+  connects again, and a rejoin gets a new session and token.
 - Leaving, closing the meeting view and page unload disconnect and stop every
   local track. LiveKit's automatic reconnect keeps only tracks that were on;
   after a full disconnect the visitor rejoins from the pre-join screen with a

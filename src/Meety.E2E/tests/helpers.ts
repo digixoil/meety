@@ -94,3 +94,44 @@ export async function expectRemoteAudio(page: Page): Promise<void> {
     )
     .toBe(true);
 }
+
+/** Adds a second, simulated camera ("Second camera", a drawn picture) next to Chromium's fake one.
+ * Runs after the media instrumentation, so every call is still recorded. */
+export const secondCamera = () => {
+  // The instrumentation's record when present (tests), else a throwaway one (screenshots).
+  const record = (window as unknown as { __media?: { calls: string[]; tracks: MediaStreamTrack[] } }).__media ?? { calls: [], tracks: [] };
+  const devices = navigator.mediaDevices;
+  const enumerate = devices.enumerateDevices.bind(devices);
+  const getUserMedia = devices.getUserMedia.bind(devices);
+  Object.defineProperty(devices, 'enumerateDevices', {
+    configurable: true,
+    value: async () => [
+      ...(await enumerate()),
+      { deviceId: 'second-camera', groupId: 'second', kind: 'videoinput', label: 'Second camera', toJSON: () => ({}) },
+    ],
+  });
+  Object.defineProperty(devices, 'getUserMedia', {
+    configurable: true,
+    value: async (constraints?: MediaStreamConstraints) => {
+      const video = constraints?.video;
+      const wanted = typeof video === 'object' ? (video.deviceId as ConstrainDOMStringParameters | undefined)?.exact : undefined;
+      if (wanted !== 'second-camera') return getUserMedia(constraints);
+      record.calls.push('getUserMedia');
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 360;
+      const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+      const draw = () => {
+        context.fillStyle = '#0f766e';
+        context.fillRect(0, 0, 640, 360);
+        context.fillStyle = '#fff';
+        context.fillText(String(performance.now()), 20, 40);
+      };
+      draw();
+      setInterval(draw, 100);
+      const stream = canvas.captureStream(15);
+      record.tracks.push(...stream.getTracks());
+      return stream;
+    },
+  });
+};

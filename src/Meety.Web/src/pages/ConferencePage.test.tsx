@@ -50,8 +50,8 @@ describe('ConferencePage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
     expect(await screen.findByRole('heading', { name: 'Ready to join?' })).toBeInTheDocument();
-    expect(screen.getByText('Microphone: off')).toBeInTheDocument();
-    expect(screen.getByText('Camera: off')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Microphone' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Camera' })).not.toBeChecked();
     expect(screen.getByLabelText('Invitation link')).toHaveValue(url);
     expectNoMediaAccess(media);
   });
@@ -83,16 +83,51 @@ describe('ConferencePage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Join meeting' }));
 
     expect(await screen.findByRole('toolbar', { name: 'Meeting controls' })).toBeInTheDocument();
-    expect(createSession).toHaveBeenCalledWith({
-      serverUrl: 'wss://rtc.example.test',
-      accessToken: 'token',
-      participantId: 'p-1',
-      displayName: 'Alice',
-    });
+    expect(createSession).toHaveBeenCalledWith(
+      {
+        serverUrl: 'wss://rtc.example.test',
+        accessToken: 'token',
+        participantId: 'p-1',
+        displayName: 'Alice',
+      },
+      { microphone: false, camera: false },
+    );
     expect(sessions[0]?.calls).toEqual(['connect']);
     expect(window.localStorage.length).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
     expect(window.location.href).not.toContain('token');
+    expectNoMediaAccess(media);
+  });
+
+  it('passes the pre-join switches to the meeting without touching a device', async () => {
+    const media = watchMediaDevices();
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: conference,
+      [`POST /api/conferences/${key}/join`]: () =>
+        json({
+          serverUrl: 'wss://rtc.example.test',
+          accessToken: 'token',
+          participantId: 'p-1',
+          displayName: 'Alice',
+        }),
+    });
+    const createSession = vi.fn(() => new FakeSession());
+
+    render(<ConferencePage conferenceKey={key} createSession={createSession} />);
+    await userEvent.click(await screen.findByRole('switch', { name: 'Camera' }));
+    expect(screen.getByRole('switch', { name: 'Camera' })).toBeChecked();
+    expect(screen.getByText(/asks for permission when you enter/u)).toBeInTheDocument();
+    expectNoMediaAccess(media);
+    await userEvent.click(screen.getByRole('button', { name: 'Join meeting' }));
+
+    await screen.findByRole('toolbar', { name: 'Meeting controls' });
+    expect(createSession).toHaveBeenCalledWith(expect.anything(), {
+      microphone: false,
+      camera: true,
+    });
+    expect(window.localStorage.length).toBe(0);
+    expect(window.sessionStorage.length).toBe(0);
     expectNoMediaAccess(media);
   });
 
@@ -110,11 +145,14 @@ describe('ConferencePage', () => {
     });
 
     render(<ConferencePage conferenceKey={key} createSession={() => new FakeSession()} />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Join meeting' }));
+    await userEvent.click(await screen.findByRole('switch', { name: 'Microphone' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Join meeting' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Leave' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Rejoin' }));
 
     expect(await screen.findByRole('heading', { name: 'Ready to join?' })).toBeInTheDocument();
+    // The switches are off again: a new join starts with nothing unless chosen again.
+    expect(screen.getByRole('switch', { name: 'Microphone' })).not.toBeChecked();
   });
 
   it('shows the unavailable page when the meeting ends before joining', async () => {

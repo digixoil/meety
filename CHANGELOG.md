@@ -6,7 +6,36 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Device switches before joining:** the "Ready to join?" page has
+  Microphone and Camera switches, off every time it opens. The chosen devices
+  start right after entering the meeting, with one permission request;
+  nothing is captured on the page itself, and nothing is stored.
+- **Switch cameras:** while the camera is on and another camera exists, a
+  button on your own picture flips between front and back (phones) or moves
+  to the other camera, with a list for three or more. The current camera
+  stops first; the others see the new picture without a new tile. Your own
+  picture is mirrored for the front camera only.
+- **Muted note:** "You are muted. Others cannot hear you." appears above the
+  controls for a few seconds when you enter with the microphone off and each
+  time it goes off. It does not listen to the microphone. The muted badge on
+  pictures is larger.
+
+### Fixed
+
+- **Screen share stopped while starting:** stopping a share while its audio
+  was still being published left the screen audio running. A stop now ends
+  everything a start still in flight acquires, for every device.
+- **Development builds:** the meeting opened as "You left the meeting" under
+  React StrictMode (development only; release builds were not affected).
+
 ### Changed
+
+- **Lost devices:** a camera or microphone that stops by itself (unplugged,
+  permission withdrawn) is turned off with a message. Before, the media
+  library restarted capture on another device, or after the permission was
+  granted again, without the visitor choosing it.
 
 - **Deployment checks and rate limits:** both `verify.sh` scripts report a
   rate limit or creation-code lockout of the address they run from as a

@@ -1,7 +1,6 @@
 import {
   ConnectionError,
   ConnectionState,
-  createLocalTracks,
   DisconnectReason,
   type LocalTrack,
   type Participant,
@@ -9,12 +8,19 @@ import {
   Room,
   RoomEvent,
   Track,
+  TrackEvent,
   type TrackPublication,
 } from 'livekit-client';
+import { captureCamera, captureTracks, facingOf, listCameras, type CameraTarget } from './capture';
 import { stableMediaRef } from './mediaRefs';
 import {
   describeDeviceError,
+  deviceStoppedMessage,
   initialSnapshot,
+  nextCamera,
+  noDevices,
+  type CameraChoice,
+  type DeviceChoice,
   type EndReason,
   type JoinParameters,
   type MediaRef,
@@ -22,6 +28,15 @@ import {
   type MeetingSnapshot,
   type ParticipantView,
 } from './session';
+
+type Device = 'microphone' | 'camera';
+type SourceGroup = Device | 'screen';
+
+function groupOf(source: Track.Source): SourceGroup {
+  if (source === Track.Source.Microphone) return 'microphone';
+  if (source === Track.Source.Camera) return 'camera';
+  return 'screen';
+}
 
 /** MeetingSession on livekit-client. */
 export class LiveKitMeetingSession implements MeetingSession {
@@ -37,10 +52,21 @@ export class LiveKitMeetingSession implements MeetingSession {
   private leaving = false;
   /** Set by leave and by a final disconnect: late device results are released, never published. */
   private closed = false;
+  /** Bumped by every stop of a source: a start still in flight for it is then stale, and what it
+   * acquires or publishes afterwards is released instead of kept (a stop always wins). */
+  private readonly generations: Record<SourceGroup, number> = {
+    microphone: 0,
+    camera: 0,
+    screen: 0,
+  };
+  /** While a camera switch runs, the stopped camera still counts as on (no flicker to "off"). */
+  private switching = false;
   private readonly join: JoinParameters;
+  private readonly devicesOnJoin: DeviceChoice;
 
-  constructor(join: JoinParameters) {
+  constructor(join: JoinParameters, devicesOnJoin: DeviceChoice = noDevices) {
     this.join = join;
+    this.devicesOnJoin = devicesOnJoin;
     const update = () => this.refresh();
     this.room
       .on(RoomEvent.ConnectionStateChanged, update)
@@ -64,6 +90,8 @@ export class LiveKitMeetingSession implements MeetingSession {
           void this.stopSources(Track.Source.ScreenShareAudio);
         }
       })
+      // The SDK lists devices itself on a device change; cameras are re-listed only while on.
+      .on(RoomEvent.MediaDevicesChanged, () => void this.updateCameras())
       .on(RoomEvent.Disconnected, (reason?: DisconnectReason) => this.ended(reason));
   }
 
@@ -77,12 +105,19 @@ export class LiveKitMeetingSession implements MeetingSession {
   }
 
   async connect(): Promise<void> {
+    // Single-use: a session that has left or ended never connects again (a rejoin gets a new one).
+    if (this.closed) return;
     try {
       // Connect only: no audio or video is captured here.
       await this.room.connect(this.join.serverUrl, this.join.accessToken, { autoSubscribe: true });
       this.refresh();
     } catch (error) {
       this.patch({ status: 'disconnected', endReason: connectFailure(error) });
+      return;
+    }
+    // Devices switched on before joining start now, after the connection exists.
+    if (this.devicesOnJoin.microphone || this.devicesOnJoin.camera) {
+      await this.start(this.devicesOnJoin);
     }
   }
 
@@ -97,17 +132,60 @@ export class LiveKitMeetingSession implements MeetingSession {
   }
 
   setMicrophone(on: boolean): Promise<void> {
-    return this.toggle(Track.Source.Microphone, on, 'microphone');
+    return on
+      ? this.start({ microphone: true, camera: false })
+      : this.stopSources(Track.Source.Microphone);
   }
 
   setCamera(on: boolean): Promise<void> {
-    return this.toggle(Track.Source.Camera, on, 'camera');
+    return on
+      ? this.start({ microphone: false, camera: true })
+      : this.stopSources(Track.Source.Camera);
+  }
+
+  async switchCamera(cameraId?: string): Promise<void> {
+    const track = this.localTrack(Track.Source.Camera);
+    if (!track || !this.canStart()) return;
+    const previous = track.mediaStreamTrack;
+    const previousId = previous.getSettings().deviceId;
+    const target = this.switchTarget(cameraId, previousId);
+    if (!target) return;
+    this.switching = true;
+    this.patch({ busy: true, deviceError: null });
+    try {
+      // Phones open one camera at a time: the current one stops first, and its light goes off.
+      // A track stopped by the page fires no "ended", so this is not taken for a lost device.
+      previous.stop();
+      try {
+        await this.replaceCamera(track, target);
+      } catch (error) {
+        if (this.closed) return;
+        // Back to the camera that was in use; if even that fails, the camera goes off.
+        try {
+          if (!previousId) throw error;
+          await this.replaceCamera(track, { deviceId: previousId });
+          this.patch({
+            deviceError: 'That camera could not be started. You are still on the previous one.',
+          });
+        } catch (restoreError) {
+          await this.release(track);
+          this.patch({ deviceError: describeDeviceError(restoreError, 'camera') });
+        }
+      }
+    } finally {
+      this.switching = false;
+      this.patch({ busy: false });
+      this.refresh();
+      await this.updateCameras();
+    }
   }
 
   async setScreenShare(on: boolean): Promise<void> {
     if (!on) return this.stopSources(Track.Source.ScreenShare, Track.Source.ScreenShareAudio);
     if (!this.canStart()) return;
     this.patch({ busy: true, deviceError: null });
+    const generation = this.generations.screen;
+    const current = () => this.canPublish() && this.generations.screen === generation;
     // Tracks acquired but not (yet) owned by a publication; released unless all are published.
     let pending: LocalTrack[] = [];
     try {
@@ -118,10 +196,12 @@ export class LiveKitMeetingSession implements MeetingSession {
       // The share is one operation: video and its audio are published together or not at all.
       // The browser's own "stop sharing" ends the video track; LiveKit then unpublishes it, and
       // the LocalTrackUnpublished handler stops the screen audio with it.
-      if (this.canPublish()) {
+      // A stop (button, browser, leave) during any step makes the whole share stale.
+      if (current()) {
         const published: LocalTrack[] = [];
         try {
           for (const track of pending) {
+            if (!current()) break;
             await this.room.localParticipant.publishTrack(track);
             published.push(track);
           }
@@ -129,7 +209,7 @@ export class LiveKitMeetingSession implements MeetingSession {
           await this.release(...published);
           throw error;
         }
-        if (this.canPublish()) pending = [];
+        if (current() && published.length === pending.length) pending = [];
       }
     } catch (error) {
       if (!this.closed) this.patch({ deviceError: describeDeviceError(error, 'screen') });
@@ -149,36 +229,136 @@ export class LiveKitMeetingSession implements MeetingSession {
     this.patch({ deviceError: null });
   }
 
-  /** Turning a device on needs a live connection and no other device operation in flight;
-   * turning it off never does (see stopSources). */
-  private async toggle(
-    source: Track.Source.Microphone | Track.Source.Camera,
-    on: boolean,
-    device: 'microphone' | 'camera',
-  ) {
-    if (!on) return this.stopSources(source);
+  /** Starts the requested devices with one permission request and publishes them. Needs a live
+   * connection and no other device operation in flight; turning a device off never does (see
+   * stopSources). When starting both fails, each is tried on its own, so one missing or blocked
+   * device does not keep the other off, and each failure gets its own message. */
+  private async start(request: DeviceChoice) {
     if (!this.canStart()) return;
     this.patch({ busy: true, deviceError: null });
+    const started = { ...this.generations };
+    const current = (device: Device) =>
+      this.canPublish() && this.generations[device] === started[device];
+    const deviceOf = (track: LocalTrack): Device =>
+      track.kind === Track.Kind.Audio ? 'microphone' : 'camera';
+    const errors: string[] = [];
     // Acquired but not owned by a publication: released in finally unless publishing succeeds
     // while the session is still live (a late permission answer after leaving is discarded).
-    let pending: LocalTrack | undefined;
+    let pending: LocalTrack[] = [];
     try {
-      [pending] = await createLocalTracks(
-        source === Track.Source.Microphone
-          ? { audio: true, video: false }
-          : { audio: false, video: true },
-      );
-      if (pending && this.canPublish()) {
-        await this.room.localParticipant.publishTrack(pending, { source });
-        if (this.canPublish()) pending = undefined;
+      try {
+        pending = await captureTracks(request);
+      } catch (error) {
+        if (!(request.microphone && request.camera)) throw error;
+        for (const device of ['microphone', 'camera'] as const) {
+          if (this.closed) break;
+          try {
+            pending.push(
+              ...(await captureTracks({
+                microphone: device === 'microphone',
+                camera: device === 'camera',
+              })),
+            );
+          } catch (single) {
+            errors.push(describeDeviceError(single, device) ?? '');
+          }
+        }
       }
+      const published: LocalTrack[] = [];
+      for (const track of pending) {
+        const device = deviceOf(track);
+        if (!current(device)) continue; // turned off meanwhile: released below
+        try {
+          track.on(TrackEvent.Ended, () => void this.lost(track, device));
+          await this.room.localParticipant.publishTrack(track, {
+            source: device === 'microphone' ? Track.Source.Microphone : Track.Source.Camera,
+          });
+          published.push(track);
+        } catch (error) {
+          errors.push(describeDeviceError(error, device) ?? '');
+        }
+      }
+      // Kept only when still wanted; anything stale (left, or turned off meanwhile) is released.
+      pending = pending.filter((track) => !(published.includes(track) && current(deviceOf(track))));
     } catch (error) {
-      if (!this.closed) this.patch({ deviceError: describeDeviceError(error, device) });
+      errors.push(describeDeviceError(error, request.microphone ? 'microphone' : 'camera') ?? '');
     } finally {
-      await this.release(...(pending ? [pending] : []));
-      this.patch({ busy: false });
+      await this.release(...pending);
+      const message = errors.filter(Boolean).join(' ');
+      this.patch({ busy: false, ...(message && !this.closed ? { deviceError: message } : {}) });
       this.refresh();
+      await this.updateCameras();
     }
+  }
+
+  /** A microphone or camera track ended without the page stopping it: the device was unplugged or
+   * access was withdrawn. It is turned off with a message, never restarted on another device. */
+  private async lost(track: LocalTrack, device: Device) {
+    if (this.closed || !this.owns(track)) return;
+    await this.release(track);
+    if (!this.closed) this.patch({ deviceError: deviceStoppedMessage(device) });
+  }
+
+  private async replaceCamera(track: LocalTrack, target: CameraTarget) {
+    const replacement = await captureCamera(target);
+    if (!this.canPublish() || !this.owns(track)) {
+      // Left, the camera was turned off meanwhile, or the connection dropped. In the last case
+      // the stopped camera must not stay published: it goes off (turning it on starts afresh).
+      replacement.stop();
+      if (!this.closed && this.owns(track)) await this.release(track);
+      return;
+    }
+    try {
+      await track.replaceTrack(replacement, { userProvidedTrack: true });
+    } catch (error) {
+      replacement.stop();
+      throw error;
+    }
+  }
+
+  private switchTarget(
+    cameraId: string | undefined,
+    currentId: string | undefined,
+  ): CameraTarget | null {
+    if (cameraId) return cameraId === currentId ? null : { deviceId: cameraId };
+    const facing = this.state.cameraFacing;
+    if (facing) return { facingMode: facing === 'user' ? 'environment' : 'user' };
+    const next = nextCamera({ ...this.state, activeCameraId: currentId ?? null });
+    return next && next.id !== currentId ? { deviceId: next.id } : null;
+  }
+
+  /** Lists the cameras while the camera is on (never before: see the consent rules). */
+  private async updateCameras() {
+    const track = this.localTrack(Track.Source.Camera);
+    if (!track || this.closed || this.switching) return;
+    let cameras: CameraChoice[] = [];
+    try {
+      cameras = await listCameras();
+    } catch {
+      // Not listed: switching is not offered, the camera keeps running.
+    }
+    const current = this.localTrack(Track.Source.Camera);
+    if (current !== track || !this.state.cameraOn) return;
+    this.patch({
+      cameras,
+      activeCameraId: track.mediaStreamTrack.getSettings().deviceId ?? null,
+      cameraFacing: facingOf(track.mediaStreamTrack),
+    });
+  }
+
+  private localTrack(source: Track.Source): LocalTrack | undefined {
+    for (const publication of this.room.localParticipant.trackPublications.values()) {
+      if (publication.source === source && publication.track)
+        return publication.track as LocalTrack;
+    }
+    return undefined;
+  }
+
+  private owns(track: LocalTrack): boolean {
+    for (const publication of this.room.localParticipant.trackPublications.values()) {
+      if (publication.track === track) return true;
+    }
+    return false;
   }
 
   private canStart(): boolean {
@@ -193,6 +373,7 @@ export class LiveKitMeetingSession implements MeetingSession {
    * SDK stops the track and drops the publication before it negotiates with the server, so a
    * reconnect cannot republish (and restart) it. Never throws. */
   private async stopSources(...sources: Track.Source[]) {
+    for (const source of sources) this.generations[groupOf(source)]++;
     const tracks = [...this.room.localParticipant.trackPublications.values()]
       .filter((publication) => sources.includes(publication.source) && publication.track)
       .map((publication) => publication.track as LocalTrack);
@@ -236,16 +417,20 @@ export class LiveKitMeetingSession implements MeetingSession {
               ? 'connecting'
               : 'disconnected';
     const local = room.localParticipant;
+    const switching = this.switching;
     const participants = [local, ...room.remoteParticipants.values()].map((participant) =>
-      view(participant),
+      view(participant, switching),
     );
+    const cameraOn = hasLiveTrack(local.trackPublications.values(), Track.Source.Camera, switching);
     this.patch({
       status: this.state.endReason ? 'disconnected' : status,
       participants,
       microphoneOn: hasLiveTrack(local.trackPublications.values(), Track.Source.Microphone),
-      cameraOn: hasLiveTrack(local.trackPublications.values(), Track.Source.Camera),
+      cameraOn,
       screenOn: hasLiveTrack(local.trackPublications.values(), Track.Source.ScreenShare),
       canPlayAudio: room.canPlaybackAudio,
+      // The camera list exists only while the camera is on.
+      ...(cameraOn ? {} : { cameras: [], activeCameraId: null, cameraFacing: null }),
     });
   }
 
@@ -255,21 +440,28 @@ export class LiveKitMeetingSession implements MeetingSession {
   }
 }
 
-function hasLiveTrack(publications: Iterable<TrackPublication>, source: Track.Source): boolean {
+function hasLiveTrack(
+  publications: Iterable<TrackPublication>,
+  source: Track.Source,
+  switching = false,
+): boolean {
   for (const publication of publications) {
-    if (publication.source === source && isLive(publication)) return true;
+    if (publication.source === source && isLive(publication, switching)) return true;
   }
   return false;
 }
 
 /** A track counts as on only while it captures: a stopped or ended track is off even while its
- * publication still exists (for example during a reconnect). */
-function isLive(publication: TrackPublication): boolean {
+ * publication still exists (for example during a reconnect). The exception is the own camera
+ * during a switch: the old camera is stopped on purpose until the next one runs. */
+function isLive(publication: TrackPublication, switching = false): boolean {
   const track = publication.track;
-  return !!track && !publication.isMuted && track.mediaStreamTrack?.readyState !== 'ended';
+  if (!track || publication.isMuted) return false;
+  if (switching && publication.source === Track.Source.Camera) return true;
+  return track.mediaStreamTrack?.readyState !== 'ended';
 }
 
-function view(participant: Participant): ParticipantView {
+function view(participant: Participant, switching: boolean): ParticipantView {
   const isLocal = !(participant instanceof RemoteParticipant);
   let camera: MediaRef | null = null;
   let screen: MediaRef | null = null;
@@ -277,7 +469,7 @@ function view(participant: Participant): ParticipantView {
   let microphoneOn = false;
   for (const publication of participant.trackPublications.values()) {
     const track = publication.track;
-    if (!track || !isLive(publication)) continue;
+    if (!track || !isLive(publication, isLocal && switching)) continue;
     switch (publication.source) {
       case Track.Source.Camera:
         camera = stableMediaRef(track);

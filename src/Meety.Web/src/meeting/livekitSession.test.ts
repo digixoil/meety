@@ -6,11 +6,41 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fake = vi.hoisted(() => {
   type Handler = (...args: unknown[]) => void;
 
-  class FakeTrack {
-    readonly mediaStreamTrack = { readyState: 'live' };
-    constructor(readonly source: string) {}
+  class FakeMediaTrack {
+    readyState = 'live';
+    constructor(readonly settings: { deviceId?: string; facingMode?: string } = {}) {}
+    getSettings() {
+      return this.settings;
+    }
     stop = vi.fn(() => {
-      this.mediaStreamTrack.readyState = 'ended';
+      this.readyState = 'ended';
+    });
+  }
+
+  class FakeTrack {
+    mediaStreamTrack: FakeMediaTrack;
+    readonly kind: string;
+    private readonly handlers = new Map<string, Handler[]>();
+    constructor(
+      readonly source: string,
+      settings: { deviceId?: string; facingMode?: string } = {},
+    ) {
+      this.kind = source === 'microphone' ? 'audio' : 'video';
+      this.mediaStreamTrack = new FakeMediaTrack(settings);
+    }
+    on(event: string, handler: Handler) {
+      this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
+      return this;
+    }
+    emit(event: string) {
+      for (const handler of this.handlers.get(event) ?? []) handler(this);
+    }
+    stop = vi.fn(() => {
+      this.mediaStreamTrack.stop();
+    });
+    replaceTrack = vi.fn((track: FakeMediaTrack) => {
+      this.mediaStreamTrack = track;
+      return Promise.resolve(this);
     });
   }
 
@@ -88,12 +118,30 @@ const fake = vi.hoisted(() => {
     startAudio = vi.fn(() => Promise.resolve());
   }
 
-  return { FakeRoom, FakeTrack, createLocalTracks: vi.fn<() => Promise<FakeTrack[]>>() };
+  return {
+    FakeRoom,
+    FakeTrack,
+    FakeMediaTrack,
+    captureTracks:
+      vi.fn<(request: { microphone: boolean; camera: boolean }) => Promise<FakeTrack[]>>(),
+    captureCamera: vi.fn<(target: object) => Promise<FakeMediaTrack>>(),
+    listCameras: vi.fn<() => Promise<{ id: string; label: string }[]>>(),
+  };
 });
 
 vi.mock('livekit-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('livekit-client')>();
-  return { ...actual, Room: fake.FakeRoom, createLocalTracks: fake.createLocalTracks };
+  return { ...actual, Room: fake.FakeRoom };
+});
+
+vi.mock('./capture', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./capture')>();
+  return {
+    ...actual,
+    captureTracks: fake.captureTracks,
+    captureCamera: fake.captureCamera,
+    listCameras: fake.listCameras,
+  };
 });
 
 const { LiveKitMeetingSession } = await import('./livekitSession');
@@ -126,14 +174,17 @@ function permissionDenied() {
 }
 
 beforeEach(() => {
-  fake.createLocalTracks.mockReset();
+  fake.captureTracks.mockReset();
+  fake.captureCamera.mockReset();
+  fake.listCameras.mockReset();
+  fake.listCameras.mockResolvedValue([]);
 });
 
 describe('LiveKitMeetingSession media ownership', () => {
   it('stops a captured track when publishing it fails', async () => {
     const { session, room } = await connectedSession();
     const track = new fake.FakeTrack('microphone');
-    fake.createLocalTracks.mockResolvedValue([track]);
+    fake.captureTracks.mockResolvedValue([track]);
     room.localParticipant.publishImpl = () => Promise.reject(new Error('publish failed'));
 
     await session.setMicrophone(true);
@@ -146,7 +197,7 @@ describe('LiveKitMeetingSession media ownership', () => {
   it('releases a capture that completes after leaving and never publishes it', async () => {
     const { session, room } = await connectedSession();
     const capture = deferred<Track[]>();
-    fake.createLocalTracks.mockReturnValue(capture.promise);
+    fake.captureTracks.mockReturnValue(capture.promise);
     const turningOn = session.setCamera(true);
 
     await session.leave();
@@ -162,7 +213,7 @@ describe('LiveKitMeetingSession media ownership', () => {
   it('releases a capture that completes after the connection ended for good', async () => {
     const { session, room } = await connectedSession();
     const capture = deferred<Track[]>();
-    fake.createLocalTracks.mockReturnValue(capture.promise);
+    fake.captureTracks.mockReturnValue(capture.promise);
     const turningOn = session.setMicrophone(true);
 
     room.state = 'disconnected';
@@ -178,7 +229,7 @@ describe('LiveKitMeetingSession media ownership', () => {
   it('releases a track whose publishing finishes after leaving', async () => {
     const { session, room } = await connectedSession();
     const track = new fake.FakeTrack('camera');
-    fake.createLocalTracks.mockResolvedValue([track]);
+    fake.captureTracks.mockResolvedValue([track]);
     const publishing = deferred<undefined>();
     room.localParticipant.publishImpl = () => publishing.promise;
     const turningOn = session.setCamera(true);
@@ -195,7 +246,7 @@ describe('LiveKitMeetingSession media ownership', () => {
   it('does not report a device error for a capture failing after leaving', async () => {
     const { session } = await connectedSession();
     const capture = deferred<Track[]>();
-    fake.createLocalTracks.mockReturnValue(capture.promise);
+    fake.captureTracks.mockReturnValue(capture.promise);
     const turningOn = session.setCamera(true);
 
     await session.leave();
@@ -210,7 +261,7 @@ describe('LiveKitMeetingSession local stop', () => {
   async function withCamera() {
     const context = await connectedSession();
     const track = new fake.FakeTrack('camera');
-    fake.createLocalTracks.mockResolvedValue([track]);
+    fake.captureTracks.mockResolvedValue([track]);
     await context.session.setCamera(true);
     expect(context.session.snapshot.cameraOn).toBe(true);
     return { ...context, track };
@@ -232,7 +283,7 @@ describe('LiveKitMeetingSession local stop', () => {
   it('stops the camera while another device is starting', async () => {
     const { session, track } = await withCamera();
     const capture = deferred<Track[]>();
-    fake.createLocalTracks.mockReturnValue(capture.promise);
+    fake.captureTracks.mockReturnValue(capture.promise);
     const microphoneOn = session.setMicrophone(true);
     expect(session.snapshot.busy).toBe(true);
 
@@ -251,7 +302,7 @@ describe('LiveKitMeetingSession local stop', () => {
 
     await session.setMicrophone(true);
 
-    expect(fake.createLocalTracks).not.toHaveBeenCalled();
+    expect(fake.captureTracks).not.toHaveBeenCalled();
   });
 
   it('shows a device as off once its track has ended, even before it is unpublished', async () => {
@@ -298,6 +349,45 @@ describe('LiveKitMeetingSession screen share', () => {
     expect(session.snapshot.screenOn).toBe(false);
   });
 
+  it('stops the whole share when it is stopped while its audio is still being published', async () => {
+    const { session, room } = await connectedSession();
+    const video = new fake.FakeTrack('screen_share');
+    const audio = new fake.FakeTrack('screen_share_audio');
+    room.localParticipant.createScreenTracks.mockResolvedValue([video, audio]);
+    const audioPublishing = deferred<undefined>();
+    room.localParticipant.publishImpl = (track) =>
+      track === audio ? audioPublishing.promise : Promise.resolve();
+    const sharing = session.setScreenShare(true);
+    await vi.waitFor(() => expect(session.snapshot.screenOn).toBe(true));
+
+    await session.setScreenShare(false); // the visitor stops while the audio is pending
+    audioPublishing.resolve(undefined);
+    await sharing;
+
+    expect(video.stop).toHaveBeenCalled();
+    expect(audio.stop).toHaveBeenCalled();
+    expect(room.localParticipant.trackPublications.size).toBe(0);
+    expect(session.snapshot.screenOn).toBe(false);
+  });
+
+  it('keeps a camera off that was turned off while it was being published', async () => {
+    const { session, room } = await connectedSession();
+    const track = new fake.FakeTrack('camera');
+    fake.captureTracks.mockResolvedValue([track]);
+    const publishing = deferred<undefined>();
+    room.localParticipant.publishImpl = () => publishing.promise;
+    const turningOn = session.setCamera(true);
+    await vi.waitFor(() => expect(room.localParticipant.publishTrack).toHaveBeenCalled());
+
+    await session.setCamera(false);
+    publishing.resolve(undefined);
+    await turningOn;
+
+    expect(track.stop).toHaveBeenCalled();
+    expect(room.localParticipant.trackPublications.size).toBe(0);
+    expect(session.snapshot.cameraOn).toBe(false);
+  });
+
   it('releases a share picked after leaving', async () => {
     const { session, room } = await connectedSession();
     const picking = deferred<Track[]>();
@@ -320,5 +410,282 @@ describe('LiveKitMeetingSession screen share', () => {
     await session.setScreenShare(true);
 
     expect(session.snapshot).toMatchObject({ screenOn: false, busy: false, deviceError: null });
+  });
+});
+
+describe('LiveKitMeetingSession devices chosen before joining', () => {
+  function sessionWith(devices: { microphone: boolean; camera: boolean }) {
+    const session = new LiveKitMeetingSession(
+      {
+        serverUrl: 'wss://rtc.example',
+        accessToken: 'token',
+        participantId: 'me',
+        displayName: 'Me',
+      },
+      devices,
+    );
+    return { session, room: fake.FakeRoom.last };
+  }
+
+  it('captures nothing on connect when no device was chosen', async () => {
+    const { session } = sessionWith({ microphone: false, camera: false });
+    await session.connect();
+    expect(fake.captureTracks).not.toHaveBeenCalled();
+    expect(fake.listCameras).not.toHaveBeenCalled();
+  });
+
+  it('starts the chosen devices after connecting, with one request', async () => {
+    const { session, room } = sessionWith({ microphone: true, camera: true });
+    fake.captureTracks.mockImplementation(() => {
+      expect(room.state).toBe('connected'); // never before the connection exists
+      return Promise.resolve([new fake.FakeTrack('microphone'), new fake.FakeTrack('camera')]);
+    });
+
+    await session.connect();
+
+    expect(fake.captureTracks).toHaveBeenCalledTimes(1);
+    expect(fake.captureTracks).toHaveBeenCalledWith({ microphone: true, camera: true });
+    expect(session.snapshot).toMatchObject({ microphoneOn: true, cameraOn: true, busy: false });
+  });
+
+  it('starts the other device when one of two fails, with a message for the failed one', async () => {
+    const { session } = sessionWith({ microphone: true, camera: true });
+    const camera = new fake.FakeTrack('camera');
+    fake.captureTracks.mockImplementation((request) =>
+      request.microphone ? Promise.reject(permissionDenied()) : Promise.resolve([camera]),
+    );
+
+    await session.connect();
+
+    expect(session.snapshot).toMatchObject({ microphoneOn: false, cameraOn: true });
+    expect(session.snapshot.deviceError).toMatch(/^Access to your microphone was blocked/u);
+  });
+
+  it('starts nothing when the meeting cannot be joined', async () => {
+    const { session, room } = sessionWith({ microphone: true, camera: false });
+    room.connect.mockRejectedValueOnce(new Error('could not establish signal connection'));
+
+    await session.connect();
+
+    expect(fake.captureTracks).not.toHaveBeenCalled();
+    expect(session.snapshot.endReason).toBe('failed');
+  });
+});
+
+describe('LiveKitMeetingSession lost devices', () => {
+  it('turns a camera that stops by itself off with a message and starts no other', async () => {
+    const { session, room } = await connectedSession();
+    const track = new fake.FakeTrack('camera');
+    fake.captureTracks.mockResolvedValue([track]);
+    await session.setCamera(true);
+
+    track.mediaStreamTrack.readyState = 'ended';
+    track.emit('ended');
+
+    await vi.waitFor(() => expect(session.snapshot.deviceError).toMatch(/^Your camera stopped/u));
+    expect(session.snapshot.cameraOn).toBe(false);
+    expect(room.localParticipant.trackPublications.size).toBe(0);
+    expect(track.stop).toHaveBeenCalled();
+    expect(fake.captureTracks).toHaveBeenCalledTimes(1);
+    expect(fake.captureCamera).not.toHaveBeenCalled();
+    expect(session.snapshot.deviceError).toMatch(/^Your camera stopped/u);
+  });
+
+  it('says nothing for a track that already belongs to no publication', async () => {
+    const { session } = await connectedSession();
+    const track = new fake.FakeTrack('microphone');
+    fake.captureTracks.mockResolvedValue([track]);
+    await session.setMicrophone(true);
+    await session.setMicrophone(false);
+
+    track.emit('ended');
+    await Promise.resolve();
+
+    expect(session.snapshot.deviceError).toBeNull();
+  });
+});
+
+describe('LiveKitMeetingSession camera list and switching', () => {
+  const builtIn = { id: 'cam-a', label: 'Built-in camera' };
+  const twoCameras = [builtIn, { id: 'cam-b', label: 'USB camera' }];
+
+  async function withCamera(
+    settings: { deviceId?: string; facingMode?: string } = { deviceId: 'cam-a' },
+  ) {
+    const context = await connectedSession();
+    const track = new fake.FakeTrack('camera', settings);
+    fake.captureTracks.mockResolvedValue([track]);
+    await context.session.setCamera(true);
+    return { ...context, track };
+  }
+
+  it('lists cameras only while the camera is on', async () => {
+    const { session, room } = await connectedSession();
+    fake.listCameras.mockResolvedValue(twoCameras);
+    room.emit('mediaDevicesChanged');
+    await Promise.resolve();
+    expect(fake.listCameras).not.toHaveBeenCalled();
+
+    const track = new fake.FakeTrack('camera', { deviceId: 'cam-a' });
+    fake.captureTracks.mockResolvedValue([track]);
+    await session.setCamera(true);
+    expect(session.snapshot).toMatchObject({ cameras: twoCameras, activeCameraId: 'cam-a' });
+
+    await session.setCamera(false);
+    expect(session.snapshot).toMatchObject({
+      cameras: [],
+      activeCameraId: null,
+      cameraFacing: null,
+    });
+    fake.listCameras.mockClear();
+    room.emit('mediaDevicesChanged');
+    await Promise.resolve();
+    expect(fake.listCameras).not.toHaveBeenCalled();
+  });
+
+  it('re-lists cameras when devices change while the camera is on', async () => {
+    fake.listCameras.mockResolvedValue([builtIn]);
+    const { session, room } = await withCamera();
+    expect(session.snapshot.cameras).toHaveLength(1);
+
+    fake.listCameras.mockResolvedValue(twoCameras);
+    room.emit('mediaDevicesChanged');
+
+    await vi.waitFor(() => expect(session.snapshot.cameras).toEqual(twoCameras));
+  });
+
+  it('stops the current camera before starting the next one, and stays on meanwhile', async () => {
+    fake.listCameras.mockResolvedValue(twoCameras);
+    const { session, track } = await withCamera();
+    const first = track.mediaStreamTrack;
+    const next = new fake.FakeMediaTrack({ deviceId: 'cam-b' });
+    const starting = deferred<InstanceType<typeof fake.FakeMediaTrack>>();
+    fake.captureCamera.mockReturnValue(starting.promise);
+
+    const switching = session.switchCamera();
+
+    await vi.waitFor(() => expect(fake.captureCamera).toHaveBeenCalledWith({ deviceId: 'cam-b' }));
+    expect(first.stop).toHaveBeenCalled();
+    expect(session.snapshot).toMatchObject({ cameraOn: true, busy: true });
+    expect(session.snapshot.participants[0]?.camera).not.toBeNull();
+    starting.resolve(next);
+    await switching;
+
+    expect(track.replaceTrack).toHaveBeenCalledWith(next, { userProvidedTrack: true });
+    expect(session.snapshot).toMatchObject({
+      cameraOn: true,
+      busy: false,
+      activeCameraId: 'cam-b',
+    });
+  });
+
+  it('flips between the front and the back camera on phones', async () => {
+    fake.listCameras.mockResolvedValue(twoCameras);
+    const { session } = await withCamera({ deviceId: 'front', facingMode: 'user' });
+    expect(session.snapshot.cameraFacing).toBe('user');
+    fake.captureCamera.mockResolvedValue(
+      new fake.FakeMediaTrack({ deviceId: 'back', facingMode: 'environment' }),
+    );
+
+    await session.switchCamera();
+
+    expect(fake.captureCamera).toHaveBeenCalledWith({ facingMode: 'environment' });
+    expect(session.snapshot.cameraFacing).toBe('environment');
+  });
+
+  it('switches to a chosen camera, and ignores choosing the current one', async () => {
+    fake.listCameras.mockResolvedValue([...twoCameras, { id: 'cam-c', label: 'Desk camera' }]);
+    const { session } = await withCamera();
+    fake.captureCamera.mockResolvedValue(new fake.FakeMediaTrack({ deviceId: 'cam-c' }));
+
+    await session.switchCamera('cam-a');
+    expect(fake.captureCamera).not.toHaveBeenCalled();
+
+    await session.switchCamera('cam-c');
+    expect(fake.captureCamera).toHaveBeenCalledWith({ deviceId: 'cam-c' });
+    expect(session.snapshot.activeCameraId).toBe('cam-c');
+  });
+
+  it('goes back to the previous camera when the next one cannot start', async () => {
+    fake.listCameras.mockResolvedValue(twoCameras);
+    const { session, track } = await withCamera();
+    const previousAgain = new fake.FakeMediaTrack({ deviceId: 'cam-a' });
+    fake.captureCamera
+      .mockRejectedValueOnce(Object.assign(new Error('busy'), { name: 'NotReadableError' }))
+      .mockResolvedValueOnce(previousAgain);
+
+    await session.switchCamera();
+
+    expect(fake.captureCamera).toHaveBeenLastCalledWith({ deviceId: 'cam-a' });
+    expect(track.replaceTrack).toHaveBeenCalledWith(previousAgain, { userProvidedTrack: true });
+    expect(session.snapshot.cameraOn).toBe(true);
+    expect(session.snapshot.deviceError).toBe(
+      'That camera could not be started. You are still on the previous one.',
+    );
+  });
+
+  it('turns the camera off when neither the next nor the previous camera starts', async () => {
+    fake.listCameras.mockResolvedValue(twoCameras);
+    const { session, room, track } = await withCamera();
+    fake.captureCamera.mockRejectedValue(
+      Object.assign(new Error('gone'), { name: 'NotFoundError' }),
+    );
+
+    await session.switchCamera();
+
+    expect(track.stop).toHaveBeenCalled();
+    expect(room.localParticipant.trackPublications.size).toBe(0);
+    expect(session.snapshot).toMatchObject({ cameraOn: false, busy: false, cameras: [] });
+    expect(session.snapshot.deviceError).toBe('No camera was found.');
+  });
+
+  it('releases a camera that finishes starting after leaving', async () => {
+    fake.listCameras.mockResolvedValue(twoCameras);
+    const { session, track } = await withCamera();
+    const starting = deferred<InstanceType<typeof fake.FakeMediaTrack>>();
+    fake.captureCamera.mockReturnValue(starting.promise);
+    const switching = session.switchCamera();
+    await vi.waitFor(() => expect(fake.captureCamera).toHaveBeenCalled());
+
+    await session.leave();
+    const late = new fake.FakeMediaTrack({ deviceId: 'cam-b' });
+    starting.resolve(late);
+    await switching;
+
+    expect(late.stop).toHaveBeenCalled();
+    expect(track.replaceTrack).not.toHaveBeenCalled();
+  });
+
+  it('turns the camera off when the connection drops during a switch', async () => {
+    fake.listCameras.mockResolvedValue(twoCameras);
+    const { session, room, track } = await withCamera();
+    const starting = deferred<InstanceType<typeof fake.FakeMediaTrack>>();
+    fake.captureCamera.mockReturnValue(starting.promise);
+    const switching = session.switchCamera();
+    await vi.waitFor(() => expect(fake.captureCamera).toHaveBeenCalled());
+
+    room.state = 'reconnecting';
+    const late = new fake.FakeMediaTrack({ deviceId: 'cam-b' });
+    starting.resolve(late);
+    await switching;
+
+    expect(late.stop).toHaveBeenCalled();
+    expect(track.replaceTrack).not.toHaveBeenCalled();
+    expect(room.localParticipant.trackPublications.size).toBe(0);
+    expect(session.snapshot.cameraOn).toBe(false);
+  });
+
+  it('does not switch with a single camera or while reconnecting', async () => {
+    fake.listCameras.mockResolvedValue([builtIn]);
+    const { session, room } = await withCamera();
+    await session.switchCamera();
+    expect(fake.captureCamera).not.toHaveBeenCalled();
+
+    fake.listCameras.mockResolvedValue(twoCameras);
+    room.emit('mediaDevicesChanged');
+    await vi.waitFor(() => expect(session.snapshot.cameras).toHaveLength(2));
+    room.state = 'reconnecting';
+    await session.switchCamera();
+    expect(fake.captureCamera).not.toHaveBeenCalled();
   });
 });

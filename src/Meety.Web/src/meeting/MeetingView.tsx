@@ -19,10 +19,17 @@ import {
   LinkIcon,
   MicrophoneIcon,
   ScreenShareIcon,
+  SwitchCameraIcon,
 } from './Icons';
 import { AudioSink, VideoView } from './Media';
 import { meetingEvents } from './meetingEvents';
-import type { EndReason, MeetingSession, MeetingSnapshot } from './session';
+import {
+  cameraSwitchMode,
+  nextCamera,
+  type EndReason,
+  type MeetingSession,
+  type MeetingSnapshot,
+} from './session';
 import { playCue, setSoundsEnabled, soundsEnabled, unlockSounds } from './sounds';
 import { useAutoHide } from './useAutoHide';
 import { useWindowSize } from './useWindowSize';
@@ -33,6 +40,8 @@ interface MeetingViewProps {
   inviteUrl: string;
   /** Back to the pre-join screen (rejoin gets a new token; devices start off again). */
   onRejoin: () => void;
+  /** The microphone was switched on before joining: no "muted" hint when entering. */
+  microphoneOnJoin?: boolean;
   /** The meeting no longer exists. */
   onGone: () => void;
 }
@@ -49,9 +58,16 @@ const endMessages: Record<EndReason, string> = {
   failed: 'Joining the meeting failed. The meeting may be full; try again in a moment.',
 };
 
-export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingViewProps) {
+export function MeetingView({
+  session,
+  inviteUrl,
+  onRejoin,
+  onGone,
+  microphoneOnJoin = false,
+}: MeetingViewProps) {
   const meeting = useMeeting(session);
   const announcement = useMeetingEvents(meeting);
+  const mutedHint = useMutedHint(meeting, microphoneOnJoin);
   const [sounds, setSounds] = useState(soundsEnabled);
   const [copied, setCopied] = useState(false);
   const [focusChoice, setFocusChoice] = useState<FocusChoice>(noFocusChoice);
@@ -120,6 +136,12 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
   }
 
   const remoteAudio = meeting.participants.flatMap((participant) => participant.audio);
+  // The own picture is mirrored like a mirror for the front camera only, never for the back one.
+  const mirrorOwnCamera = meeting.cameraFacing !== 'environment';
+  const ownCameraOverlay = (tile: TileView) =>
+    tile.participant.isLocal && tile.kind === 'camera' && tile.media ? (
+      <CameraSwitch meeting={meeting} session={session} canStart={canStart} />
+    ) : undefined;
 
   async function copyLink() {
     try {
@@ -176,7 +198,13 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
           style={gridStyle(gridShape(tiles.length, windowSize.width / windowSize.height))}
         >
           {tiles.map((tile) => (
-            <Tile key={tile.key} tile={tile} onFocus={() => focus(tile.key)} />
+            <Tile
+              key={tile.key}
+              tile={tile}
+              onFocus={() => focus(tile.key)}
+              mirrorOwnCamera={mirrorOwnCamera}
+              overlay={ownCameraOverlay(tile)}
+            />
           ))}
         </ul>
       ) : (
@@ -185,14 +213,25 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
             .filter((tile) => tile.key === focused)
             .map((tile) => (
               <div key={tile.key} className="stage-main" aria-label="Focused video" role="group">
-                <Tile tile={tile} as="div" />
+                <Tile
+                  tile={tile}
+                  as="div"
+                  mirrorOwnCamera={mirrorOwnCamera}
+                  overlay={ownCameraOverlay(tile)}
+                />
               </div>
             ))}
           <ul className="thumbs" aria-label="Other participants">
             {tiles
               .filter((tile) => tile.key !== focused)
               .map((tile) => (
-                <Tile key={tile.key} tile={tile} onFocus={() => focus(tile.key)} />
+                <Tile
+                  key={tile.key}
+                  tile={tile}
+                  onFocus={() => focus(tile.key)}
+                  mirrorOwnCamera={mirrorOwnCamera}
+                  overlay={ownCameraOverlay(tile)}
+                />
               ))}
           </ul>
           <button type="button" className="secondary show-all" onClick={backToGrid}>
@@ -209,6 +248,14 @@ export function MeetingView({ session, inviteUrl, onRejoin, onGone }: MeetingVie
         role="toolbar"
         aria-label="Meeting controls"
       >
+        <div className="muted-hint-slot" role="status">
+          {mutedHint && (
+            <p className="muted-hint">
+              <MicrophoneIcon off />
+              You are muted. Others cannot hear you.
+            </p>
+          )}
+        </div>
         <Toggle
           label="Microphone"
           icon={(on) => <MicrophoneIcon off={!on} />}
@@ -311,10 +358,15 @@ function Tile({
   tile,
   onFocus,
   as = 'li',
+  mirrorOwnCamera = true,
+  overlay,
 }: {
   tile: TileView;
   onFocus?: () => void;
   as?: 'li' | 'div';
+  mirrorOwnCamera?: boolean;
+  /** Controls drawn over the picture (the own camera's switch); outside the focus button. */
+  overlay?: ReactNode;
 }) {
   const { participant } = tile;
   const Element = as;
@@ -328,7 +380,7 @@ function Tile({
   const content = tile.media ? (
     <VideoView
       media={tile.media}
-      mirrored={participant.isLocal && tile.kind === 'camera'}
+      mirrored={participant.isLocal && tile.kind === 'camera' && mirrorOwnCamera}
       label={
         tile.kind === 'screen'
           ? `Screen of ${tile.label.replace(/: screen$/u, '')}`
@@ -354,6 +406,7 @@ function Tile({
       ) : (
         content
       )}
+      {overlay}
       <span className="tile-name">
         <span className="tile-label" title={tile.label}>
           {tile.label}
@@ -375,6 +428,144 @@ function Tile({
     </Element>
   );
 }
+
+/** Switches the own camera from its picture, without another button in the controls: shown only
+ * while the camera is on and another camera exists. One tap flips front/back on phones or moves to
+ * the other camera; with three or more cameras it opens a short list. */
+function CameraSwitch({
+  meeting,
+  session,
+  canStart,
+}: {
+  meeting: MeetingSnapshot;
+  session: MeetingSession;
+  canStart: boolean;
+}) {
+  const [listOpen, setListOpen] = useState(false);
+  // The list is fixed to the window (tiles clip their content), below the button or above it
+  // when there is no room below.
+  const [place, setPlace] = useState<CSSProperties>({});
+  const setOpen = (value: boolean | ((open: boolean) => boolean)) => {
+    const next = typeof value === 'function' ? value(listOpen) : value;
+    const box = rootRef.current?.getBoundingClientRect();
+    if (next && box) {
+      const right = Math.max(8, window.innerWidth - box.right);
+      setPlace(
+        box.bottom + 220 > window.innerHeight && box.top > 220
+          ? { right, bottom: window.innerHeight - box.top + 6 }
+          : { right, top: box.bottom + 6 },
+      );
+    }
+    setListOpen(next);
+  };
+  const rootRef = useRef<HTMLDivElement>(null);
+  const mode = cameraSwitchMode(meeting);
+  // The list shows only while choosing is possible (closed when a camera goes away).
+  const open = listOpen && mode === 'choose';
+
+  // The list closes on a click elsewhere, and when switching is no longer possible.
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setListOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [open]);
+
+  if (mode === 'none') return null;
+  const next = nextCamera(meeting);
+  const label =
+    mode === 'flip'
+      ? meeting.cameraFacing === 'user'
+        ? 'Switch to the back camera'
+        : 'Switch to the front camera'
+      : mode === 'next'
+        ? `Switch camera to ${next?.label ?? 'the other camera'}`
+        : 'Choose a camera';
+  return (
+    <div
+      ref={rootRef}
+      className="camera-switch"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && open) {
+          event.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
+      <button
+        type="button"
+        className="camera-switch-button"
+        aria-label={label}
+        title={label}
+        aria-disabled={!canStart}
+        {...(mode === 'choose' ? { 'aria-expanded': open } : {})}
+        onClick={() => {
+          if (!canStart) return;
+          if (mode === 'choose') setOpen((value) => !value);
+          else void session.switchCamera();
+        }}
+      >
+        <SwitchCameraIcon />
+      </button>
+      {open && (
+        <ul className="camera-list" aria-label="Cameras" style={place}>
+          {meeting.cameras.map((camera) => {
+            const current = camera.id === meeting.activeCameraId;
+            return (
+              <li key={camera.id}>
+                <button
+                  type="button"
+                  aria-current={current ? 'true' : undefined}
+                  aria-disabled={!canStart}
+                  onClick={() => {
+                    setOpen(false);
+                    if (!current && canStart) void session.switchCamera(camera.id);
+                  }}
+                >
+                  <span className="camera-list-check" aria-hidden="true">
+                    {current && <CheckIcon />}
+                  </span>
+                  {camera.label}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Shows "You are muted" for a few seconds when entering with the microphone off and each time it
+ * is turned off (by the visitor or because the device stopped). It does not listen to the
+ * microphone: while off, nothing is captured. */
+function useMutedHint(meeting: MeetingSnapshot, microphoneOnJoin: boolean): boolean {
+  const connected = meeting.status === 'connected';
+  const microphoneOn = meeting.microphoneOn;
+  const [seen, setSeen] = useState({ connected: false, microphoneOn: false, joined: false });
+  // Each reason to show the hint gets a number; the hint is visible until its timer expires it.
+  const [shown, setShown] = useState(0);
+  const [expired, setExpired] = useState(0);
+  if (seen.connected !== connected || seen.microphoneOn !== microphoneOn) {
+    // Adjusting state while rendering (React's pattern for reacting to changed values).
+    const turnedOff = seen.microphoneOn && !microphoneOn;
+    const firstJoin = connected && !seen.joined;
+    setSeen({ connected, microphoneOn, joined: seen.joined || connected });
+    if (connected && !microphoneOn && (turnedOff || (firstJoin && !microphoneOnJoin))) {
+      setShown(shown + 1);
+    }
+  }
+  useEffect(() => {
+    if (shown === 0) return;
+    const timer = window.setTimeout(() => setExpired(shown), mutedHintMilliseconds);
+    return () => window.clearTimeout(timer);
+  }, [shown]);
+  return shown > expired && connected && !microphoneOn;
+}
+
+const mutedHintMilliseconds = 6000;
 
 function gridStyle(shape: { columns: number; rows: number }): CSSProperties {
   return { '--columns': shape.columns, '--rows': shape.rows } as CSSProperties;

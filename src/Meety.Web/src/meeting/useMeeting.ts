@@ -1,7 +1,11 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { MeetingSession, MeetingSnapshot } from './session';
 
-/** Renders session snapshots; connects on mount and always leaves (stopping every local track) on unmount. */
+const started = new WeakSet<MeetingSession>();
+const pendingLeaves = new WeakMap<MeetingSession, number>();
+
+/** Renders session snapshots; connects once on mount and always leaves (stopping every local track)
+ * on unmount. A session is single-use: after leaving it never connects again. */
 export function useMeeting(session: MeetingSession): MeetingSnapshot {
   const snapshot = useSyncExternalStore(
     (listener) => session.subscribe(listener),
@@ -9,9 +13,26 @@ export function useMeeting(session: MeetingSession): MeetingSnapshot {
   );
 
   useEffect(() => {
-    void session.connect();
+    // React StrictMode (development) runs cleanup and setup again at once: that is not a real
+    // unmount, so the leave it scheduled is cancelled and the session connects only once.
+    const pending = pendingLeaves.get(session);
+    if (pending !== undefined) {
+      window.clearTimeout(pending);
+      pendingLeaves.delete(session);
+    }
+    if (!started.has(session)) {
+      started.add(session);
+      void session.connect();
+    }
     return () => {
-      void session.leave();
+      // A real unmount leaves on the next task (devices released, connection closed).
+      pendingLeaves.set(
+        session,
+        window.setTimeout(() => {
+          pendingLeaves.delete(session);
+          void session.leave();
+        }, 0),
+      );
     };
   }, [session]);
 

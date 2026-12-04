@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { enterMeeting, expectVideoPlaying, joinFromLink, startMeeting } from './helpers';
+import { enterMeeting, expectVideoPlaying, joinFromLink, secondCamera, startMeeting } from './helpers';
 import { pictureToY4m, speechLikeWav } from './fakeCamera';
 
 /** Documentation screenshots (doc/images), dark scheme. Skipped unless MEETY_E2E_DOC_SHOTS names
@@ -82,6 +82,8 @@ test('Documentation screenshots', async ({ browser, baseURL }) => {
   mkdirSync('test-results', { recursive: true });
   const alice = await person('alice', browser, baseURL!, desktop);
   const bob = await person('bob', browser, baseURL!, phone, true);
+  // Alice has a second camera, so the camera switch shows on her own picture.
+  await alice.context.addInitScript(secondCamera);
   try {
     // Start page and pre-join (desktop).
     await alice.page.goto('/');
@@ -101,6 +103,8 @@ test('Documentation screenshots', async ({ browser, baseURL }) => {
     await expectVideoPlaying(alice.page, 'Bob');
     await expectVideoPlaying(bob.page, 'Alice');
     await settled(alice.page, 'Bob');
+    // The "You are muted" note fades a few seconds after entering; the pictures show the plain view.
+    await expect(alice.page.getByText('You are muted. Others cannot hear you.')).toHaveCount(0, { timeout: 10_000 });
 
     // Default view: grid (with Bob's speaking ring when his beep is detected), then one video focused.
     await speaking(alice.page, 'Bob');

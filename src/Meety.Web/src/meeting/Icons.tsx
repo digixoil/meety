@@ -107,3 +107,15 @@ export function BellIcon({ off = false }: { off?: boolean }) {
     </Icon>
   );
 }
+
+export function SwitchCameraIcon() {
+  return (
+    <Icon>
+      <path d="M4 7h3l2-2h6l2 2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z" />
+      <path d="M9 13a3 3 0 0 1 5.3-1.9" />
+      <path d="M14.6 9.4v1.8h-1.8" />
+      <path d="M15 13a3 3 0 0 1-5.3 1.9" />
+      <path d="M9.4 16.6v-1.8h1.8" />
+    </Icon>
+  );
+}

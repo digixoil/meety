@@ -31,9 +31,11 @@ The **Ready to join?** page shows the meeting's **invitation link**. Use
 link can join while the meeting exists, so share it only with the people you
 mean.
 
-Choose **Join meeting**. You join with **microphone, camera and screen off**:
-nothing is captured until you turn it on, and the browser asks for permission
-only then. **Change name** changes the name you join with.
+Choose **Join meeting**. The **Microphone** and **Camera** switches are off
+each time the page opens, so you join listening and watching only. Switch one
+on to have it on as soon as you are in; nothing is captured before you enter,
+and the browser asks for permission then (once for both). Screen sharing
+always starts in the meeting. **Change name** changes the name you join with.
 
 Someone who received the link opens it, types a name and joins the same way.
 A link pasted on the start page (**Have an invitation link?**) opens the
@@ -45,8 +47,9 @@ meeting too.
 
 | Control | What it does |
 | --- | --- |
-| Microphone | Turns your microphone on or off. Off releases the device; a red microphone badge shows others that you are muted. |
+| Microphone | Turns your microphone on or off. Off releases the device; a red microphone badge on your picture shows everyone that you are muted, and a short "You are muted" note appears above the controls when you enter or turn it off. |
 | Camera | Turns your camera on or off. Off releases the camera (its light goes off). |
+| Switch camera (on your own picture) | Appears on your picture while your camera is on and another camera exists. On a phone it flips between the front and the back camera; on a computer it moves to the other camera, or opens a list when there are three or more. The camera in use stops before the next one starts. |
 | Share screen | Shares a screen, window or tab; the browser asks which each time. Stop with the same button or the browser's own "Stop sharing". Not available on most phones. |
 | Sounds | Turns the meeting sounds on or off (see below). This browser remembers the choice. |
 | Copy link | Copies the invitation link again. |
@@ -71,6 +74,10 @@ click does; every control also works with the keyboard (Tab, Enter or Space).
 
 A green ring marks the speaker: here Bob is talking, and Alice's microphone is
 off (red badge).
+
+If a camera or microphone stops by itself (unplugged, or its permission
+withdrawn), Meety turns it off and says so; it never moves to another device
+on its own. Turn it on again when it is available.
 
 On a phone the tiles stack and the controls stay at the bottom:
 

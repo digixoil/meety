@@ -38,7 +38,7 @@ Threats and mitigations:
 | A token used for more than intended | server-signed, 5-minute admission window, one room, fixed grant allow-list (no room creation, admin, recording or data) | token tests, contract tests |
 | Using another site to act for a visitor (CSRF) | state changes need the exact public `Origin` and a JSON body; SameSite=Lax cookie | API tests |
 | Name spoofing or markup injection | names normalized, invisible and direction-override characters rejected, rendered as text | name tests |
-| Silent camera or microphone use | no media API before an explicit action; tracks stopped when off or leaving; turning a device off works at once, also while reconnecting; a device that finishes starting after leaving is released, never published | end-to-end tests with call instrumentation; session unit tests |
+| Silent camera or microphone use | no media API before an explicit action; tracks stopped when off or leaving; turning a device off works at once, also while reconnecting; a device that finishes starting after leaving is released, never published; no automatic move to another device when one stops; the "muted" note does not listen to the microphone | end-to-end tests with call instrumentation; session unit tests |
 | Flooding: meetings, lookups, joins, name changes | per-address rate limits, active-meeting cap (exact for simultaneous starts), optional code to start meetings | abuse tests |
 | Eavesdropping on the network | HTTPS/WSS (HSTS; the server refuses to start with plain HTTP/WS public addresses other than this computer), WebRTC DTLS-SRTP, TURN over TLS | validation tests, deployment checks |
 | Secrets, names or links in logs | no request scopes in logs, no response bodies from LiveKit, log-safety tests; LiveKit sees only hashed room names | log-safety tests, stack log scans |
@@ -63,7 +63,13 @@ Accepted risks (documented, not mitigated in this version):
 ## Defaults that must stay
 
 - No camera, microphone or screen capture without an explicit user action in
-  the current session; previous browser permissions do not count.
+  the current session; previous browser permissions do not count. The
+  pre-join switches count as that action, but capture starts only after
+  entering the meeting; they are off on every visit and never stored.
+- No device enumeration before a device is on; cameras are listed only while
+  the camera is on.
+- A device that stops by itself is turned off, never replaced by another
+  device without the visitor's action.
 - No recording, analytics, third-party scripts, fonts or CDNs.
 - `Strict-Transport-Security` (one year, this host only) when the public
   address is HTTPS.

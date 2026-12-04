@@ -20,7 +20,9 @@ repeatably.
 | M4 | Screen sharing | desktop browsers share a screen, window and tab; "Stop sharing" in the browser ends it |
 | M5 | Audio quality | two people in different rooms talk for a minute: no echo, no dropouts |
 | M6 | Stop while the network is gone | with the camera and microphone on, cut the device's network (flight mode, Wi-Fi off) and turn both off during "Reconnecting…": the camera light goes off at once; after the network returns, both stay off |
-| M7 | Device lost during a call | unplug the USB camera or microphone in use (or revoke the permission in the browser): the meeting continues and the control shows the device as off or switched; record what the browser does |
+| M7 | Device lost during a call | unplug the USB camera or microphone in use (or revoke the permission in the browser): the meeting continues, the device shows as off with "Your camera stopped" (or microphone), and no other device starts by itself; plugging it back in starts nothing until turned on |
+| M8 | Camera switch | phone: flip front/back with the camera on, the other side sees the change, the own picture is mirrored for the front camera only; computer with two cameras: switch, the first camera's light goes off; with a camera added or removed during the call the switch appears or disappears |
+| M9 | Pre-join switches | switch microphone and camera on before joining: one permission prompt (Chrome; Safari and Firefox may ask per device) after entering, both on; deny: the meeting continues with the explanation; after Leave and Rejoin the switches are off again |
 
 ## Release checklist
 
@@ -37,6 +39,9 @@ release image, after `./verify.sh` passes.
 | Screen share and stop (M4) | | | | n/a | n/a |
 | Focus a video, full view, controls fade and return (M3) | | | | | |
 | Turn camera and microphone off while reconnecting (M6) | | | | | |
+| Unplug or block the camera during a call: off with a message, nothing else starts (M7) | | | | | |
+| Switch cameras (front/back on phones, two cameras on a computer) (M8) | | | | | |
+| Pre-join switches on: devices on after entering; off again after Rejoin (M9) | | | | | |
 | Three people in one meeting see and hear each other | | | | | |
 | Leave and rejoin; last person leaves, the link later shows "not available" | | | | | |
 

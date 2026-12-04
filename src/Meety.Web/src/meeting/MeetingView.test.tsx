@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { StrictMode } from 'react';
 import { expectNoMediaAccess, watchMediaDevices } from '../test-utils';
 import { FakeSession, participant } from './fakeSession';
 import { MeetingView } from './MeetingView';
@@ -159,13 +160,30 @@ describe('MeetingView', () => {
     expect(onRejoin).toHaveBeenCalled();
   });
 
-  it('leaves when the page component unmounts', () => {
+  it('leaves when the page component unmounts', async () => {
     const { session, unmount } = renderMeeting();
     act(() => session.emit(connected));
 
     unmount();
 
-    expect(session.calls).toEqual(['connect', 'leave']);
+    await vi.waitFor(() => expect(session.calls).toEqual(['connect', 'leave']));
+  });
+
+  it('connects once and stays in the meeting under StrictMode (development effect replay)', async () => {
+    const session = new FakeSession();
+    render(
+      <StrictMode>
+        <MeetingView
+          session={session}
+          inviteUrl="https://meet.example.test/conference/x"
+          onRejoin={vi.fn()}
+          onGone={vi.fn()}
+        />
+      </StrictMode>,
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
+    expect(session.calls).toEqual(['connect']);
   });
 
   it.each([
@@ -525,5 +543,173 @@ describe('MeetingView sounds and announcements', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Sounds: off' }));
     expect(setSoundsEnabled).toHaveBeenLastCalledWith(true);
     expect(unlockSounds).toHaveBeenCalled();
+  });
+});
+
+describe('MeetingView camera switch', () => {
+  const ownCamera = { id: 'my-cam', attach: () => () => undefined };
+  const withCamera = {
+    status: 'connected' as const,
+    cameraOn: true,
+    participants: [participant({ id: 'me', name: 'Alice', isLocal: true, camera: ownCamera })],
+  };
+  const builtIn = { id: 'cam-a', label: 'Built-in camera' };
+  const twoCameras = [builtIn, { id: 'cam-b', label: 'USB camera' }];
+
+  it('shows no switch with one camera or while the camera is off', () => {
+    const { session } = renderMeeting();
+    act(() => session.emit({ ...withCamera, cameras: [builtIn], activeCameraId: 'cam-a' }));
+    expect(
+      screen.queryByRole('button', { name: /camera to|Choose a camera|Switch to the/u }),
+    ).toBeNull();
+
+    act(() =>
+      session.emit({
+        cameraOn: false,
+        cameras: [],
+        participants: [participant({ id: 'me', name: 'Alice', isLocal: true })],
+      }),
+    );
+    expect(
+      screen.queryByRole('button', { name: /camera to|Choose a camera|Switch to the/u }),
+    ).toBeNull();
+  });
+
+  it('switches to the other of two cameras in one tap, on the own picture only', async () => {
+    const { session } = renderMeeting();
+    act(() =>
+      session.emit({
+        ...withCamera,
+        participants: [
+          ...withCamera.participants,
+          participant({
+            id: 'p2',
+            name: 'Bob',
+            camera: { id: 'bob-cam', attach: () => () => undefined },
+          }),
+        ],
+        cameras: twoCameras,
+        activeCameraId: 'cam-a',
+      }),
+    );
+
+    const buttons = screen.getAllByRole('button', { name: 'Switch camera to USB camera' });
+    expect(buttons).toHaveLength(1);
+    await userEvent.click(buttons[0] as HTMLElement);
+
+    expect(session.calls).toContain('switchCamera');
+  });
+
+  it('flips front and back on phones and mirrors only the front camera', async () => {
+    const { session } = renderMeeting();
+    act(() =>
+      session.emit({
+        ...withCamera,
+        cameras: twoCameras,
+        activeCameraId: 'cam-a',
+        cameraFacing: 'user',
+      }),
+    );
+    expect(screen.getByLabelText('Video of Alice (you)')).toHaveClass('mirrored');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Switch to the back camera' }));
+    expect(session.calls).toContain('switchCamera');
+
+    act(() => session.emit({ cameraFacing: 'environment' }));
+    expect(screen.getByRole('button', { name: 'Switch to the front camera' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Video of Alice (you)')).not.toHaveClass('mirrored');
+  });
+
+  it('offers a list with three or more cameras, marks the current one and closes with Escape', async () => {
+    const { session } = renderMeeting();
+    act(() =>
+      session.emit({
+        ...withCamera,
+        cameras: [...twoCameras, { id: 'cam-c', label: 'Desk camera' }],
+        activeCameraId: 'cam-a',
+      }),
+    );
+    const trigger = screen.getByRole('button', { name: 'Choose a camera' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    await userEvent.click(trigger);
+    const list = screen.getByRole('list', { name: 'Cameras' });
+    expect(within(list).getByRole('button', { name: 'Built-in camera' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('list', { name: 'Cameras' })).toBeNull();
+
+    await userEvent.click(trigger);
+    await userEvent.click(screen.getByRole('button', { name: 'Desk camera' }));
+    expect(session.calls).toContain('switchCamera:cam-c');
+    expect(screen.queryByRole('list', { name: 'Cameras' })).toBeNull();
+  });
+
+  it('does not switch while reconnecting or busy', async () => {
+    const { session } = renderMeeting();
+    act(() =>
+      session.emit({ ...withCamera, cameras: twoCameras, activeCameraId: 'cam-a', busy: true }),
+    );
+
+    const button = screen.getByRole('button', { name: 'Switch camera to USB camera' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(button);
+
+    expect(session.calls).not.toContain('switchCamera');
+  });
+});
+
+describe('MeetingView muted hint', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const hint = 'You are muted. Others cannot hear you.';
+
+  it('tells a visitor entering with the microphone off, then fades', () => {
+    vi.useFakeTimers();
+    const { session } = renderMeeting();
+    act(() => session.emit(connected));
+    expect(screen.getByRole('status')).toHaveTextContent(hint);
+
+    act(() => vi.advanceTimersByTime(7000));
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+
+  it('shows again when the microphone is turned off, and hides when it is on', () => {
+    vi.useFakeTimers();
+    const { session } = renderMeeting();
+    act(() => session.emit({ ...connected, microphoneOn: true }));
+    expect(screen.queryByText(hint)).toBeNull();
+
+    act(() => session.emit({ microphoneOn: false }));
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    act(() => session.emit({ microphoneOn: true }));
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+
+  it('does not show when the microphone was switched on before joining', () => {
+    const session = new FakeSession();
+    render(
+      <MeetingView
+        session={session}
+        inviteUrl="https://meet.example.test/conference/x"
+        onRejoin={vi.fn()}
+        onGone={vi.fn()}
+        microphoneOnJoin
+      />,
+    );
+    act(() => session.emit(connected));
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+
+  it('never listens to the microphone to show the hint', () => {
+    const media = watchMediaDevices();
+    const { session } = renderMeeting();
+    act(() => session.emit(connected));
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    expectNoMediaAccess(media);
   });
 });
