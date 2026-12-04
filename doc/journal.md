@@ -3,6 +3,79 @@
 Problems met while building and running Meety, newest first: symptom, cause,
 fix, evidence. Read it before debugging something similar.
 
+## 2026-12-04 — A click on a meeting control hung in end-to-end tests
+
+- **Symptom:** the meeting-sounds test timed out on "Sounds: on" in 2 of 3
+  runs; the page showed the button, pressed.
+- **Cause:** meetings now open in full view, whose controls fade after 3 s
+  and then ignore the pointer. Playwright checks that the button receives
+  the click before it moves the mouse there, so the move that would wake
+  the controls never happened. Runs that got there within 3 s passed.
+- **Fix:** `enterMeeting` rests the pointer on the controls, as a person
+  reaching for them would.
+- **Evidence:** the same 2-in-3 failure with and without the change under
+  test; 4 of 4 repeats and the whole suite pass with the fix.
+
+## 2026-12-04 — The second camera switch on a computer failed
+
+- **Symptom:** on a computer with a built-in and a USB camera, the first
+  switch worked; the second said "That camera could not be started. You are
+  still on the previous one." The browser console showed nothing.
+- **Cause:** the built-in camera reports `facingMode: "user"`, so the switch
+  took it for a phone and asked for the opposite side (`environment`), which
+  no camera has.
+- **Fix:** front/back flipping only when another camera is named for the
+  opposite side (labels with back/rear or front); otherwise the switch moves
+  to the other camera by its id.
+- **Evidence:** a unit test with exactly these cameras fails without the fix.
+  Chromium's simulated cameras report no side, so the end-to-end test of two
+  cameras could not catch it.
+
+## 2026-12-04 — The meeting opened as "You left the meeting" in development
+
+- **Symptom:** with the development server (`npm run dev`), entering a
+  meeting immediately showed "You left the meeting". Release builds worked.
+- **Cause:** React StrictMode runs effects twice in development (setup,
+  cleanup, setup). The cleanup left the meeting, and the second setup
+  connected the same, already closed session.
+- **Fix:** a session connects only once; leaving after an unmount waits for
+  the next task and is cancelled when the same session is set up again.
+- **Evidence:** a test with the real session under StrictMode ended with
+  "left" before the fix.
+
+## 2026-12-04 — Stopping a screen share while it started left its audio on
+
+- **Symptom:** stopping a screen share right after starting it (while its
+  audio was still being published) ended the video but kept the screen audio
+  captured; the same happened to a camera turned off during publication.
+- **Cause:** the start continued after each await without knowing that a
+  stop had run in between.
+- **Fix:** each stop of a source (microphone, camera, screen) increases a
+  generation number; a start that sees a newer generation releases what it
+  acquired.
+- **Evidence:** session tests for both cases failed before the fix.
+
+## 2026-12-03 — Every visitor behind two proxies shared one address
+
+- **Symptom:** with an edge proxy in front of an ingress controller, one
+  person's wrong creation codes locked everyone out of starting meetings.
+- **Cause:** `X-Forwarded-For` was read for one trusted proxy only, so every
+  visitor got the edge proxy's address and all shared the rate limits.
+- **Fix:** the header is read from the right for as long as each hop is a
+  trusted proxy; entries a visitor adds are ignored
+  ([deployment.md](deployment.md#client-addresses-and-proxies)).
+- **Evidence:** integration tests behind one and two trusted proxies (each
+  visitor its own budget, added entries ignored); released in 0.1.2.
+
+## 2026-12-03 — Release images reported a tag object as their commit
+
+- **Symptom:** `/system/component-identity` of a release image named a
+  commit that did not exist in the history.
+- **Cause:** the publishing pipeline read the revision of the checked-out
+  ref, which for an annotated tag is the tag object, not the commit.
+- **Fix:** the pipeline writes `git rev-parse HEAD^{commit}`.
+- **Evidence:** release 0.1.2 reports its commit.
+
 ## 2026-12-02 — Full view showed only the top of stacked videos
 
 - **Symptom:** in full view on a 16:10 window (1280x800), two people are

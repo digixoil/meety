@@ -241,7 +241,10 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   window (`position: fixed`, page scrolling locked). `src/meeting/gridShape.ts` picks columns and rows that
   give the largest 16:9 tiles for the window's shape; `useAutoHide` fades the
   floating controls after 3 s and wakes them on pointer movement within
-  160 px of the bottom edge, on touch, or while they are hovered or focused.
+  160 px of the bottom edge or 96 px of a wake zone (the camera switch and its
+  list, marked `data-wake-zone` and found by position, because faded controls
+  ignore the pointer), on touch, or while the controls or a wake zone are
+  hovered or focused.
   Esc leaves the focused video first, then full view.
 - Steady layout: what comes and goes floats instead of moving the videos.
   Banners (connecting, reconnecting, sound blocked, device errors) float at

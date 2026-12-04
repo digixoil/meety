@@ -16,7 +16,7 @@ repeatably.
 | S24 | Restricted network (UDP blocked) | a device without UDP still joins, over TCP 7881 or TURN over TLS on 443; the path used is recorded |
 | M1 | Real permission prompts | each browser asks only after a device is turned on; denying shows the explanation and the meeting continues |
 | M2 | Device release | turning a camera off turns its light off; leaving releases all devices |
-| M3 | Mobile layout | on a phone in portrait and landscape: controls reachable, captions readable, full view usable |
+| M3 | Full view and mobile layout | the meeting opens in full view; on a phone in portrait and landscape: controls reachable, captions readable and steady (no jump when the muted badge appears); the controls fade and come back by touch, near the bottom edge, or near the camera switch (computer) |
 | M4 | Screen sharing | desktop browsers share a screen, window and tab; "Stop sharing" in the browser ends it |
 | M5 | Audio quality | two people in different rooms talk for a minute: no echo, no dropouts |
 | M6 | Stop while the network is gone | with the camera and microphone on, cut the device's network (flight mode, Wi-Fi off) and turn both off during "Reconnecting…": the camera light goes off at once; after the network returns, both stay off |
@@ -37,7 +37,7 @@ release image, after `./verify.sh` passes.
 | Camera on and off: video appears; light goes off (M2) | | | | | |
 | Deny the camera once: explanation shown, meeting continues (M1) | | | | | |
 | Screen share and stop (M4) | | | | n/a | n/a |
-| Focus a video, full view, controls fade and return (M3) | | | | | |
+| Opens in full view; focus a video; controls fade and return (M3) | | | | | |
 | Turn camera and microphone off while reconnecting (M6) | | | | | |
 | Unplug or block the camera during a call: off with a message, nothing else starts (M7) | | | | | |
 | Switch cameras (front/back on phones, two cameras on a computer) (M8) | | | | | |

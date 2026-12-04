@@ -69,17 +69,17 @@ Short, quiet tones tell you what happens without looking:
 People already in the meeting when you join do not each make a sound. Screen
 readers announce the same events in words ("Bob joined the meeting").
 
-A green ring around a video shows who is speaking. Hover a button to see what a
-click does; every control also works with the keyboard (Tab, Enter or Space).
-
-A green ring marks the speaker: here Bob is talking, and Alice's microphone is
-off (red badge).
+A green ring around a video shows who is speaking: in the picture above Bob
+is talking, and Alice's microphone is off (red badge). Hover a button to see
+what a click does; every control also works with the keyboard (Tab, Enter or
+Space).
 
 If a camera or microphone stops by itself (unplugged, or its permission
 withdrawn), Meety turns it off and says so; it never moves to another device
 on its own. Turn it on again when it is available.
 
-On a phone the tiles stack and the controls stay at the bottom:
+Outside full view, on a phone, the tiles stack and the controls stay at the
+bottom:
 
 ![The same meeting on a phone](images/meeting-phone.png)
 
@@ -148,6 +148,8 @@ You can stay in the meeting without the device and turn it on once allowed.
 | --- | --- |
 | "No camera was found." | No device of that kind is connected or enabled. |
 | "Your camera is in use by another application" | Close the other app (another meeting, the camera app) and try again. |
+| "Your camera stopped: it was disconnected, or access to it was withdrawn." | The camera (or microphone) went away during the meeting; Meety turned it off. Turn it on again when it is back. |
+| "That camera could not be started. You are still on the previous one." | The camera you switched to is busy or gone; your picture stays on the camera you had. |
 | "Turn on sound" button | The browser blocked sound until you click; click it. |
 | "Connection lost. Reconnecting…" | The network dropped; Meety reconnects by itself. |
 | "The meeting is full. Try again later." | The meeting has reached its participant limit (10 by default). |
