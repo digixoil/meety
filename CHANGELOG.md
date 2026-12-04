@@ -6,6 +6,17 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-04
+
+Device controls: choose the microphone and camera before joining, switch
+cameras during the meeting, and a note when you are muted. Meetings open in
+full view with a steadier layout. Releases are also on Docker Hub, published
+by the release pipeline.
+
+Upgrading: no setting changes. Set `MEETY_VERSION=0.1.3` (Kubernetes:
+`newTag` in the overlay). The same image is on Docker Hub as
+`docker.io/russlank/meety:0.1.3`.
+
 ### Added
 
 - **Device switches before joining:** the "Ready to join?" page has
@@ -45,7 +56,6 @@ All notable changes are recorded here. The format follows
   permission withdrawn) is turned off with a message. Before, the media
   library restarted capture on another device, or after the permission was
   granted again, without the visitor choosing it.
-
 - **Deployment checks and rate limits:** both `verify.sh` scripts report a
   rate limit or creation-code lockout of the address they run from as a
   warning that names the limit, instead of failing. They spend a wrong-code
@@ -65,6 +75,22 @@ All notable changes are recorded here. The format follows
   before anything is published. The server presets now name the
   current release, `0.1.2` (they still said `0.1.0`), and the Docker Hub
   image.
+
+### Known limitations
+
+- Anyone with a link can join while the meeting exists: no host, waiting room
+  or removal of participants.
+- No end-to-end encryption: the media server can read the media it forwards.
+- One app instance per deployment; rate limits are per instance.
+- The device controls were tested with simulated devices and on a desktop
+  with two cameras. Not yet checked on real phones: camera flipping, a device
+  that stops by itself, the pre-join prompts on Safari and Firefox
+  ([manual-testing.md](doc/manual-testing.md), M7–M9). Not yet tested: iOS
+  Safari, and a network that blocks UDP.
+- Bandwidth figures in the documentation are estimates; no load test yet.
+- Two people joining the last free place within about 3 seconds can both
+  pass the "meeting full" check; the second is then refused by LiveKit with a
+  general message.
 
 ## [0.1.2] - 2026-12-03
 
@@ -225,6 +251,8 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/russlank/meety/compare/v0.1.2...v0.1.3
+[0.1.2]: https://github.com/russlank/meety/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/russlank/meety/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/russlank/meety/releases/tag/v0.1.0
