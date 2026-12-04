@@ -209,7 +209,12 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   open one at a time), then the new track replaces it in the same publication,
   so the others see the change without a new tile. If the new camera fails,
   the previous one is restarted; if that fails too, the camera goes off. The
-  own picture is mirrored for the front camera only.
+  own picture is mirrored for the front camera only. A switch is stale once
+  the camera is turned off, the session leaves or the connection drops; it
+  checks after the capture and after the swap, because the SDK makes the new
+  camera the track's own only when `replaceTrack` completes (a stop during the
+  swap stops the old camera, so the new one is stopped by the switch), and a
+  stale switch never falls back to the previous camera.
 - Microphone and camera: turning on creates and publishes a new track; turning
   off unpublishes and stops it (hardware released). Turning on needs a live
   connection and no other device change in progress; turning off is always
@@ -226,8 +231,17 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   is still being published ends both.
 - A session is single-use: `useMeeting` connects it once and leaves on a real
   unmount (on the next task, so React StrictMode's immediate cleanup and
-  setup in development does not end the meeting); a left session never
-  connects again, and a rejoin gets a new session and token.
+  setup in development does not end the meeting); a left or failed session
+  never connects again, and a rejoin gets a new session and token. A
+  connection that completes after leaving is closed again. `leave()` never
+  rejects (devices are stopped locally when the server cannot be told), and
+  the first end reason is kept.
+- The pre-join page locks its switches and Change name while joining and
+  keeps the choice of the Join click with the session; a join or meeting
+  start that answers after its page is gone is dropped.
+- The API client (`src/api.ts`) gives up after 20 s (reported as "cannot be
+  reached"; nothing is retried) and checks the shape of every success answer;
+  an answer it cannot use is reported as unexpected, never passed on.
 - Leaving, closing the meeting view and page unload disconnect and stop every
   local track. LiveKit's automatic reconnect keeps only tracks that were on;
   after a full disconnect the visitor rejoins from the pre-join screen with a

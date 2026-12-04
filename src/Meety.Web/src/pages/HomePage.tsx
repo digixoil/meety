@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError, describeError, ProblemTypes } from '../api';
 import { NameForm } from '../components/NameForm';
 import { PageHeading } from '../components/PageHeading';
@@ -13,6 +13,14 @@ export function HomePage() {
   const [codeNeeded, setCodeNeeded] = useState(false);
   const [code, setCode] = useState('');
   const codeId = useId();
+  // False once the page is gone (an invitation opened meanwhile): a late answer moves nowhere.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // Some servers require a code to start meetings (joining with a link never needs one).
   useEffect(() => {
@@ -36,8 +44,10 @@ export function HomePage() {
     setError(null);
     try {
       const conference = await api.createConference(codeNeeded ? code : undefined);
-      navigate(`/conference/${conference.key}`);
+      // The meeting exists either way; unused, it ends by itself after a few minutes.
+      if (mounted.current) navigate(`/conference/${conference.key}`);
     } catch (caught) {
+      if (!mounted.current) return;
       if (caught instanceof ApiError && caught.type === ProblemTypes.creationCodeRequired) {
         setCodeNeeded(true);
       }

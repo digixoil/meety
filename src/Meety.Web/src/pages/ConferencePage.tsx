@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   api,
   ApiError,
@@ -42,7 +42,21 @@ export function ConferencePage({
   const [editingName, setEditingName] = useState(false);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
-  const [session, setSession] = useState<MeetingSession | null>(null);
+  // The session and the device choice it was created with (read once, at the Join click).
+  const [meeting, setMeeting] = useState<{
+    session: MeetingSession;
+    devices: DeviceChoice;
+  } | null>(null);
+  // Set synchronously, so a second click before the next render cannot join twice.
+  const joinInFlight = useRef(false);
+  // False once the page is gone (left, or another meeting opened): a late join answer is dropped.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   // In memory only, never stored: off on every visit, reload and return from a meeting.
   const [devices, setDevices] = useState<DeviceChoice>(noDevices);
 
@@ -65,13 +79,19 @@ export function ConferencePage({
   }, [conferenceKey]);
 
   async function join() {
+    if (joinInFlight.current) return;
+    joinInFlight.current = true;
     // The click allows the meeting's notification sounds later (iOS Safari needs a gesture).
     unlockSounds();
+    // The switches are locked while joining, so this is what the visitor sees until the end.
+    const chosen = devices;
     setJoining(true);
     setJoinError(null);
     try {
       // The token stays in memory only; it is never stored or put in the URL.
-      setSession(createSession(await api.joinConference(conferenceKey), devices));
+      const join = await api.joinConference(conferenceKey);
+      if (!mounted.current) return;
+      setMeeting({ session: createSession(join, chosen), devices: chosen });
     } catch (error) {
       if (error instanceof ApiError && error.type === ProblemTypes.conferenceNotFound) {
         setLookup({ status: 'notFound' });
@@ -81,6 +101,7 @@ export function ConferencePage({
         setJoinError(describeError(error));
       }
     } finally {
+      joinInFlight.current = false;
       setJoining(false);
     }
   }
@@ -114,19 +135,19 @@ export function ConferencePage({
 
   const { conference } = lookup;
 
-  if (session) {
+  if (meeting) {
     return (
       <MeetingView
-        session={session}
+        session={meeting.session}
         inviteUrl={conference.url}
-        microphoneOnJoin={devices.microphone}
+        microphoneOnJoin={meeting.devices.microphone}
         onRejoin={() => {
           setDevices(noDevices);
-          setSession(null);
+          setMeeting(null);
         }}
         onGone={() => {
           setDevices(noDevices);
-          setSession(null);
+          setMeeting(null);
           setLookup({ status: 'notFound' });
         }}
       />
@@ -161,7 +182,12 @@ export function ConferencePage({
       </div>
       <p className="greeting">
         You will join as <strong>{identity.displayName}</strong>.{' '}
-        <button type="button" className="link" onClick={() => setEditingName(true)}>
+        <button
+          type="button"
+          className="link"
+          disabled={joining}
+          onClick={() => setEditingName(true)}
+        >
           Change name
         </button>
       </p>
@@ -170,12 +196,14 @@ export function ConferencePage({
           label="Microphone"
           icon={(on) => <MicrophoneIcon off={!on} />}
           on={devices.microphone}
+          disabled={joining}
           onChange={(microphone) => setDevices((choice) => ({ ...choice, microphone }))}
         />
         <DeviceSwitch
           label="Camera"
           icon={(on) => <CameraIcon off={!on} />}
           on={devices.camera}
+          disabled={joining}
           onChange={(camera) => setDevices((choice) => ({ ...choice, camera }))}
         />
       </div>
@@ -204,11 +232,13 @@ function DeviceSwitch({
   label,
   icon,
   on,
+  disabled,
   onChange,
 }: {
   label: string;
   icon: (on: boolean) => ReactNode;
   on: boolean;
+  disabled: boolean;
   onChange: (on: boolean) => void;
 }) {
   return (
@@ -216,6 +246,7 @@ function DeviceSwitch({
       type="button"
       role="switch"
       aria-checked={on}
+      disabled={disabled}
       className={on ? 'device-switch on' : 'device-switch'}
       onClick={() => onChange(!on)}
     >

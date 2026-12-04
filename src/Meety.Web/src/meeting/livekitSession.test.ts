@@ -38,9 +38,13 @@ const fake = vi.hoisted(() => {
     stop = vi.fn(() => {
       this.mediaStreamTrack.stop();
     });
-    replaceTrack = vi.fn((track: FakeMediaTrack) => {
+    /** Set by tests to hold a replacement. Like the SDK, the new MediaStreamTrack becomes the
+     * track's own only after the sender has switched: a stop meanwhile stops the old one. */
+    replaceGate: Promise<void> | undefined;
+    replaceTrack = vi.fn(async (track: FakeMediaTrack) => {
+      await this.replaceGate;
       this.mediaStreamTrack = track;
-      return Promise.resolve(this);
+      return this;
     });
   }
 
@@ -145,6 +149,7 @@ vi.mock('./capture', async (importOriginal) => {
 });
 
 const { LiveKitMeetingSession } = await import('./livekitSession');
+const { DisconnectReason } = await import('livekit-client');
 
 type Track = InstanceType<typeof fake.FakeTrack>;
 
@@ -448,6 +453,21 @@ describe('LiveKitMeetingSession devices chosen before joining', () => {
     expect(session.snapshot).toMatchObject({ microphoneOn: true, cameraOn: true, busy: false });
   });
 
+  it('asks for no device on its own when the connection dropped while asking for both', async () => {
+    const { session, room } = sessionWith({ microphone: true, camera: true });
+    const both = deferred<Track[]>();
+    fake.captureTracks.mockReturnValueOnce(both.promise);
+    const connecting = session.connect();
+    await vi.waitFor(() => expect(fake.captureTracks).toHaveBeenCalledTimes(1));
+
+    room.state = 'reconnecting';
+    both.reject(Object.assign(new Error('busy'), { name: 'NotReadableError' }));
+    await connecting;
+
+    expect(fake.captureTracks).toHaveBeenCalledTimes(1);
+    expect(session.snapshot).toMatchObject({ microphoneOn: false, cameraOn: false, busy: false });
+  });
+
   it('starts the other device when one of two fails, with a message for the failed one', async () => {
     const { session } = sessionWith({ microphone: true, camera: true });
     const camera = new fake.FakeTrack('camera');
@@ -552,6 +572,23 @@ describe('LiveKitMeetingSession camera list and switching', () => {
     room.emit('mediaDevicesChanged');
 
     await vi.waitFor(() => expect(session.snapshot.cameras).toEqual(twoCameras));
+  });
+
+  it('keeps the newest camera list when two listings finish in the other order', async () => {
+    fake.listCameras.mockResolvedValue([builtIn]);
+    const { session, room } = await withCamera();
+    const older = deferred<{ id: string; label: string }[]>();
+    const newer = deferred<{ id: string; label: string }[]>();
+    fake.listCameras.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
+    room.emit('mediaDevicesChanged');
+    room.emit('mediaDevicesChanged');
+
+    newer.resolve(twoCameras);
+    await vi.waitFor(() => expect(session.snapshot.cameras).toEqual(twoCameras));
+    older.resolve([builtIn]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(session.snapshot.cameras).toEqual(twoCameras);
   });
 
   it('stops the current camera before starting the next one, and stays on meanwhile', async () => {
@@ -668,6 +705,58 @@ describe('LiveKitMeetingSession camera list and switching', () => {
     expect(session.snapshot.deviceError).toBe('No camera was found.');
   });
 
+  it('ends the next camera when the camera is turned off while it is being swapped in', async () => {
+    fake.listCameras.mockResolvedValue(twoCameras);
+    const { session, room, track } = await withCamera();
+    const next = new fake.FakeMediaTrack({ deviceId: 'cam-b' });
+    fake.captureCamera.mockResolvedValue(next);
+    const swapping = deferred<undefined>();
+    track.replaceGate = swapping.promise;
+    const switching = session.switchCamera();
+    await vi.waitFor(() => expect(track.replaceTrack).toHaveBeenCalled());
+
+    await session.setCamera(false);
+    swapping.resolve(undefined);
+    await switching;
+
+    expect(next.stop).toHaveBeenCalled();
+    expect(room.localParticipant.trackPublications.size).toBe(0);
+    expect(session.snapshot).toMatchObject({ cameraOn: false, busy: false });
+  });
+
+  it('ends the next camera when leaving while it is being swapped in', async () => {
+    fake.listCameras.mockResolvedValue(twoCameras);
+    const { session, track } = await withCamera();
+    const next = new fake.FakeMediaTrack({ deviceId: 'cam-b' });
+    fake.captureCamera.mockResolvedValue(next);
+    const swapping = deferred<undefined>();
+    track.replaceGate = swapping.promise;
+    const switching = session.switchCamera();
+    await vi.waitFor(() => expect(track.replaceTrack).toHaveBeenCalled());
+
+    await session.leave();
+    swapping.resolve(undefined);
+    await switching;
+
+    expect(next.stop).toHaveBeenCalled();
+  });
+
+  it('does not start the previous camera again when the camera was turned off during a failed switch', async () => {
+    fake.listCameras.mockResolvedValue(twoCameras);
+    const { session } = await withCamera();
+    const starting = deferred<InstanceType<typeof fake.FakeMediaTrack>>();
+    fake.captureCamera.mockReturnValue(starting.promise);
+    const switching = session.switchCamera();
+    await vi.waitFor(() => expect(fake.captureCamera).toHaveBeenCalled());
+
+    await session.setCamera(false);
+    starting.reject(Object.assign(new Error('busy'), { name: 'NotReadableError' }));
+    await switching;
+
+    expect(fake.captureCamera).toHaveBeenCalledTimes(1);
+    expect(session.snapshot).toMatchObject({ cameraOn: false, busy: false, deviceError: null });
+  });
+
   it('releases a camera that finishes starting after leaving', async () => {
     fake.listCameras.mockResolvedValue(twoCameras);
     const { session, track } = await withCamera();
@@ -716,5 +805,102 @@ describe('LiveKitMeetingSession camera list and switching', () => {
     room.state = 'reconnecting';
     await session.switchCamera();
     expect(fake.captureCamera).not.toHaveBeenCalled();
+  });
+});
+
+describe('LiveKitMeetingSession end of the session', () => {
+  function newSession() {
+    const session = new LiveKitMeetingSession({
+      serverUrl: 'wss://rtc.example',
+      accessToken: 'token',
+      participantId: 'me',
+      displayName: 'Me',
+    });
+    return { session, room: fake.FakeRoom.last };
+  }
+
+  it('stays "left" when a connection still in progress fails after leaving', async () => {
+    const { session, room } = newSession();
+    const connecting = deferred<undefined>();
+    room.connect.mockReturnValueOnce(connecting.promise);
+    const connected = session.connect();
+
+    await session.leave();
+    connecting.reject(new Error('client initiated disconnect'));
+    await connected;
+
+    expect(session.snapshot).toMatchObject({ status: 'disconnected', endReason: 'left' });
+  });
+
+  it('disconnects a connection that completes after leaving, and starts no device', async () => {
+    const session = new LiveKitMeetingSession(
+      {
+        serverUrl: 'wss://rtc.example',
+        accessToken: 'token',
+        participantId: 'me',
+        displayName: 'Me',
+      },
+      { microphone: true, camera: false },
+    );
+    const room = fake.FakeRoom.last;
+    const connecting = deferred<undefined>();
+    room.connect.mockImplementationOnce(() =>
+      connecting.promise.then(() => {
+        room.state = 'connected';
+      }),
+    );
+    const connected = session.connect();
+
+    await session.leave();
+    connecting.resolve(undefined);
+    await connected;
+
+    expect(room.disconnect).toHaveBeenCalledTimes(2);
+    expect(fake.captureTracks).not.toHaveBeenCalled();
+    expect(session.snapshot.endReason).toBe('left');
+  });
+
+  it('never connects again after a failed connection', async () => {
+    const { session, room } = newSession();
+    room.connect.mockRejectedValueOnce(new Error('could not establish signal connection'));
+
+    await session.connect();
+    await session.connect();
+
+    expect(room.connect).toHaveBeenCalledTimes(1);
+    expect(session.snapshot.endReason).toBe('failed');
+  });
+
+  it('leaves without an error when the server cannot be told', async () => {
+    const { session, room } = newSession();
+    await session.connect();
+    room.disconnect.mockRejectedValueOnce(new Error('signal closed'));
+
+    await expect(session.leave()).resolves.toBeUndefined();
+
+    expect(session.snapshot).toMatchObject({ status: 'disconnected', endReason: 'left' });
+  });
+
+  it('keeps the "turn on sound" state when the browser still refuses playback', async () => {
+    const { session, room } = newSession();
+    await session.connect();
+    room.canPlaybackAudio = false;
+    room.startAudio.mockRejectedValueOnce(new DOMException('not allowed', 'NotAllowedError'));
+
+    await expect(session.startAudio()).resolves.toBeUndefined();
+
+    expect(session.snapshot.canPlayAudio).toBe(false);
+  });
+
+  it('keeps the first end reason', async () => {
+    const { session, room } = newSession();
+    await session.connect();
+    room.state = 'disconnected';
+    room.emit('disconnected', DisconnectReason.ROOM_DELETED);
+    expect(session.snapshot.endReason).toBe('ended');
+
+    await session.leave(); // the view closing afterwards
+
+    expect(session.snapshot.endReason).toBe('ended');
   });
 });

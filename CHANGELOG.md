@@ -6,6 +6,37 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Camera stayed on after a switch:** turning the camera off, or leaving,
+  at the moment a camera switch handed over to the next camera could leave
+  that camera running (its light on) without being shown or sent. A switch
+  now checks after every step that it is still wanted and stops what it
+  started otherwise; a switch interrupted this way no longer restarts the
+  previous camera.
+- **Join with the shown devices:** the Microphone and Camera switches and
+  Change name are locked while joining, so the meeting starts exactly with
+  the devices shown; leaving the page while joining creates no meeting
+  session.
+- **Starting a meeting:** opening an invitation while "Starting…" no longer
+  jumps to the new meeting when it is ready.
+- **Requests that never answer:** after 20 seconds the page says the server
+  cannot be reached, instead of waiting forever ("Joining…", "Starting…").
+  Answers the page cannot use (a proxy page, missing fields) are reported as
+  an unexpected answer.
+- **Leaving while connecting** shows "You left" instead of a connection
+  error, and a connection that completes after leaving is closed again; the
+  first reason a meeting ended is kept.
+- **Devices chosen before joining:** after a dropped connection, a device is
+  no longer requested on its own once requesting both failed.
+- **Screen share again:** when someone stops sharing and shares again, the
+  new share is enlarged again, also after "Show all" sent the first one back
+  to the grid.
+- Smaller fixes: the newest camera list wins when two listings overlap; a
+  captured device is released if handing it to the media library fails;
+  "Turn on sound" and the meeting sounds no longer raise unhandled errors
+  when the browser refuses playback.
+
 ## [0.1.3] - 2026-12-04
 
 Device controls: choose the microphone and camera before joining, switch

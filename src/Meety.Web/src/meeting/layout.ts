@@ -57,6 +57,17 @@ export function focusedKey(tiles: TileView[], choice: FocusChoice): string | nul
   return share?.key ?? null;
 }
 
+/** Forgets choices whose tile is gone, so a share that ends and starts again counts as new (it is
+ * focused automatically again). Returns the same object when nothing changes. */
+export function forgetGone(tiles: TileView[], choice: FocusChoice): FocusChoice {
+  const exists = (key: string | null) => key !== null && tiles.some((tile) => tile.key === key);
+  const manual = exists(choice.manual) ? choice.manual : null;
+  const dismissedScreen = exists(choice.dismissedScreen) ? choice.dismissedScreen : null;
+  return manual === choice.manual && dismissedScreen === choice.dismissedScreen
+    ? choice
+    : { manual, dismissedScreen };
+}
+
 /** Choice after "Show all": clears the manual focus and dismisses an automatic screen focus. */
 export function showAll(tiles: TileView[], choice: FocusChoice): FocusChoice {
   const current = focusedKey(tiles, choice);

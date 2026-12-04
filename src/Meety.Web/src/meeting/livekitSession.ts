@@ -62,6 +62,8 @@ export class LiveKitMeetingSession implements MeetingSession {
   };
   /** While a camera switch runs, the stopped camera still counts as on (no flicker to "off"). */
   private switching = false;
+  /** Numbers the camera listings: only the newest one is applied (listings can overlap). */
+  private listing = 0;
   private readonly join: JoinParameters;
   private readonly devicesOnJoin: DeviceChoice;
 
@@ -111,24 +113,38 @@ export class LiveKitMeetingSession implements MeetingSession {
     try {
       // Connect only: no audio or video is captured here.
       await this.room.connect(this.join.serverUrl, this.join.accessToken, { autoSubscribe: true });
-      this.refresh();
     } catch (error) {
-      this.patch({ status: 'disconnected', endReason: connectFailure(error) });
+      // A failed connection ends the session for good. When it failed because the visitor left
+      // meanwhile, leaving is the reason, not the failure.
+      if (!this.closed) this.finish(connectFailure(error));
+      this.closed = true;
       return;
     }
+    if (this.closed) {
+      // Left while connecting, and the connection completed anyway: close it again.
+      await this.room.disconnect(true).catch(() => undefined);
+      return;
+    }
+    this.refresh();
     // Devices switched on before joining start now, after the connection exists.
     if (this.devicesOnJoin.microphone || this.devicesOnJoin.camera) {
       await this.start(this.devicesOnJoin);
     }
   }
 
+  /** Leaves and releases every local device. Never rejects: when the server cannot be told, the
+   * devices are stopped here anyway. */
   async leave(): Promise<void> {
     this.leaving = true;
     this.closed = true;
     try {
       await this.room.disconnect(true);
+    } catch {
+      for (const publication of this.room.localParticipant.trackPublications.values()) {
+        publication.track?.stop();
+      }
     } finally {
-      this.patch({ status: 'disconnected', endReason: 'left' });
+      this.finish('left');
     }
   }
 
@@ -151,6 +167,11 @@ export class LiveKitMeetingSession implements MeetingSession {
     const previousId = previous.getSettings().deviceId;
     const target = this.switchTarget(cameraId, previousId);
     if (!target) return;
+    // The switch is stale once the camera is turned off, the session leaves or the connection
+    // drops: from then on nothing it starts may keep running, and it never falls back.
+    const generation = this.generations.camera;
+    const current = () =>
+      this.canPublish() && this.generations.camera === generation && this.owns(track);
     this.switching = true;
     this.patch({ busy: true, deviceError: null });
     try {
@@ -158,13 +179,16 @@ export class LiveKitMeetingSession implements MeetingSession {
       // A track stopped by the page fires no "ended", so this is not taken for a lost device.
       previous.stop();
       try {
-        await this.replaceCamera(track, target);
+        await this.replaceCamera(track, target, current);
       } catch (error) {
-        if (this.closed) return;
+        if (!current()) {
+          await this.dropStaleCamera(track);
+          return;
+        }
         // Back to the camera that was in use; if even that fails, the camera goes off.
         try {
           if (!previousId) throw error;
-          await this.replaceCamera(track, { deviceId: previousId });
+          await this.replaceCamera(track, { deviceId: previousId }, current);
           this.patch({
             deviceError: 'That camera could not be started. You are still on the previous one.',
           });
@@ -221,8 +245,13 @@ export class LiveKitMeetingSession implements MeetingSession {
     }
   }
 
+  /** Called from a click; when the browser still refuses, "Turn on sound" stays. Never rejects. */
   async startAudio(): Promise<void> {
-    await this.room.startAudio();
+    try {
+      await this.room.startAudio();
+    } catch {
+      // Still blocked: canPlayAudio stays false.
+    }
     this.refresh();
   }
 
@@ -252,7 +281,8 @@ export class LiveKitMeetingSession implements MeetingSession {
       } catch (error) {
         if (!(request.microphone && request.camera)) throw error;
         for (const device of ['microphone', 'camera'] as const) {
-          if (this.closed) break;
+          // Not asked again once turned off, left, or the connection is gone.
+          if (!current(device)) continue;
           try {
             pending.push(
               ...(await captureTracks({
@@ -300,13 +330,15 @@ export class LiveKitMeetingSession implements MeetingSession {
     if (!this.closed) this.patch({ deviceError: deviceStoppedMessage(device) });
   }
 
-  private async replaceCamera(track: LocalTrack, target: CameraTarget) {
+  /** Starts the target camera and swaps it into the published track, checking after each step
+   * that the switch is still current. The SDK makes the new camera the track's own only after the
+   * swap completes, so a stop or leave during the swap stops the old camera: the new one is
+   * stopped here instead of being left running. */
+  private async replaceCamera(track: LocalTrack, target: CameraTarget, current: () => boolean) {
     const replacement = await captureCamera(target);
-    if (!this.canPublish() || !this.owns(track)) {
-      // Left, the camera was turned off meanwhile, or the connection dropped. In the last case
-      // the stopped camera must not stay published: it goes off (turning it on starts afresh).
+    if (!current()) {
       replacement.stop();
-      if (!this.closed && this.owns(track)) await this.release(track);
+      await this.dropStaleCamera(track);
       return;
     }
     try {
@@ -315,6 +347,16 @@ export class LiveKitMeetingSession implements MeetingSession {
       replacement.stop();
       throw error;
     }
+    if (!current()) {
+      replacement.stop();
+      await this.dropStaleCamera(track);
+    }
+  }
+
+  /** After a stale switch: when only the connection dropped, the stopped camera must not stay
+   * published; it goes off (turning it on starts afresh). Left or turned off: nothing to do. */
+  private async dropStaleCamera(track: LocalTrack) {
+    if (!this.closed && this.owns(track)) await this.release(track);
   }
 
   private switchTarget(
@@ -334,12 +376,15 @@ export class LiveKitMeetingSession implements MeetingSession {
   private async updateCameras() {
     const track = this.localTrack(Track.Source.Camera);
     if (!track || this.closed || this.switching) return;
+    const listing = ++this.listing;
     let cameras: CameraChoice[] = [];
     try {
       cameras = await listCameras();
     } catch {
       // Not listed: switching is not offered, the camera keeps running.
     }
+    // Applied only when no newer listing started and nothing changed the camera meanwhile.
+    if (listing !== this.listing || this.closed || this.switching) return;
     const current = this.localTrack(Track.Source.Camera);
     if (current !== track || !this.state.cameraOn) return;
     this.patch({
@@ -400,10 +445,13 @@ export class LiveKitMeetingSession implements MeetingSession {
 
   private ended(reason?: DisconnectReason) {
     this.closed = true;
-    this.patch({
-      status: 'disconnected',
-      endReason: this.leaving ? 'left' : disconnectReason(reason),
-    });
+    this.finish(this.leaving ? 'left' : disconnectReason(reason));
+  }
+
+  /** The session is over; the first reason stays (closing the view afterwards does not turn
+   * "the meeting ended" into "you left"). */
+  private finish(reason: EndReason) {
+    this.patch({ status: 'disconnected', endReason: this.state.endReason ?? reason });
   }
 
   private refresh() {

@@ -96,6 +96,26 @@ describe('HomePage', () => {
     expectNoMediaAccess(media);
   });
 
+  it('does not move to the new meeting when the visitor went elsewhere while it was starting', async () => {
+    let answer!: (response: Response) => void;
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      'POST /api/conferences': () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const { unmount } = render(<HomePage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Start a meeting' }));
+
+    unmount(); // for example an invitation was opened meanwhile
+    window.history.replaceState(null, '', '/elsewhere');
+    answer(json({ key, url: `https://meet.example.test/conference/${key}` }, 201));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(window.location.pathname).toBe('/elsewhere');
+  });
+
   it('explains a media server outage when starting', async () => {
     mockApi({
       'GET /api/identity': () => json({ displayName: 'Alice' }),

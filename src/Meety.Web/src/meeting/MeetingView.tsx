@@ -3,6 +3,7 @@ import { PageHeading } from '../components/PageHeading';
 import { gridShape } from './gridShape';
 import {
   focusedKey,
+  forgetGone,
   noFocusChoice,
   showAll,
   tileList,
@@ -72,7 +73,10 @@ export function MeetingView({
   const [copied, setCopied] = useState(false);
   const [focusChoice, setFocusChoice] = useState<FocusChoice>(noFocusChoice);
   const tiles = tileList(meeting.participants);
-  const focused = focusedKey(tiles, focusChoice);
+  // A choice about a tile that is gone is forgotten (render-time update of own state).
+  const current = forgetGone(tiles, focusChoice);
+  if (current !== focusChoice) setFocusChoice(current);
+  const focused = focusedKey(tiles, current);
   const backToGrid = () =>
     setFocusChoice((choice) => showAll(tileList(session.snapshot.participants), choice));
   const focus = (key: string) => setFocusChoice((choice) => ({ ...choice, manual: key }));

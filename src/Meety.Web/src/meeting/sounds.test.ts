@@ -67,6 +67,28 @@ describe('sounds', () => {
     expect(d).toBeGreaterThan(e);
   });
 
+  it('contains a refused resume of the audio context', async () => {
+    class RefusingContext extends FakeAudioContext {
+      override resume() {
+        return Promise.reject(new DOMException('not allowed', 'NotAllowedError'));
+      }
+    }
+    vi.stubGlobal('AudioContext', RefusingContext);
+    const unhandled = vi.fn();
+    // Node's process (tests run in Node; the app's types are for browsers only).
+    const { process } = globalThis as unknown as {
+      process: { on(event: string, f: () => void): void; off(event: string, f: () => void): void };
+    };
+    process.on('unhandledRejection', unhandled);
+    try {
+      expect(() => unlockSounds()).not.toThrow();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
   it('plays nothing when turned off', () => {
     setSoundsEnabled(false);
     playCue('joined');

@@ -31,13 +31,18 @@ export async function captureTracks(request: {
     audio: request.microphone ? audioConstraints : false,
     video: request.camera ? videoConstraints : false,
   });
-  return stream
-    .getTracks()
-    .map((track) =>
+  const raw = stream.getTracks();
+  try {
+    return raw.map((track) =>
       track.kind === 'audio'
         ? new LocalAudioTrack(track, audioConstraints, true)
         : new LocalVideoTrack(track, videoConstraints, true),
     );
+  } catch (error) {
+    // Nothing else holds these devices yet: release them all.
+    for (const track of raw) track.stop();
+    throw error;
+  }
 }
 
 /** Starts one particular camera (by device, or by side on phones) for a switch. */

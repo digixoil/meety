@@ -1,5 +1,5 @@
 import { participant } from './fakeSession';
-import { focusedKey, noFocusChoice, showAll, tileList } from './layout';
+import { focusedKey, forgetGone, noFocusChoice, showAll, tileList } from './layout';
 import type { MediaRef } from './session';
 
 const media = (id: string): MediaRef => ({ id, attach: () => () => undefined });
@@ -70,5 +70,25 @@ describe('showAll', () => {
     const stale = { manual: 'carol:camera', dismissedScreen: null };
     expect(focusedKey(tiles, stale)).toBe('bob:screen');
     expect(focusedKey(tiles, showAll(tiles, stale))).toBeNull();
+  });
+});
+
+describe('forgetGone', () => {
+  it('forgets a dismissed share once it ends, so a new share by the same person is focused', () => {
+    const dismissed = showAll(tileList([me, sharingBob]), noFocusChoice);
+    const afterEnd = forgetGone(tileList([me, bob]), dismissed);
+    expect(focusedKey(tileList([me, sharingBob]), afterEnd)).toBe('bob:screen');
+  });
+
+  it('keeps a dismissal and a manual pick while their tiles exist', () => {
+    const tiles = tileList([me, sharingBob]);
+    const choice = { manual: 'me:camera', dismissedScreen: 'bob:screen' };
+    expect(forgetGone(tiles, choice)).toBe(choice);
+  });
+
+  it('forgets a manual pick whose tile is gone', () => {
+    expect(forgetGone(tileList([me]), { manual: 'bob:camera', dismissedScreen: null })).toEqual(
+      noFocusChoice,
+    );
   });
 });

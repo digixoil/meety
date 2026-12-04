@@ -322,6 +322,24 @@ describe('MeetingView focus', () => {
     expect(screen.getByRole('list', { name: 'Participants' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Focus Bob: screen' })).toBeInTheDocument();
   });
+
+  it('focuses a share again when the same person stops and shares again', async () => {
+    const { session } = renderMeeting();
+    const sharing = {
+      participants: three.participants.map((p) =>
+        p.id === 'p2' ? { ...p, screen: media('bob-screen') } : p,
+      ),
+    };
+    act(() => session.emit(sharing));
+    await userEvent.click(screen.getByRole('button', { name: 'Show all' }));
+
+    act(() => session.emit(three)); // Bob stops sharing
+    act(() => session.emit(sharing)); // and shares again
+
+    expect(
+      within(screen.getByRole('group', { name: 'Focused video' })).getByLabelText('Screen of Bob'),
+    ).toBeInTheDocument();
+  });
 });
 
 describe('describeDeviceError', () => {

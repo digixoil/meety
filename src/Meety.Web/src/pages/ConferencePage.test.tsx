@@ -131,6 +131,73 @@ describe('ConferencePage', () => {
     expectNoMediaAccess(media);
   });
 
+  it('keeps the choice made at the click while joining: switches and name are locked', async () => {
+    let answer!: (response: Response) => void;
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: conference,
+      [`POST /api/conferences/${key}/join`]: () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const createSession = vi.fn(() => new FakeSession());
+    render(<ConferencePage conferenceKey={key} createSession={createSession} />);
+    await userEvent.click(await screen.findByRole('switch', { name: 'Camera' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Join meeting' }));
+
+    const camera = screen.getByRole('switch', { name: 'Camera' });
+    expect(camera).toBeDisabled();
+    expect(screen.getByRole('switch', { name: 'Microphone' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Change name' })).toBeDisabled();
+    await userEvent.click(camera);
+    expect(camera).toBeChecked();
+
+    answer(
+      json({
+        serverUrl: 'wss://rtc.example.test',
+        accessToken: 'token',
+        participantId: 'p-1',
+        displayName: 'Alice',
+      }),
+    );
+    await screen.findByRole('toolbar', { name: 'Meeting controls' });
+    expect(createSession).toHaveBeenCalledWith(expect.anything(), {
+      microphone: false,
+      camera: true,
+    });
+  });
+
+  it('creates no meeting when the page is gone before the join answer arrives', async () => {
+    let answer!: (response: Response) => void;
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: conference,
+      [`POST /api/conferences/${key}/join`]: () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    });
+    const createSession = vi.fn(() => new FakeSession());
+    const { unmount } = render(
+      <ConferencePage conferenceKey={key} createSession={createSession} />,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Join meeting' }));
+
+    unmount();
+    answer(
+      json({
+        serverUrl: 'wss://rtc.example.test',
+        accessToken: 'token',
+        participantId: 'p-1',
+        displayName: 'Alice',
+      }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
   it('returns to the pre-join screen after leaving, ready for a fresh join', async () => {
     mockApi({
       'GET /api/identity': () => json({ displayName: 'Alice' }),

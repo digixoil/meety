@@ -44,12 +44,47 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let response: Response;
+/** A request without an answer for this long is given up and reported as "cannot be reached". */
+export const requestTimeoutMs = 20_000;
+
+/** Status of an ApiError for a success answer that is not what the API returns (a proxy page,
+ * missing fields): the server, or something in front of it, answered something else. */
+const unexpectedAnswer = 502;
+
+/** Checks the shape of an answer; returns false for anything the app cannot use. */
+type Check<T> = (value: unknown) => value is T;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function hasStrings<K extends string>(value: unknown, ...keys: K[]): value is Record<K, string> {
+  return isObject(value) && keys.every((key) => typeof value[key] === 'string');
+}
+
+function stringOrUndefined(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
+const isConference: Check<ConferenceInfo> = (value) => hasStrings(value, 'key', 'url');
+const isJoin: Check<JoinInfo> = (value) =>
+  hasStrings(value, 'serverUrl', 'accessToken', 'participantId', 'displayName');
+function isIdentity(value: unknown): value is { displayName: string | null } {
+  return isObject(value) && (value.displayName === null || typeof value.displayName === 'string');
+}
+const isSavedIdentity: Check<{ displayName: string }> = (value) => hasStrings(value, 'displayName');
+function isFeatures(value: unknown): value is { creationCodeRequired: boolean } {
+  return isObject(value) && typeof value.creationCodeRequired === 'boolean';
+}
+
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), requestTimeoutMs);
   try {
-    response = await fetch(path, {
+    return await fetch(path, {
       method,
       credentials: 'same-origin',
+      signal: controller.signal,
       headers:
         body === undefined
           ? { Accept: 'application/json' }
@@ -57,47 +92,67 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
+    // Network failure or no answer in time; a state change may still have reached the server,
+    // so nothing is retried automatically.
     throw new ApiError(0, 'The server cannot be reached.');
+  } finally {
+    clearTimeout(timer);
   }
+}
 
-  if (response.status === 204) {
-    return undefined as T;
+async function failed(response: Response): Promise<ApiError> {
+  let problem: unknown = null;
+  try {
+    problem = await response.json();
+  } catch {
+    // Not a ProblemDetails body (for example a proxy error page).
   }
+  const fields = isObject(problem) ? problem : {};
+  return new ApiError(
+    response.status,
+    stringOrUndefined(fields.title) ?? `Request failed (${response.status})`,
+    stringOrUndefined(fields.type),
+    stringOrUndefined(fields.detail),
+  );
+}
 
-  if (!response.ok) {
-    let problem: { title?: string; type?: string; detail?: string } = {};
-    try {
-      problem = (await response.json()) as typeof problem;
-    } catch {
-      // Not a ProblemDetails body (for example a proxy error page).
-    }
-    throw new ApiError(
-      response.status,
-      problem.title ?? `Request failed (${response.status})`,
-      problem.type,
-      problem.detail,
-    );
+/** A request whose success answer carries data of the checked shape. */
+async function request<T>(method: string, path: string, check: Check<T>, body?: unknown) {
+  const response = await send(method, path, body);
+  if (!response.ok) throw await failed(response);
+  let value: unknown = undefined;
+  try {
+    value = await response.json();
+  } catch {
+    // Empty or not JSON: rejected below.
   }
+  if (!check(value)) throw new ApiError(unexpectedAnswer, 'Unexpected answer from the server.');
+  return value;
+}
 
-  return (await response.json()) as T;
+/** A request whose success answer has no body. */
+async function command(method: string, path: string): Promise<void> {
+  const response = await send(method, path);
+  if (!response.ok) throw await failed(response);
 }
 
 export const api = {
-  getIdentity: () => request<{ displayName: string | null }>('GET', '/api/identity'),
+  getIdentity: () => request('GET', '/api/identity', isIdentity),
   setIdentity: (displayName: string) =>
-    request<{ displayName: string }>('PUT', '/api/identity', { displayName }),
-  forgetIdentity: () => request<undefined>('DELETE', '/api/identity'),
-  getFeatures: () => request<{ creationCodeRequired: boolean }>('GET', '/api/features'),
+    request('PUT', '/api/identity', isSavedIdentity, { displayName }),
+  forgetIdentity: () => command('DELETE', '/api/identity'),
+  getFeatures: () => request('GET', '/api/features', isFeatures),
   createConference: (creationCode?: string) =>
-    request<ConferenceInfo>(
+    request(
       'POST',
       '/api/conferences',
+      isConference,
       creationCode === undefined ? undefined : { creationCode },
     ),
   getConference: (key: string) =>
-    request<ConferenceInfo>('GET', `/api/conferences/${encodeURIComponent(key)}`),
+    request('GET', `/api/conferences/${encodeURIComponent(key)}`, isConference),
   joinConference: (key: string) =>
-    request<JoinInfo>('POST', `/api/conferences/${encodeURIComponent(key)}/join`),
+    request('POST', `/api/conferences/${encodeURIComponent(key)}/join`, isJoin),
 };
 
 /** Turns an error into a sentence for the user; never shows raw server internals. */
@@ -107,6 +162,8 @@ export function describeError(error: unknown): string {
       return 'The server cannot be reached. Check your connection and try again.';
     if (error.type === ProblemTypes.mediaUnavailable)
       return 'The media server is not available right now. Try again in a moment.';
+    if (error.status === unexpectedAnswer && error.type === undefined)
+      return 'The server sent an unexpected answer. Try again.';
     if (error.detail) return error.detail;
     return error.message;
   }

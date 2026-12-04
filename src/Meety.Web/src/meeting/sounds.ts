@@ -52,7 +52,8 @@ export function unlockSounds(): void {
   if (typeof AudioContext === 'undefined') return;
   try {
     context ??= new AudioContext();
-    if (context.state === 'suspended') void context.resume();
+    // Refused without a gesture: stays suspended, and the next click tries again.
+    if (context.state === 'suspended') context.resume().catch(() => undefined);
   } catch {
     context = null;
   }
