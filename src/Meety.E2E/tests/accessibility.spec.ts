@@ -47,6 +47,17 @@ for (const [viewport, colorScheme] of [
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
 
+    // Floating view: the floating window and the meeting page behind it.
+    const opened = page.context().waitForEvent('page');
+    await page.getByRole('button', { name: 'Floating view' }).click();
+    const floating = await opened;
+    await floating.emulateMedia({ colorScheme });
+    await expect(floating.getByLabel('Video of Bob', { exact: true })).toBeVisible();
+    await expectAccessible(floating, 'floating view');
+    await expectAccessible(page, 'meeting page while floating');
+    await floating.close();
+    await expect(page.getByRole('list', { name: 'Participants' })).toBeVisible();
+
     await page.goto('/privacy');
     await expectAccessible(page, 'privacy');
     await page.goto('/conference/AAAAAAAAAAAAAAAAAAAAAA');

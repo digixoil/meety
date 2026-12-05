@@ -275,6 +275,35 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   (`meety.sounds`, only when off).
 - Blocked autoplay shows a "Turn on sound" button; device errors (denied, not
   found, in use) are explained without leaving the meeting.
+- Floating view (`src/meeting/floating/`): one meeting, more than one way to
+  show it. `MeetingView` stays the meeting's only owner (`useMeeting` once);
+  the floating view gets its snapshot and session and never connects or
+  leaves. Where the browser has Document Picture-in-Picture (Chromium on
+  computers), a click opens a window (`documentPictureInPicture.requestWindow`),
+  copies the page's style sheets into it (same origin, same security headers;
+  shown after at most 3 s even if a sheet does not load), and renders
+  `FloatingMeeting` into it through a React portal: one tile (the focused
+  tile, a remote screen share, the last remote speaker, a remote camera; never
+  the own screen share) and the toolbar. The page then shows a placeholder
+  instead of its tiles, so there is one set of video elements. Elsewhere, if
+  the browser offers video Picture-in-Picture, an out-of-sight video element
+  attached to one remote video goes into the browser's player; it is 1×1 while
+  closed (the SDK requests video quality from the element's size) and takes the
+  player's size while open, and it keeps its video while that exists. In both
+  cases audio stays in the page's own audio elements, screen reader
+  announcements are made in one place (the floating window while it is open),
+  and the pinned SDK treats an element in the floating window or the player as
+  visible, also while the page is hidden. Every request has a number: a window
+  or player that arrives after a newer request, a close, the end of the meeting
+  or the view's unmount is closed, never shown. A window closed by the visitor
+  or the browser returns the view to the page; the controller also checks
+  `closed`, because a window replaced by another floating window closes
+  without a `pagehide` event. No header changes were needed (the
+  Permissions-Policy does not restrict `picture-in-picture`).
+- Phones: the SDK pauses the own camera's picture (`enabled = false`) a few
+  seconds after the page is hidden and, for tracks the application captured
+  itself, does not resume it. The session resumes it when the page is visible
+  again; the camera was held throughout, so nothing new is captured.
 
 ## Key design choices
 

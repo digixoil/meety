@@ -809,6 +809,17 @@ html.meety-full-view body {
     gap: 0.375rem;
     padding: 0.5rem;
   }
+
+  /* With the floating view button there are eight: a little smaller still, so they keep one
+     row on a 390 px wide phone. */
+  .controls:has(> .icon-button:nth-of-type(8)) {
+    gap: 0.25rem;
+  }
+
+  .controls:has(> .icon-button:nth-of-type(8)) > .icon-button {
+    width: 2.375rem;
+    height: 2.375rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -854,4 +865,118 @@ html.meety-full-view body {
 
 .footer a {
   color: inherit;
+}
+
+/* Floating view (Picture-in-Picture). The floating window loads this same style sheet; its
+   viewport is the small window, so the narrow-window rules above apply there too. */
+.floating-body {
+  background: var(--tile);
+  color: #fff;
+  overflow: hidden;
+}
+
+.floating {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  height: 100vh;
+  padding: 0.5rem;
+}
+
+.floating-status {
+  margin: 0;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.floating-status.notice {
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.375rem;
+  background: rgb(20 22 28 / 85%);
+}
+
+.floating-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.floating-notice p {
+  margin: 0;
+}
+
+.floating-stage {
+  display: grid;
+  min-height: 0;
+}
+
+.floating-stage .tile {
+  aspect-ratio: auto;
+  height: 100%;
+}
+
+.floating-empty {
+  margin: auto;
+  color: #cfe3e6;
+}
+
+.floating .controls {
+  position: static;
+  gap: 0.375rem;
+  padding: 0.375rem;
+  background: rgb(20 22 28 / 72%);
+  box-shadow: none;
+}
+
+.floating .icon-button {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.floating .icon-button .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* The video element of the browser's own floating player: out of sight in the page, and 1×1
+   while the player is closed (its size decides the video quality the meeting receives). */
+.floating-source {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+/* In the meeting page while the meeting is shown in the floating window. */
+.floating-placeholder {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 0.75rem;
+  min-height: 16rem;
+  padding: 2rem 1rem;
+  border-radius: 0.75rem;
+  background: var(--tile);
+  color: #fff;
+  text-align: center;
+}
+
+.floating-placeholder .icon {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.floating-placeholder p {
+  margin: 0;
+}
+
+.full-view .floating-placeholder {
+  height: 100%;
+  border-radius: 0;
+  background: #000;
 }

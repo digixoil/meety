@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // A small stand-in for livekit-client's Room: enough local-participant behaviour to check that
 // every acquired track is either owned by a publication or stopped (the real SDK is exercised by
@@ -8,6 +8,7 @@ const fake = vi.hoisted(() => {
 
   class FakeMediaTrack {
     readyState = 'live';
+    enabled = true;
     constructor(readonly settings: { deviceId?: string; facingMode?: string } = {}) {}
     getSettings() {
       return this.settings;
@@ -522,6 +523,65 @@ describe('LiveKitMeetingSession lost devices', () => {
     await Promise.resolve();
 
     expect(session.snapshot.deviceError).toBeNull();
+  });
+});
+
+describe('LiveKitMeetingSession page visibility', () => {
+  let visibility: DocumentVisibilityState = 'visible';
+  beforeEach(() => {
+    visibility = 'visible';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visibility,
+    });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+  function show(state: DocumentVisibilityState) {
+    visibility = state;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+  // On phones the SDK pauses the own camera's picture (enabled = false) a few seconds after the
+  // page is hidden, and resumes it only for tracks it captured itself, not for ours.
+  async function cameraPausedInBackground() {
+    const { session, room } = await connectedSession();
+    const track = new fake.FakeTrack('camera');
+    fake.captureTracks.mockResolvedValue([track]);
+    await session.setCamera(true);
+    show('hidden');
+    track.mediaStreamTrack.enabled = false;
+    return { session, room, track };
+  }
+
+  it('resumes the own camera picture when the page is visible again, without a new capture', async () => {
+    const { track } = await cameraPausedInBackground();
+
+    show('visible');
+
+    expect(track.mediaStreamTrack.enabled).toBe(true);
+    expect(fake.captureTracks).toHaveBeenCalledTimes(1);
+    expect(fake.captureCamera).not.toHaveBeenCalled();
+  });
+
+  it('keeps the picture paused while the page stays hidden', async () => {
+    const { track } = await cameraPausedInBackground();
+
+    show('hidden');
+
+    expect(track.mediaStreamTrack.enabled).toBe(false);
+  });
+
+  it('does not touch a camera that was turned off or after leaving', async () => {
+    const { session, track } = await cameraPausedInBackground();
+    await session.setCamera(false);
+    show('visible');
+    expect(track.mediaStreamTrack.enabled).toBe(false);
+
+    const second = await cameraPausedInBackground();
+    await second.session.leave();
+    show('visible');
+    expect(second.track.mediaStreamTrack.enabled).toBe(false);
   });
 });
 

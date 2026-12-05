@@ -93,8 +93,14 @@ the server is reachable.
 
 Woodpecker runs `.woodpecker/ci.yaml` (gates for .NET and web, Compose
 validation, image dry-run build) on every push, pull request and tag, and
-`.woodpecker/publish.yaml` after it on `main` (tag `dev`) and `v*` tags
-(release tags). The repository
+`.woodpecker/publish.yaml` after it on `main` (tag `dev`), on `feature/*`
+branches (tag `feature-<name>`: the branch name after `feature/`, lowercased,
+other characters than letters, digits, `.`, `_` and `-` replaced by `-`; for
+example `feature/pip` publishes `feature-pip`) and on `v*` tags (release
+tags). Branch images go to the project registry only, never to Docker Hub;
+each push moves its branch's tag. Delete a branch's tag from the registry
+when the branch is merged or dropped. Other branches get the gates but no
+image. The repository
 needs the secrets `digixoil_registry_username` and `digixoil_registry_password`,
 and for Docker Hub `dockerhub_username` and `dockerhub_token` (an access token
 with the "Read, Write, Delete" scope, which changing the overview needs). A

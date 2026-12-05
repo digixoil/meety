@@ -119,3 +119,23 @@ export function SwitchCameraIcon() {
     </Icon>
   );
 }
+
+/** A small window over a large one: the floating view. */
+export function FloatingIcon() {
+  return (
+    <Icon>
+      <rect x="2" y="4" width="20" height="16" rx="2" />
+      <rect x="12" y="12" width="7" height="5" rx="1" />
+    </Icon>
+  );
+}
+
+/** An arrow back into a window: return to the meeting window. */
+export function ReturnIcon() {
+  return (
+    <Icon>
+      <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" />
+      <path d="M3 12h11M10 8l4 4-4 4" />
+    </Icon>
+  );
+}

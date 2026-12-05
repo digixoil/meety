@@ -125,6 +125,7 @@ export class LiveKitMeetingSession implements MeetingSession {
       await this.room.disconnect(true).catch(() => undefined);
       return;
     }
+    document.addEventListener('visibilitychange', this.resumeCameraPicture);
     this.refresh();
     // Devices switched on before joining start now, after the connection exists.
     if (this.devicesOnJoin.microphone || this.devicesOnJoin.camera) {
@@ -394,6 +395,17 @@ export class LiveKitMeetingSession implements MeetingSession {
     });
   }
 
+  /** On phones the SDK pauses the own camera's picture (`enabled = false`) a few seconds after
+   * the page is hidden, and resumes only tracks it captured itself; Meety captures its own
+   * (capture.ts), so the picture would stay black on return while the switch says on. The
+   * camera is still held and still on by the user's choice: this resumes the picture, it
+   * captures nothing new. */
+  private readonly resumeCameraPicture = () => {
+    if (this.closed || document.visibilityState !== 'visible') return;
+    const track = this.localTrack(Track.Source.Camera)?.mediaStreamTrack;
+    if (track && track.readyState === 'live' && !track.enabled) track.enabled = true;
+  };
+
   private localTrack(source: Track.Source): LocalTrack | undefined {
     for (const publication of this.room.localParticipant.trackPublications.values()) {
       if (publication.source === source && publication.track)
@@ -451,6 +463,7 @@ export class LiveKitMeetingSession implements MeetingSession {
   /** The session is over; the first reason stays (closing the view afterwards does not turn
    * "the meeting ended" into "you left"). */
   private finish(reason: EndReason) {
+    document.removeEventListener('visibilitychange', this.resumeCameraPicture);
     this.patch({ status: 'disconnected', endReason: this.state.endReason ?? reason });
   }
 

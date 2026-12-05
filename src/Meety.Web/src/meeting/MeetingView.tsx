@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { PageHeading } from '../components/PageHeading';
 import { gridShape } from './gridShape';
 import {
@@ -16,13 +17,15 @@ import {
   CheckIcon,
   CollapseIcon,
   ExpandIcon,
+  FloatingIcon,
   LeaveIcon,
   LinkIcon,
   MicrophoneIcon,
   ScreenShareIcon,
   SwitchCameraIcon,
 } from './Icons';
-import { AudioSink, VideoView } from './Media';
+import { AudioSink } from './Media';
+import { Tile, Toggle } from './MeetingParts';
 import { meetingEvents } from './meetingEvents';
 import {
   cameraSwitchMode,
@@ -35,6 +38,9 @@ import { playCue, setSoundsEnabled, soundsEnabled, unlockSounds } from './sounds
 import { useAutoHide, wakeZoneAttribute } from './useAutoHide';
 import { useWindowSize } from './useWindowSize';
 import { useMeeting } from './useMeeting';
+import { FloatingMeeting, FloatingVideoSource } from './floating/FloatingMeeting';
+import { floatingPrimary, floatingVideo } from './floating/primary';
+import { useFloatingView } from './floating/useFloatingView';
 
 interface MeetingViewProps {
   session: MeetingSession;
@@ -91,6 +97,21 @@ export function MeetingView({
   // Starting a device needs a live connection and no other device operation in flight; stopping
   // one is always possible, also while reconnecting, so capture never depends on the network.
   const canStart = !meeting.busy && meeting.status === 'connected';
+
+  // Floating view: the same meeting in a small window on top of other windows. This view stays
+  // the meeting's only owner; the floating view gets its snapshot and session.
+  const floating = useFloatingView({
+    active: inMeeting,
+    hasVideo: tiles.some((tile) => !tile.participant.isLocal && tile.media),
+  });
+  const floatingOpen = floating.phase === 'open';
+  // The tile shown there, kept between renders (render-time update of own state).
+  const [primaryKey, setPrimaryKey] = useState<string | null>(null);
+  const nextPrimary = floatingPrimary(tiles, focused, primaryKey);
+  if (nextPrimary !== primaryKey) setPrimaryKey(nextPrimary);
+  const [videoKey, setVideoKey] = useState<string | null>(null);
+  const videoTile = floatingVideo(tiles, focused, videoKey, floatingOpen);
+  if ((videoTile?.key ?? null) !== videoKey) setVideoKey(videoTile?.key ?? null);
 
   // The page behind must not scroll while the meeting covers it.
   useEffect(() => {
@@ -169,9 +190,11 @@ export function MeetingView({
       aria-label="Meeting"
     >
       <h1 className="visually-hidden">Meeting</h1>
-      <p className="visually-hidden" aria-live="polite">
-        {announcement}
-      </p>
+      {!floating.container && (
+        <p className="visually-hidden" aria-live="polite">
+          {announcement}
+        </p>
+      )}
       <div className="banners">
         <div aria-live="polite" className="status-line">
           {meeting.status === 'connecting' && <p>Connecting…</p>}
@@ -195,8 +218,25 @@ export function MeetingView({
             </button>
           </div>
         )}
+        {floating.message && (
+          <div className="notice" role="status">
+            <p>{floating.message}</p>
+            <button type="button" className="secondary" onClick={floating.dismissMessage}>
+              Dismiss
+            </button>
+          </div>
+        )}
       </div>
-      {focused === null ? (
+      {floating.container ? (
+        // No second set of videos while the meeting shows in the floating window.
+        <div className="floating-placeholder" role="group" aria-label="Floating view">
+          <FloatingIcon />
+          <p>The meeting is shown in the floating window.</p>
+          <button type="button" onClick={floating.toggle}>
+            Show the meeting here
+          </button>
+        </div>
+      ) : focused === null ? (
         <ul
           className="grid"
           aria-label="Participants"
@@ -244,9 +284,26 @@ export function MeetingView({
           </button>
         </div>
       )}
+      {/* The only audio elements of the meeting, also while the floating view is open. */}
       {remoteAudio.map((media) => (
         <AudioSink key={media.id} media={media} />
       ))}
+      {floating.support === 'video' && (
+        <FloatingVideoSource media={videoTile?.media ?? null} videoRef={floating.videoRef} />
+      )}
+      {floating.container &&
+        createPortal(
+          <FloatingMeeting
+            meeting={meeting}
+            session={session}
+            tile={tiles.find((tile) => tile.key === primaryKey) ?? null}
+            canStart={canStart}
+            mirrorOwnCamera={mirrorOwnCamera}
+            announcement={announcement}
+            onReturn={floating.returnToMeeting}
+          />,
+          floating.container,
+        )}
       <div
         ref={controlsRef}
         className={controlsVisible ? 'controls' : 'controls hidden'}
@@ -312,6 +369,25 @@ export function MeetingView({
         >
           {fullView ? <CollapseIcon /> : <ExpandIcon />}
         </button>
+        {floating.support !== 'none' && (
+          <button
+            type="button"
+            className={floatingOpen ? 'icon-button toggle on' : 'icon-button'}
+            aria-label="Floating view"
+            aria-pressed={floatingOpen}
+            aria-disabled={floating.phase === 'opening'}
+            title={
+              floatingOpen
+                ? 'Close the floating view'
+                : floating.support === 'document'
+                  ? 'Floating view: the meeting in a small window on top of other windows'
+                  : "Floating view: another participant's video in a small window on top"
+            }
+            onClick={floating.toggle}
+          >
+            <FloatingIcon />
+          </button>
+        )}
         <button
           type="button"
           className="icon-button danger"
@@ -323,114 +399,6 @@ export function MeetingView({
         </button>
       </div>
     </section>
-  );
-}
-
-function Toggle({
-  label,
-  icon,
-  on,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  icon: (on: boolean) => ReactNode;
-  on: boolean;
-  disabled: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  // The accessible name keeps the state in words ("Microphone: off"); the tooltip says what a click does.
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      aria-label={`${label}: ${on ? 'on' : 'off'}`}
-      title={`${on ? 'Turn off' : 'Turn on'}: ${label.toLowerCase()}`}
-      className={on ? 'icon-button toggle on' : 'icon-button toggle'}
-      // aria-disabled, not disabled: a disabled button loses keyboard focus, so a keyboard user
-      // would be thrown out of the controls every time a device starts.
-      aria-disabled={disabled}
-      onClick={() => {
-        if (!disabled) onChange(!on);
-      }}
-    >
-      {icon(on)}
-    </button>
-  );
-}
-
-function Tile({
-  tile,
-  onFocus,
-  as = 'li',
-  mirrorOwnCamera = true,
-  overlay,
-}: {
-  tile: TileView;
-  onFocus?: () => void;
-  as?: 'li' | 'div';
-  mirrorOwnCamera?: boolean;
-  /** Controls drawn over the picture (the own camera's switch); outside the focus button. */
-  overlay?: ReactNode;
-}) {
-  const { participant } = tile;
-  const Element = as;
-  const classes = [
-    'tile',
-    tile.kind === 'screen' ? 'screen' : '',
-    tile.kind === 'camera' && participant.isSpeaking ? 'speaking' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  const content = tile.media ? (
-    <VideoView
-      media={tile.media}
-      mirrored={participant.isLocal && tile.kind === 'camera' && mirrorOwnCamera}
-      label={
-        tile.kind === 'screen'
-          ? `Screen of ${tile.label.replace(/: screen$/u, '')}`
-          : `Video of ${tile.label}`
-      }
-    />
-  ) : (
-    <div className="avatar" aria-hidden="true">
-      {initials(participant.name)}
-    </div>
-  );
-  return (
-    <Element className={classes}>
-      {onFocus ? (
-        <button
-          type="button"
-          className="tile-focus"
-          onClick={onFocus}
-          aria-label={`Focus ${tile.label}`}
-        >
-          {content}
-        </button>
-      ) : (
-        content
-      )}
-      {overlay}
-      <span className="tile-name">
-        <span className="tile-label" title={tile.label}>
-          {tile.label}
-        </span>
-        {tile.kind === 'camera' && (
-          <>
-            <span className="visually-hidden">
-              {participant.microphoneOn ? ', microphone on' : ', microphone off'}
-            </span>
-            {!participant.microphoneOn && (
-              <span className="muted-badge" aria-hidden="true" title="Microphone off">
-                <MicrophoneIcon off />
-              </span>
-            )}
-            {participant.isSpeaking && <span className="visually-hidden">, speaking</span>}
-          </>
-        )}
-      </span>
-    </Element>
   );
 }
 
@@ -580,17 +548,6 @@ const mutedHintMilliseconds = 6000;
 
 function gridStyle(shape: { columns: number; rows: number }): CSSProperties {
   return { '--columns': shape.columns, '--rows': shape.rows } as CSSProperties;
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/u).filter(Boolean);
-  const letters = parts.length > 1 ? [parts[0], parts[parts.length - 1]] : parts;
-  return (
-    letters
-      .map((part) => Array.from(part ?? '')[0] ?? '')
-      .join('')
-      .toUpperCase() || '?'
-  );
 }
 
 /** Plays a cue for each meeting event (joins, leaves, connection loss, end) and returns the latest

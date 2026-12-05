@@ -3,6 +3,33 @@
 Problems met while building and running Meety, newest first: symptom, cause,
 fix, evidence. Read it before debugging something similar.
 
+## 2026-12-05 — A replaced floating window closed without telling
+
+- **Symptom:** in a probe with Playwright's Chromium, a second
+  `documentPictureInPicture.requestWindow()` from the same page closed the
+  first window, but the first window fired no `pagehide`; only its `closed`
+  property turned true. Code waiting for `pagehide` would keep showing the
+  placeholder for a window that no longer exists.
+- **Fix:** the floating view also checks `closed` twice a second while a
+  window is open.
+- **Evidence:** the probe (2026-12-05); a unit test closes a fake window
+  without the event, and it fails when the check is removed.
+
+## 2026-12-05 — The own camera could stay black after the background (phones)
+
+- **Symptom (from the source, not yet seen on a device):** on a phone, after
+  the page has been hidden for 5 s with the camera on, the camera sends a
+  black picture after returning, while the switch shows on.
+- **Cause:** livekit-client 2.26.1 sets `enabled = false` on the local camera
+  of mobile browsers when the page has been hidden for 5 s, and resumes only
+  tracks the SDK captured itself (by restarting them). Meety captures its own
+  tracks, so nothing resumed them.
+- **Fix:** the session sets `enabled = true` again on the camera it holds when
+  the page becomes visible; nothing new is captured.
+- **Evidence:** `LocalVideoTrack.handleAppVisibilityChanged` and
+  `LocalTrack.handleAppVisibilityChanged` in the pinned SDK; a unit test fails
+  without the fix. Real-device confirmation in manual M10.
+
 ## 2026-12-04 — A click on a meeting control hung in end-to-end tests
 
 - **Symptom:** the meeting-sounds test timed out on "Sounds: on" in 2 of 3

@@ -23,6 +23,7 @@ repeatably.
 | M7 | Device lost during a call | unplug the USB camera or microphone in use (or revoke the permission in the browser): the meeting continues, the device shows as off with "Your camera stopped" (or microphone), and no other device starts by itself; plugging it back in starts nothing until turned on |
 | M8 | Camera switch | phone: flip front/back with the camera on, the other side sees the change, the own picture is mirrored for the front camera only; computer with two cameras (also a built-in plus a USB camera): switch back and forth several times, the previous camera's light goes off each time; with a camera added or removed during the call the switch appears or disappears; turn the camera off right after pressing the switch (repeat a few times): every camera light goes off |
 | M9 | Pre-join switches | switch microphone and camera on before joining: one permission prompt (Chrome; Safari and Firefox may ask per device) after entering, both on; deny: the meeting continues with the explanation; after Leave and Rejoin the switches are off again |
+| M10 | Floating view | computer (Chrome or Edge): open it, switch to another program: the floating window stays on top, the other side's video moves and is heard; mute and turn the camera off from it (light off); start and stop a screen share from it (the browser's picker opens); close it: the meeting page shows the videos again, still in the meeting; open it and minimise the meeting window: video continues; Leave from it: devices released, the window closes. Phone (Chrome on Android, Safari): open it with another participant's camera on, switch to another app: their video stays visible and audible; return: your camera (if on) continues; record what the browser shows and whether the other side still receives your audio |
 
 ## Release checklist
 
@@ -42,6 +43,7 @@ release image, after `./verify.sh` passes.
 | Unplug or block the camera during a call: off with a message, nothing else starts (M7) | | | | | |
 | Switch cameras (front/back on phones, two cameras on a computer) (M8) | | | | | |
 | Pre-join switches on: devices on after entering; off again after Rejoin (M9) | | | | | |
+| Floating view: stays on top, controls work, closing it does not leave (M10) | | | | | |
 | Three people in one meeting see and hear each other | | | | | |
 | Leave and rejoin; last person leaves, the link later shows "not available" | | | | | |
 

@@ -6,6 +6,29 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Floating view: the meeting in a small window on top of other windows. In
+  Chrome and Edge on computers it shows one video and the controls
+  (microphone, camera, screen share, back to the meeting, leave); in browsers
+  with only a video player for this (Safari, Chrome on Android) it shows
+  another participant's video. Closing it does not leave the meeting; it never
+  turns on a device; sound stays in the meeting page. The button appears only
+  where the browser offers it.
+
+### Changed
+
+- The pipeline also publishes images for `feature/<name>` branches, as
+  `feature-<name>` in the project registry (not on Docker Hub), for trying a
+  branch on a test server.
+
+### Fixed
+
+- Phones: after Meety had been in the background for a few seconds, your
+  camera could stay black for everyone on return while the switch still showed
+  on (the media library pauses the picture in the background and does not
+  resume cameras Meety opens itself). It now continues when you return.
+
 ## [0.1.4] - 2026-12-05
 
 Robustness fixes for the camera, joining and the end of a meeting, found in
