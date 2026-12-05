@@ -1,8 +1,9 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { CloseIcon, ReturnIcon } from '../Icons';
 import type { TileView } from '../layout';
 import { Tile } from '../MeetingParts';
-import type { MediaRef, MeetingSession, MeetingSnapshot } from '../session';
+import type { MediaRef, MeetingSession, MeetingSnapshot, VideoPresentation } from '../session';
+import { croppedFeed, type CroppedFeed } from './videoFeed';
 
 /** The meeting in the floating window (Document Picture-in-Picture, computers): the other
  * participants' tiles one below the other, all as wide as the window, and two small buttons that
@@ -84,36 +85,70 @@ export function FloatingMeeting({
   );
 }
 
-/** The element the browser's video player shows (video Picture-in-Picture): kept out of sight
- * in the meeting page and attached to one remote video. It stays 1×1 pixel while the player is
- * closed, so it does not raise the video quality the meeting receives; while open it takes the
- * player's size, from which the media server chooses the quality. Muted: sound plays from the
- * meeting's own audio elements. */
+/** The element the browser's video player shows (video Picture-in-Picture), kept out of sight
+ * in the meeting page and fed with one remote video. Where the browser can (Chromium, also on
+ * Android) the video is cropped to 16:9 (`croppedFeed`): the player keeps one shape when it moves
+ * to another video and a portrait picture is not stretched; the media server is told the player's
+ * size and that it is visible, also while the page is hidden. Elsewhere the track is attached as
+ * it is; the element then stays 1×1 pixel while the player is closed (so it does not raise the
+ * video quality) and takes the player's size while open. Muted: sound plays from the meeting's
+ * own audio elements. */
 export function FloatingVideoSource({
   media,
+  name,
   videoRef,
 }: {
   media: MediaRef | null;
+  /** Whose video it is (a data attribute: the element itself is hidden from assistive technology). */
+  name: string | null;
   videoRef: RefObject<HTMLVideoElement | null>;
 }) {
+  const [cropping] = useState(canCrop);
+  const feed = useRef<CroppedFeed | null>(null);
+
+  // The cropped feed lives as long as the element.
   useEffect(() => {
     const element = videoRef.current;
-    return element && media ? media.attach(element) : undefined;
-  }, [media, videoRef]);
+    const created = cropping ? croppedFeed() : null;
+    if (!element || !created) return;
+    feed.current = created;
+    element.srcObject = new MediaStream([created.track]);
+    return () => {
+      feed.current = null;
+      created.stop();
+      element.srcObject = null;
+    };
+  }, [cropping, videoRef]);
 
   useEffect(() => {
     const element = videoRef.current;
-    if (!element) return;
-    let player: (EventTarget & { width: number; height: number }) | null = null;
+    if (!element || !media) return;
+    const current = feed.current;
+    if (current && media.source) {
+      const source = media.source;
+      current.setSource(source.track());
+      const view = playerView(element);
+      const stopReporting = source.observe(view);
+      return () => {
+        stopReporting();
+        current.setSource(null);
+      };
+    }
+    return media.attach(element);
+  }, [media, videoRef]);
+
+  // Without the cropped feed: the element takes the player's size while open.
+  useEffect(() => {
+    const element = videoRef.current;
+    if (!element || cropping) return;
+    let player: PlayerWindow | null = null;
     const fit = () => {
       if (!player) return;
       element.style.width = `${player.width}px`;
       element.style.height = `${player.height}px`;
     };
     const onEnter = (event: Event) => {
-      player =
-        (event as Event & { pictureInPictureWindow?: typeof player }).pictureInPictureWindow ??
-        null;
+      player = playerWindowOf(event);
       player?.addEventListener('resize', fit);
       fit();
     };
@@ -130,12 +165,13 @@ export function FloatingVideoSource({
       element.removeEventListener('leavepictureinpicture', onLeave);
       onLeave();
     };
-  }, [videoRef]);
+  }, [cropping, videoRef]);
 
   return (
     <video
       ref={videoRef}
       className="floating-source"
+      data-shows={name ?? undefined}
       autoPlay
       playsInline
       muted
@@ -143,4 +179,66 @@ export function FloatingVideoSource({
       tabIndex={-1}
     />
   );
+}
+
+type PlayerWindow = EventTarget & { width: number; height: number };
+
+function playerWindowOf(event: Event): PlayerWindow | null {
+  return (
+    (event as Event & { pictureInPictureWindow?: PlayerWindow }).pictureInPictureWindow ?? null
+  );
+}
+
+function canCrop(): boolean {
+  const apis = window as unknown as Record<string, unknown>;
+  return !!apis.MediaStreamTrackProcessor && !!apis.MediaStreamTrackGenerator && !!apis.VideoFrame;
+}
+
+/** The player as a view of the remote video for the media server's quality selection: visible
+ * while it is the browser's floating player (also while the page is hidden), at the player's
+ * size; invisible and 0×0 while closed. */
+function playerView(element: HTMLVideoElement): VideoPresentation {
+  let player: PlayerWindow | null = null;
+  const shown = () => element.ownerDocument.pictureInPictureElement === element;
+  const view: VideoPresentation = {
+    element,
+    visibilityChangedAt: 0,
+    width: () => player?.width ?? 0,
+    height: () => player?.height ?? 0,
+    get visible() {
+      return shown();
+    },
+    get pictureInPicture() {
+      return shown();
+    },
+    observe() {
+      element.addEventListener('enterpictureinpicture', onEnter);
+      element.addEventListener('leavepictureinpicture', onLeave);
+    },
+    stopObserving() {
+      element.removeEventListener('enterpictureinpicture', onEnter);
+      element.removeEventListener('leavepictureinpicture', onLeave);
+      player?.removeEventListener('resize', onResize);
+      player = null;
+    },
+  };
+  function onResize() {
+    view.handleResize?.();
+  }
+  function changed() {
+    view.visibilityChangedAt = Date.now();
+    view.handleVisibilityChanged?.();
+    view.handleResize?.();
+  }
+  function onEnter(event: Event) {
+    player = playerWindowOf(event);
+    player?.addEventListener('resize', onResize);
+    changed();
+  }
+  function onLeave() {
+    player?.removeEventListener('resize', onResize);
+    player = null;
+    changed();
+  }
+  return view;
 }

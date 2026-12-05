@@ -26,6 +26,31 @@ export interface MediaRef {
   attach(element: HTMLMediaElement): () => void;
   /** Stable id for React keys and change detection. */
   id: string;
+  /** Remote video only: the raw track, for a view that shows it its own way (the floating
+   * player's cropped picture), and a way to report that view's size and visibility to the media
+   * server's quality selection. */
+  source?: VideoSource;
+}
+
+export interface VideoSource {
+  track(): MediaStreamTrack;
+  /** Reports a view the track is shown in; returns the function that stops reporting it. */
+  observe(view: VideoPresentation): () => void;
+}
+
+/** A view of a remote video that is not the track attached to an element (the SDK's own
+ * "element info" contract: size in CSS pixels and visibility, with change callbacks it sets). */
+export interface VideoPresentation {
+  element: object;
+  width(): number;
+  height(): number;
+  readonly visible: boolean;
+  readonly pictureInPicture: boolean;
+  visibilityChangedAt: number | undefined;
+  handleResize?: () => void;
+  handleVisibilityChanged?: () => void;
+  observe(): void;
+  stopObserving(): void;
 }
 
 export interface ParticipantView {

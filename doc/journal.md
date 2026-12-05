@@ -3,6 +3,26 @@
 Problems met while building and running Meety, newest first: symptom, cause,
 fix, evidence. Read it before debugging something similar.
 
+## 2026-12-05 — Phone floating player: stretched portrait video, enlarged tile ignored
+
+- **Symptom (owner, Android):** the video player showed a portrait camera
+  stretched wide, and showed the first participant although another one was
+  enlarged in the page.
+- **Cause:** the player kept the video it opened with while open (a design
+  choice to avoid jumping), so enlarging someone later had no effect; and it
+  played each remote track at its own shape, so the player's shape followed
+  whichever video it opened with or changed while open.
+- **Fix:** the player follows the enlarged tile while open; where the browser
+  offers the video frame functions, it plays one generated track cut to 16:9
+  from the chosen video, so its shape never changes. Gotcha met on the way:
+  Chromium's simulated camera already sends 16:9 for Meety's 1280x720 request,
+  so an aspect check against it passes without any crop; the end-to-end test
+  gives the other visitor a drawn 360x640 camera instead.
+- **Evidence:** unit tests (tile choice, crop rectangle); the end-to-end
+  check gets 16:9 with the crop and fails (0.5625) with it turned off; a
+  three-person end-to-end test sees the open player change to the enlarged
+  participant.
+
 ## 2026-12-05 — A replaced floating window closed without telling
 
 - **Symptom:** in a probe with Playwright's Chromium, a second

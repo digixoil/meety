@@ -2,10 +2,11 @@ import { expect, test, type Page } from '@playwright/test';
 import { enterMeeting, expectRemoteAudio, joinFromLink, media, newVisitor, startMeeting } from './helpers';
 
 /** Two people in a meeting; the second has camera and microphone on. */
-async function meetingWithBob(browser: import('@playwright/test').Browser, aliceInit?: () => void) {
+async function meetingWithBob(browser: import('@playwright/test').Browser, aliceInit?: () => void, bobInit?: () => void) {
   const alice = await newVisitor(browser);
   if (aliceInit) await alice.context.addInitScript(aliceInit);
   const bob = await newVisitor(browser);
+  if (bobInit) await bob.context.addInitScript(bobInit);
   const url = await startMeeting(alice.page, 'Alice');
   await enterMeeting(alice.page);
   await joinFromLink(bob.page, url, 'Bob');
@@ -109,10 +110,36 @@ test('Floating view: the window closes when the meeting page goes back to the st
 });
 
 test("Floating view without the window API: the browser's video player shows Bob; it closes when his video ends", async ({ browser }) => {
-  // As in browsers with only the video player (Safari, Chrome on Android).
-  const { alice, bob } = await meetingWithBob(browser, () => {
-    Reflect.deleteProperty(window, 'documentPictureInPicture');
-  });
+  // As in browsers with only the video player (Safari, Chrome on Android); Bob's camera is
+  // portrait, as a phone held upright.
+  const { alice, bob } = await meetingWithBob(
+    browser,
+    () => {
+      Reflect.deleteProperty(window, 'documentPictureInPicture');
+    },
+    () => {
+      // A drawn 360x640 camera; the microphone stays the simulated one.
+      const devices = navigator.mediaDevices;
+      const getUserMedia = devices.getUserMedia.bind(devices);
+      Object.defineProperty(devices, 'getUserMedia', {
+        configurable: true,
+        value: async (constraints?: MediaStreamConstraints) => {
+          if (!constraints?.video) return getUserMedia(constraints);
+          const canvas = document.createElement('canvas');
+          canvas.width = 360;
+          canvas.height = 640;
+          const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+          setInterval(() => {
+            context.fillStyle = '#1d4ed8';
+            context.fillRect(0, 0, 360, 640);
+            context.fillStyle = '#fff';
+            context.fillText(String(performance.now()), 20, 40);
+          }, 100);
+          return canvas.captureStream(10);
+        },
+      });
+    },
+  );
   const pages = alice.context.pages().length;
 
   await alice.page.getByRole('toolbar', { name: 'Meeting controls' }).hover();
@@ -125,7 +152,12 @@ test("Floating view without the window API: the browser's video player shows Bob
       return element instanceof HTMLVideoElement && element.classList.contains('floating-source');
     });
   expect(await shown()).toBe(true);
-  await frames(alice.page.locator('video.floating-source'));
+  const player = alice.page.locator('video.floating-source');
+  await frames(player);
+  // Cropped to 16:9 from Bob's portrait camera (not stretched), so every video fills the player
+  // the same way.
+  const aspect = () => player.evaluate((element: HTMLVideoElement) => element.videoWidth / element.videoHeight);
+  await expect.poll(aspect).toBeCloseTo(16 / 9, 1);
   // The page keeps its tiles; no extra window.
   await expect(alice.page.getByRole('list', { name: 'Participants' })).toBeVisible();
   expect(alice.context.pages().length).toBe(pages);
@@ -139,16 +171,24 @@ test("Floating view without the window API: the browser's video player shows Bob
   await bob.context.close();
 });
 
-test('Floating view button: the eight controls keep one row on a phone-width window', async ({ browser }) => {
+test('Phone-width window: the eight controls keep one row across the whole width', async ({ browser }) => {
   const { context, page } = await newVisitor(browser);
   await page.setViewportSize({ width: 390, height: 844 });
   await startMeeting(page, 'Alice');
   await enterMeeting(page);
 
-  const buttons = page.getByRole('toolbar', { name: 'Meeting controls' }).getByRole('button');
+  const toolbar = page.getByRole('toolbar', { name: 'Meeting controls' });
+  const buttons = toolbar.getByRole('button');
   await expect(buttons).toHaveCount(8);
-  const tops = await buttons.evaluateAll((elements) => elements.map((element) => Math.round(element.getBoundingClientRect().top)));
-  expect(new Set(tops).size).toBe(1);
+  const boxes = await buttons.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON() as DOMRect));
+  expect(new Set(boxes.map((box) => Math.round(box.top))).size).toBe(1);
+  // Edge to edge: the bar spans the screen, the buttons share it as large touch targets.
+  const bar = await toolbar.boundingBox();
+  expect(bar?.width).toBeGreaterThan(370);
+  for (const box of boxes) {
+    expect(box.width).toBeGreaterThanOrEqual(42);
+    expect(box.height).toBeGreaterThanOrEqual(46);
+  }
   await context.close();
 });
 
@@ -191,4 +231,34 @@ test('Phone in the background: after 5 s the others see the initials instead of 
 
   await alice.context.close();
   await bob.context.close();
+});
+
+test("Floating view without the window API: the video player follows the participant maximized in the page", async ({ browser }) => {
+  const { alice, bob } = await meetingWithBob(browser, () => {
+    Reflect.deleteProperty(window, 'documentPictureInPicture');
+  });
+  const cid = await newVisitor(browser);
+  await joinFromLink(cid.page, alice.page.url(), 'Cid');
+  await enterMeeting(cid.page);
+  await cid.page.getByRole('button', { name: 'Camera: off' }).click();
+  await expect(alice.page.getByLabel('Video of Cid', { exact: true })).toBeVisible();
+
+  // The player is open with Bob's video (the first).
+  await alice.page.getByRole('toolbar', { name: 'Meeting controls' }).hover();
+  await alice.page.getByRole('button', { name: 'Floating view' }).click();
+  const player = alice.page.locator('video.floating-source');
+  await frames(player);
+  const shownTrack = () =>
+    player.getAttribute('data-shows');
+  await expect.poll(shownTrack).toBe('Bob');
+
+  // Maximizing Cid in the page moves the open player to Cid, without closing it.
+  await alice.page.getByRole('button', { name: 'Focus Cid' }).click();
+  await expect.poll(shownTrack).toBe('Cid');
+  expect(await alice.page.evaluate(() => document.pictureInPictureElement?.classList.contains('floating-source'))).toBe(true);
+  await frames(player);
+
+  await alice.context.close();
+  await bob.context.close();
+  await cid.context.close();
 });

@@ -799,26 +799,31 @@ html.meety-full-view body {
 }
 
 @media (max-width: 40rem) {
-  /* Narrow windows: smaller round buttons so the controls stay on one row. */
-  .icon-button {
-    width: 2.625rem;
-    height: 2.625rem;
-  }
-
+  /* Phones: the bar spans the screen edge to edge and the buttons share its width, as large
+     touch targets (rounded rectangles, up to 4.5rem wide), one row for up to eight. */
   .controls {
-    gap: 0.375rem;
-    padding: 0.5rem;
-  }
-
-  /* With the floating view button there are eight: a little smaller still, so they keep one
-     row on a 390 px wide phone. */
-  .controls:has(> .icon-button:nth-of-type(8)) {
+    flex-wrap: nowrap;
+    justify-content: space-evenly;
     gap: 0.25rem;
+    padding: 0.375rem;
+    padding-bottom: calc(0.375rem + env(safe-area-inset-bottom, 0px));
   }
 
-  .controls:has(> .icon-button:nth-of-type(8)) > .icon-button {
-    width: 2.375rem;
-    height: 2.375rem;
+  .controls > .icon-button {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 4.5rem;
+    width: auto;
+    height: 3rem;
+    border-radius: 0.875rem;
+  }
+
+  .full-view .controls {
+    left: 0.375rem;
+    right: 0.375rem;
+    bottom: 0.375rem;
+    width: auto;
+    max-width: none;
   }
 }
 
@@ -849,8 +854,8 @@ html.meety-full-view body {
 
   /* The control bar spans most of a phone's width: keep the caption above it. */
   .full-view .stage-main .tile-name {
-    /* bar: 2.625rem buttons + 2 x 0.5rem padding + 1rem offset = 4.625rem */
-    bottom: 5.25rem;
+    /* bar: 3rem buttons + 2 x 0.375rem padding + 0.375rem offset (+ safe area) */
+    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
   }
 }
 

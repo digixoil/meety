@@ -288,10 +288,19 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   close). The meeting's controls stay in the page, which shows a placeholder
   instead of its tiles, so there is one set of video elements. Elsewhere, if
   the browser offers video Picture-in-Picture, an out-of-sight video element
-  attached to one remote video (the tile focused in the page, else the first
-  remote video) goes into the browser's player; it is 1×1 while closed (the SDK
-  requests video quality from the element's size) and takes the player's size
-  while open, and it keeps its video while that exists. Automatic entry: while
+  attached to one remote video (the tile focused in the page, also while the
+  player is open; else the video shown before while it exists; else the first
+  remote video) goes into the browser's player. Where the browser offers
+  `MediaStreamTrackProcessor`, `MediaStreamTrackGenerator` and `VideoFrame`,
+  the element plays one generated track for its whole life: frames of a clone
+  of the chosen remote track, cropped to 16:9 around the centre
+  (`floating/videoFeed.ts`), so the player never changes shape between
+  videos and portrait cameras are not stretched; switching videos swaps the
+  input only. The remote track is then observed through the SDK's element
+  info interface with the player's window size (visible while in the player),
+  so quality follows the player. Without those functions the remote track is
+  attached directly: the element is 1×1 while closed (the SDK requests video
+  quality from the element's size) and takes the player's size while open. Automatic entry: while
   a meeting runs, a Media Session `enterpictureinpicture` handler opens the
   floating view when the browser calls it (Chrome on computers when switching
   tabs or programs during a call; registered in a `try`, removed at the end).

@@ -8,19 +8,19 @@ export function floatingTiles(tiles: TileView[]): TileView[] {
 }
 
 /** The video the browser's video player shows (phones, Safari): the tile maximized in the
- * meeting view when it is another participant's video, else the first video of another
- * participant. While the player is open (`locked`) the video it shows stays as long as it
- * exists: a change of video can close the player or need another tap in some browsers. */
+ * meeting view when it is another participant's video, also while the player is open (it
+ * follows the choice); else the video shown before while it still exists (no jumping); else the
+ * first video of another participant. */
 export function floatingVideo(
   tiles: TileView[],
   focused: string | null,
   previous: string | null,
-  locked: boolean,
 ): TileView | null {
   const videos = tiles.filter((tile) => !tile.participant.isLocal && tile.media);
-  if (locked) {
-    const kept = videos.find((tile) => tile.key === previous);
-    if (kept) return kept;
-  }
-  return videos.find((tile) => tile.key === focused) ?? videos[0] ?? null;
+  return (
+    videos.find((tile) => tile.key === focused) ??
+    videos.find((tile) => tile.key === previous) ??
+    videos[0] ??
+    null
+  );
 }

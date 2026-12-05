@@ -109,7 +109,7 @@ export function MeetingView({
   const floatingOpen = floating.phase === 'open';
   // The video in the browser's player, kept between renders (render-time update of own state).
   const [videoKey, setVideoKey] = useState<string | null>(null);
-  const videoTile = floatingVideo(tiles, focused, videoKey, floatingOpen);
+  const videoTile = floatingVideo(tiles, focused, videoKey);
   if ((videoTile?.key ?? null) !== videoKey) setVideoKey(videoTile?.key ?? null);
 
   // The page behind must not scroll while the meeting covers it.
@@ -288,7 +288,11 @@ export function MeetingView({
         <AudioSink key={media.id} media={media} />
       ))}
       {floating.support === 'video' && (
-        <FloatingVideoSource media={videoTile?.media ?? null} videoRef={floating.videoRef} />
+        <FloatingVideoSource
+          media={videoTile?.media ?? null}
+          name={videoTile?.participant.name ?? null}
+          videoRef={floating.videoRef}
+        />
       )}
       {floating.container &&
         createPortal(

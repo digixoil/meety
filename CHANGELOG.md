@@ -13,12 +13,16 @@ All notable changes are recorded here. The format follows
   other, with Back to the meeting and Close on hover; Chrome also opens it by
   itself when you switch away during a call. In browsers with only a video
   player for this (Chrome on Android, Safari) it shows one other
-  participant's video (the enlarged one, else the first). Closing it does not
+  participant's video: the one enlarged in the meeting, also when you enlarge
+  another while it is open (else the first), cut to the same wide shape for
+  every video, so a portrait phone camera is not stretched. Closing it does not
   leave the meeting; it never turns on a device; sound stays in the meeting
   page. The button appears only where the browser offers it.
 
 ### Changed
 
+- Phones: the meeting controls span the width of the screen, as larger
+  buttons.
 - The pipeline also publishes images for `feature/<name>` branches, as
   `feature-<name>` in the project registry (not on Docker Hub), for trying a
   branch on a test server.

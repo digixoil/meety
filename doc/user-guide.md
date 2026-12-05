@@ -129,8 +129,12 @@ others. The button is there only in browsers that offer it.
   to allow this). It closes again when you come back.
 - In browsers with only a video player for this (for example Chrome on
   Android, Safari), the floating view shows one other participant's video:
-  the one you enlarged in the meeting, or else the first one. It needs
-  someone else's video; with no video, the button tells you so.
+  the one you enlarged in the meeting, or else the first one. Enlarge another
+  participant while it is open and it changes to them. Every video is cut to
+  the same wide shape, so a phone camera held upright fills the picture
+  instead of being stretched (browsers without the needed video functions
+  show the video uncut). It needs someone else's video; with no video, the
+  button tells you so.
 
 Closing the floating window does not leave the meeting. The floating view
 closes by itself when the meeting ends. Sound always plays from the meeting
