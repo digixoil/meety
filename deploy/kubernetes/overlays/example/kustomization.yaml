@@ -68,7 +68,13 @@ patches:
         path: /metadata/annotations
         value:
           cert-manager.io/cluster-issuer: letsencrypt
-  # Namespace of the ingress controller: it may reach LiveKit signaling (k3s: kube-system).
+  # Namespace of the ingress controller (k3s: kube-system): only it may reach the app, and it may
+  # reach LiveKit signaling. Set the same value in both.
+  - target: { kind: NetworkPolicy, name: meety }
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0/from/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: kube-system
   - target: { kind: NetworkPolicy, name: livekit }
     patch: |-
       - op: replace

@@ -30,10 +30,15 @@ warn() { printf 'WARN  %s\n' "$1"; warns=$((warns + 1)); }
 names=("$meet" "$rtc"); [ -n "$turn" ] && names+=("$turn")
 
 echo "== DNS"
+addresses=()
 for name in "${names[@]}"; do
   address="$(getent ahostsv4 "$name" | awk 'NR==1 {print $1}')"
   [ -n "$address" ] && pass "$name -> $address" || fail "$name does not resolve"
+  addresses+=("$address")
 done
+if [ "$(printf '%s\n' "${addresses[@]}" | grep . | sort -u | wc -l)" -gt 1 ]; then
+  echo "INFO  the names resolve to different addresses (fine for split DNS; client addresses in tests may differ)"
+fi
 
 echo "== certificates"
 for name in "${names[@]}"; do

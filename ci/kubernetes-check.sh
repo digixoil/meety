@@ -2,8 +2,9 @@
 # Renders the Kubernetes example (deploy/kubernetes/overlays/example) with its committed
 # *.example files, with and without the TURN/TLS component, and validates the result and the
 # cluster-side settings against the Kubernetes, Traefik and k3s schemas. Also checks that the
-# overlay's image tag reaches the app and that LiveKit's advertised media ports equal the
-# hostPort numbers. Needs kubectl and kubeconform (the alpine/k8s image has both) and network
+# overlay's image tag reaches the app, that both network policies name the ingress controller's
+# namespace (no placeholder left), and that LiveKit's advertised media ports equal the hostPort
+# numbers. Needs kubectl and kubeconform (the alpine/k8s image has both) and network
 # access for the schemas. Never contacts a cluster.
 #
 # POSIX sh. Usage: sh ci/kubernetes-check.sh
@@ -53,6 +54,18 @@ if kubectl kustomize "$overlay" | grep -q 'image: registry.digixoil.se/meety:9.9
   echo "ok    the overlay's image tag reaches the app Deployment"
 else
   echo "FAIL  the overlay's image tag does not reach the app Deployment"
+  failed=1
+fi
+
+# Both network policies must name the ingress controller's namespace; a placeholder left in
+# would shut the app (and LiveKit signaling) off from the ingress.
+if grep -q 'INGRESS_NAMESPACE' "$work/example.yaml"; then
+  echo "FAIL  a network policy still names INGRESS_NAMESPACE (set it in the overlay's patches)"
+  failed=1
+elif [ "$(grep -c 'kubernetes.io/metadata.name: kube-system' "$work/example.yaml")" -ge 2 ]; then
+  echo "ok    the app and LiveKit network policies admit the ingress namespace"
+else
+  echo "FAIL  the app or LiveKit network policy does not admit the ingress namespace"
   failed=1
 fi
 

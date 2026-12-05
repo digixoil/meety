@@ -329,8 +329,8 @@ install, checks, upgrade and rollback.
 How it differs from Compose:
 
 - Signaling goes through the ingress on `/rtc` only. The LiveKit management
-  API is not routed, and network policies limit who reaches it inside the
-  cluster.
+  API is not routed. Network policies admit only the ingress controller's
+  namespace to the app, and only it and the app to LiveKit signaling.
 - LiveKit's media ports are `hostPort`s on the node labelled `meety.media=true`.
   Forward them to that node; the namespace therefore enforces the `privileged`
   Pod Security profile.

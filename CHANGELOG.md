@@ -6,6 +6,16 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Kubernetes example: the app's port 8080 now accepts connections only from
+  the ingress controller's namespace (any other pod could claim a client
+  address). Existing overlays must set that namespace in the new `meety`
+  network policy patch, as for the `livekit` policy; `ci/kubernetes-check.sh`
+  fails on a left-over placeholder.
+- `verify.sh` (Kubernetes) notes when the host names resolve to different
+  addresses.
+
 ## [0.1.6] - 2026-12-05
 
 Server hardening: bounded work, stricter checks of LiveKit's answers and of

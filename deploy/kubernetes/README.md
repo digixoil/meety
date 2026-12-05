@@ -47,12 +47,29 @@ deploy/kubernetes/
 - **Network policies:**
   - LiveKit signaling and its management API accept connections only from the
     app and the ingress controller's namespace. Its media ports are open.
-  - The app's port 8080 accepts connections from anywhere in the cluster.
-    Since the pod network is a trusted proxy network
-    (`Meety__Proxy__TrustedNetworks__0`), any pod could claim a client
-    address and dodge the per-address limits. On a shared cluster, add a
-    `from:` with the ingress controller's namespace to the `meety` policy
-    and check that the kubelet's probes still pass.
+  - The app's port 8080 accepts connections only from the ingress
+    controller's namespace. The pod network is a trusted proxy network
+    (`Meety__Proxy__TrustedNetworks__0`), so any other pod could claim a
+    client address and dodge the per-address limits. The kubelet's probes
+    come from the node and are admitted by the network plugin (tested on
+    k3s v1.37 with kube-router: probes pass, no restarts). Set the
+    controller's namespace in both patches of the overlay; a controller on
+    the host network arrives with node addresses and needs an `ipBlock`
+    instead. Check it after installing ([Install](#install)). The rule, as
+    rendered:
+
+    ```yaml
+    spec:
+      podSelector: {matchLabels: {app.kubernetes.io/name: meety}}
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kube-system   # your controller's namespace
+          ports:
+            - port: 8080
+    ```
   - The policies take effect only if the network plugin enforces them (k3s
     does by default).
 - **Pod Security:** the namespace enforces `privileged`, because the
@@ -164,11 +181,16 @@ Traefik sees the pod gateway (k3s: `10.42.0.1`).
 - **Condition:** every connection that reaches Traefik through that NAT is
   now trusted. Traefik's ports must therefore be reachable only through the
   edge, from the internet and from the LAN. Check from another machine that
-  the node's Traefik ports (its LoadBalancer or NodePorts) do not answer.
-- Processes and containers on that host itself arrive the same way. They can
-  choose the address Meety sees, and they share one rate-limit budget. That
-  is acceptable when the host is yours; it is why a deployment check run on
-  the host counts against one shared address.
+  the node's Traefik ports (its LoadBalancer or NodePorts) do not answer, or
+  that a forged `X-Forwarded-For` is dropped (the controller logs the real
+  address).
+- **Local processes and containers on the node** arrive the same way, with
+  the gateway address, so "only through the edge" cannot cover them. They
+  can choose the address Meety sees, and they share one rate-limit budget.
+  That is acceptable when the host is yours; it is why a deployment check
+  run on the host counts against one shared address. Tested on k3s with a
+  forged `X-Forwarded-For`: from the internet not reachable (no port
+  forwarding), from the LAN dropped, from the node itself accepted.
 
 To see what arrives, run `traefik/whoami` behind the same ingress for a
 moment. Its `X-Forwarded-For` should end with the visitor's address (scenario
@@ -199,6 +221,17 @@ kubectl -n meety rollout status deploy/livekit
 kubectl -n meety rollout status deploy/meety
 ```
 
+Check the network policies: a pod in another namespace must time out
+(curl prints `000`), a pod in the ingress controller's namespace must get
+`Healthy`:
+
+```sh
+kubectl run np-test -n default --rm -i --restart=Never --image=curlimages/curl -- \
+  curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://meety.meety:8080/health/live
+kubectl run np-test -n kube-system --rm -i --restart=Never --image=curlimages/curl -- \
+  curl -s -m 5 http://meety.meety:8080/health/live    # your controller's namespace
+```
+
 The files `secrets.properties` and `livekit.yaml` are ignored by git; keep
 them out of version control, or replace the generators with a secrets tool
 (Sealed Secrets, External Secrets, SOPS).
@@ -211,7 +244,7 @@ Settings to check:
 | Trusted proxies | `config.properties` | every proxy hop: the ingress controller's pod network (k3s: `10.42.0.0/16`), plus the edge proxy in scenario B ([Client addresses](#client-addresses)) |
 | Image | `kustomization.yaml` `images:` | the release tag; `newName` for another registry |
 | Ingress class, TLS issuer | `kustomization.yaml` patches | your controller and cert-manager issuer (scenario B: no TLS in the cluster) |
-| Ingress controller namespace | `kustomization.yaml` patches | where its pods run (k3s: `kube-system`) |
+| Ingress controller namespace | `kustomization.yaml`, both network policy patches | where its pods run (k3s: `kube-system`) |
 | Public media address | `livekit.yaml` | `use_external_ip: true` finds it with STUN; on a LAN-only cluster set `node_ip` |
 | Creation code | `secrets.properties` | at least 8 characters before the address is shared |
 
