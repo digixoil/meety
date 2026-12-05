@@ -6,11 +6,31 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
-Server hardening. No setting changes are needed, except: the development
-LiveKit secret of the local presets is now refused for any address other than
-this computer, and URLs with a path, user name or password in
-`Meety:LiveKit:ApiUrl` (or a query in `Meety:LiveKit:PublicUrl`) stop the app
-at startup.
+## [0.1.6] - 2026-12-05
+
+Server hardening: bounded work, stricter checks of LiveKit's answers and of
+the settings, and a readiness check that proves the LiveKit credentials. No
+user-visible features.
+
+Upgrading: set `MEETY_VERSION=0.1.6` (Kubernetes: `newTag` in the overlay);
+also on Docker Hub as `docker.io/russlank/meety:0.1.6`. No new settings.
+Before upgrading, check that the settings pass the stricter validation; the
+app now refuses to start (naming the setting, never its value) when:
+
+- the LiveKit secret is the development secret of the local presets
+  (`meety-dev-secret-not-for-production-use-0001`) and `MEETY_PUBLIC_BASE_URL`
+  is not on this computer (`localhost`, `*.localhost`, loopback);
+- `Meety:LiveKit:ApiUrl` has a path, query, fragment, user name or password
+  (use an origin such as `http://livekit:7880`);
+- `MEETY_LIVEKIT_PUBLIC_URL` has a query, fragment, user name or password, or
+  uses `ws://` while `MEETY_PUBLIC_BASE_URL` uses `https://`;
+- `MEETY_PUBLIC_BASE_URL` has a user name or password.
+
+`/health/ready` now answers 503 when LiveKit rejects the app's key or secret
+(before, it only checked that LiveKit answered): monitoring that watches it
+can turn red after the upgrade where the credentials were wrong all along.
+The Kubernetes example routes on `/health/live` and is unaffected. The new
+answers 503 `urn:meety:server-busy` and 413 need no client changes.
 
 ### Changed
 
@@ -32,6 +52,36 @@ at startup.
 - Simultaneous wrong creation codes from one address could get a few more
   tries than allowed.
 - Request bodies sent without a declared length (HTTP/2) are read correctly.
+
+### Known limitations
+
+- Anyone with a link can join while the meeting exists: no host, waiting room
+  or removal of participants. The test meeting's link does not expire while
+  it is set.
+- No end-to-end encryption: the media server can read the media it forwards.
+- One app instance per deployment: rate limits, the bound on requests in
+  progress and the meeting cap are exact only within one instance.
+- Readiness proves that LiveKit's room API accepts the credentials, not that
+  media or TURN reach visitors; `verify.sh` and real calls check those.
+- A meeting whose creation answer was lost and that LiveKit creates later
+  stays empty and counts against the meeting cap until LiveKit removes it
+  (empty timeout, 5 minutes by default).
+- Kubernetes example: the app's port accepts connections from every pod in
+  the cluster, and the pod network is trusted for client addresses; on a
+  shared cluster, narrow the `meety` network policy to the ingress namespace
+  ([Kubernetes README](deploy/kubernetes/README.md)).
+- Floating view: the window with the participants needs Chrome or Edge on a
+  computer; elsewhere the browser's video player shows only the Meety sign.
+  On one Samsung phone the player showed black (a fix is included; not yet
+  confirmed on that phone). Not yet tested on iOS Safari.
+- Not yet checked on real devices: a device that stops by itself and the
+  pre-join prompts on Safari and Firefox ([manual-testing.md](doc/manual-testing.md),
+  M7, M9). Not yet tested: iOS Safari in the release checklist, and a network
+  that blocks UDP.
+- Bandwidth figures in the documentation are estimates; no load test yet.
+- Two people joining the last free place within about 3 seconds can both
+  pass the "meeting full" check; the second is then refused by LiveKit with a
+  general message.
 
 ## [0.1.5] - 2026-12-05
 
@@ -408,7 +458,8 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/russlank/meety/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/russlank/meety/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/russlank/meety/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/russlank/meety/compare/v0.1.2...v0.1.3
