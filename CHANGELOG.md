@@ -6,6 +6,16 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-05
+
+The floating view, a fixed-link test meeting for testing, and phone camera
+fixes in the background.
+
+Upgrading: no required setting changes. Set `MEETY_VERSION=0.1.5`
+(Kubernetes: `newTag` in the overlay); also on Docker Hub as
+`docker.io/russlank/meety:0.1.5`. New optional setting
+`MEETY_TEST_MEETING_KEY` (testing only; leave it empty on servers people use).
+
 ### Added
 
 - Floating view: the meeting in a small window on top of other windows. In
@@ -50,6 +60,26 @@ All notable changes are recorded here. The format follows
   see your initials while you are away, and the camera continues when you
   return, also when you come back or leave again quickly, switch cameras or
   turn the camera off at that moment.
+
+### Known limitations
+
+- Anyone with a link can join while the meeting exists: no host, waiting room
+  or removal of participants. The test meeting's link does not expire while
+  it is set.
+- No end-to-end encryption: the media server can read the media it forwards.
+- One app instance per deployment; rate limits are per instance.
+- Floating view: the window with the participants needs Chrome or Edge on a
+  computer; elsewhere the browser's video player shows only the Meety sign.
+  On one Samsung phone the player showed black (a fix is included; not yet
+  confirmed on that phone). Not yet tested on iOS Safari.
+- Not yet checked on real devices: a device that stops by itself and the
+  pre-join prompts on Safari and Firefox ([manual-testing.md](doc/manual-testing.md),
+  M7, M9). Not yet tested: iOS Safari in the release checklist, and a network
+  that blocks UDP.
+- Bandwidth figures in the documentation are estimates; no load test yet.
+- Two people joining the last free place within about 3 seconds can both
+  pass the "meeting full" check; the second is then refused by LiveKit with a
+  general message.
 
 ## [0.1.4] - 2026-12-05
 
@@ -351,7 +381,8 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/russlank/meety/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/russlank/meety/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/russlank/meety/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/russlank/meety/compare/v0.1.1...v0.1.2
