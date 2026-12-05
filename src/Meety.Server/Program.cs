@@ -5,6 +5,8 @@ using Meety.Server.Hosting;
 using Meety.Server.Identity;
 using Meety.Server.Media;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.Options;
@@ -16,34 +18,36 @@ if (HealthProbe.IsRequested(args))
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-// Settings: bound, validated at startup; the host refuses to start with a clear message.
+// Settings: bound and validated once; the host refuses to start with a clear message. Everything
+// below reads this one validated snapshot (no live reload).
 builder.Services.AddSingleton<IValidateOptions<MeetyOptions>, MeetyOptionsValidator>();
 builder.Services.AddOptions<MeetyOptions>()
     .Bind(builder.Configuration.GetSection(MeetyOptions.SectionName))
     .ValidateOnStart();
-MeetyOptions settings = builder.Configuration.GetSection(MeetyOptions.SectionName).Get<MeetyOptions>() ?? new MeetyOptions();
 
 // Data Protection protects the display-name cookie; the key ring must survive container recreation.
-IDataProtectionBuilder dataProtection = builder.Services.AddDataProtection().SetApplicationName("Meety");
-if (!string.IsNullOrWhiteSpace(settings.DataProtection.KeysPath))
+builder.Services.AddDataProtection().SetApplicationName("Meety");
+builder.Services.AddOptions<KeyManagementOptions>().Configure<IOptions<MeetyOptions>, ILoggerFactory>((keys, meety, loggers) =>
 {
-    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(settings.DataProtection.KeysPath));
-}
+    if (!string.IsNullOrWhiteSpace(meety.Value.DataProtection.KeysPath))
+    {
+        keys.XmlRepository = new FileSystemXmlRepository(new DirectoryInfo(meety.Value.DataProtection.KeysPath), loggers);
+    }
+});
 
 // Forwarded headers are trusted only from configured proxy networks (plus loopback). The chain is
 // walked from the right for as long as each hop is a trusted proxy, so the visitor's address is
 // found behind several proxies (an edge proxy in front of a cluster's ingress controller); the
 // first untrusted address is the client, and anything a visitor adds to the left of it is ignored.
-builder.Services.Configure<ForwardedHeadersOptions>(options =>
+// Trust only networks that hold nothing but those proxies, and keep the app's port reachable only
+// through them: anything else inside a trusted network can claim any client address.
+builder.Services.AddOptions<ForwardedHeadersOptions>().Configure<IOptions<MeetyOptions>>((forwarded, meety) =>
 {
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.ForwardLimit = null;
-    foreach (string network in settings.Proxy.TrustedNetworks)
+    forwarded.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    forwarded.ForwardLimit = null;
+    foreach (string network in meety.Value.Proxy.TrustedNetworks)
     {
-        if (System.Net.IPNetwork.TryParse(network, out System.Net.IPNetwork parsed))
-        {
-            options.KnownIPNetworks.Add(parsed);
-        }
+        forwarded.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
     }
 });
 
@@ -52,17 +56,36 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<VisitorIdentity>();
 builder.Services.AddSingleton<LiveKitAccessTokens>();
 builder.Services.AddSingleton<CreationCodeGuard>();
-builder.Services.AddSingleton<RoomCreationGate>();
+builder.Services.AddSingleton(_ => new RoomCreationGate());
+builder.Services.AddTransient<RoomCreationCoordinator>();
+builder.Services.AddSingleton(_ => new UpstreamAdmission());
 builder.Services.AddSingleton<TestMeeting>();
-builder.Services.AddMeetyRateLimits(settings.Abuse);
-builder.Services.AddHttpClient<ILiveKitRooms, LiveKitRoomClient>(LiveKitRoomClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(5));
-builder.Services.AddHttpClient(LiveKitHealthCheck.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(3));
+builder.Services.AddMeetyRateLimits();
+
+// LiveKit is a private service: no redirects are followed (an answer from elsewhere is a failure)
+// and answers are size-bounded.
+builder.Services.AddHttpClient<ILiveKitRooms, LiveKitRoomClient>(LiveKitRoomClient.HttpClientName, client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(5);
+        client.MaxResponseContentBufferSize = LiveKitRoomClient.MaxResponseBytes;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient(LiveKitHealthCheck.HttpClientName, client =>
+    {
+        client.Timeout = TimeSpan.FromSeconds(3);
+        client.MaxResponseContentBufferSize = LiveKitRoomClient.MaxResponseBytes;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<LiveKitHealthCheck>();
 builder.Services.AddHealthChecks()
     .AddCheck<LiveKitHealthCheck>("livekit", tags: [DiagnosticsEndpoints.ReadyTag]);
 
 WebApplication app = builder.Build();
 
 app.Logger.Starting(ComponentIdentity.Current);
+
+// Validates now, before anything uses the settings (the same check ValidateOnStart runs).
+MeetyOptions settings = app.Services.GetRequiredService<IOptions<MeetyOptions>>().Value;
 if (TestMeeting.Normalize(settings.TestMeeting.Key).Length > 0)
 {
     app.Logger.TestMeetingEnabled();

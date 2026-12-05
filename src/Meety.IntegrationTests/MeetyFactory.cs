@@ -34,6 +34,16 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
     /// Null: the test server leaves it unset.</summary>
     public string? PeerAddress { get; set; }
 
+    /// <summary>Conference requests allowed at the same time (the server's bound by default).</summary>
+    public int UpstreamPermits { get; set; } = Meety.Server.Api.UpstreamAdmission.DefaultPermits;
+
+    /// <summary>Use the real LiveKit room client (against the configured, unreachable address)
+    /// instead of <see cref="Rooms"/>.</summary>
+    public bool RealRoomClient { get; set; }
+
+    /// <summary>Requests the stubbed LiveKit health endpoint received.</summary>
+    public List<HttpRequestMessage> HealthRequests { get; } = [];
+
     /// <summary>Settings applied on top of the valid defaults (value null removes nothing; use "" to blank).</summary>
     public Dictionary<string, string> Overrides { get; } = [];
 
@@ -65,8 +75,13 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
         builder.ConfigureTestServices(services =>
         {
             services.AddHttpClient(LiveKitHealthCheck.HttpClientName)
-                .ConfigurePrimaryHttpMessageHandler(() => new StubHandler(() => LiveKitStatus));
-            services.AddSingleton<ILiveKitRooms>(Rooms);
+                .ConfigurePrimaryHttpMessageHandler(() => new StubHandler(() => LiveKitStatus, HealthRequests));
+            if (!RealRoomClient)
+            {
+                services.AddSingleton<ILiveKitRooms>(Rooms);
+            }
+
+            services.AddSingleton(_ => new Meety.Server.Api.UpstreamAdmission(UpstreamPermits));
             services.AddSingleton<IStartupFilter>(new PeerAddressFilter(() => PeerAddress));
         });
     }
@@ -112,10 +127,15 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
         };
     }
 
-    private sealed class StubHandler(Func<HttpStatusCode?> status) : HttpMessageHandler
+    private sealed class StubHandler(Func<HttpStatusCode?> status, List<HttpRequestMessage> requests) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            lock (requests)
+            {
+                requests.Add(request);
+            }
+
             HttpStatusCode? code = status();
             return code is null
                 ? throw new HttpRequestException("simulated: connection refused")
@@ -137,7 +157,20 @@ public sealed class FakeRooms : ILiveKitRooms
 
     public int MaxParticipants { get; set; }
 
-    public int Calls { get; private set; }
+    private int _calls;
+
+    public int Calls => Volatile.Read(ref _calls);
+
+    /// <summary>When set, counts wait for it to complete (a slow LiveKit, held by the test).</summary>
+    public TaskCompletionSource? HoldCount { get; set; }
+
+    /// <summary>Counts currently waiting on <see cref="HoldCount"/>.</summary>
+    public int CountsWaiting => Volatile.Read(ref _countsWaiting);
+
+    private int _countsWaiting;
+
+    /// <summary>When set, every call throws it (an unexpected defect, not an outage).</summary>
+    public Exception? Defect { get; set; }
 
     public Task CreateRoomAsync(string name, CancellationToken cancellationToken)
     {
@@ -150,22 +183,29 @@ public sealed class FakeRooms : ILiveKitRooms
         return Task.CompletedTask;
     }
 
-    public Task<bool> RoomExistsAsync(string name, CancellationToken cancellationToken)
+    /// <summary>Runs before every lookup (exists or occupancy): a slow LiveKit, held by the test.</summary>
+    public Func<Task>? BeforeLookup { get; set; }
+
+    public async Task<bool> RoomExistsAsync(string name, CancellationToken cancellationToken)
     {
         Check();
-        lock (_lock)
+        if (BeforeLookup is { } before)
         {
-            return Task.FromResult(_rooms.Contains(name));
+            await before().ConfigureAwait(false);
         }
+
+        return Contains(name);
     }
 
-    public Task<RoomOccupancy?> GetOccupancyAsync(string name, CancellationToken cancellationToken)
+    public async Task<RoomOccupancy?> GetOccupancyAsync(string name, CancellationToken cancellationToken)
     {
         Check();
-        lock (_lock)
+        if (BeforeLookup is { } before)
         {
-            return Task.FromResult(_rooms.Contains(name) ? new RoomOccupancy(Participants, MaxParticipants) : null);
+            await before().ConfigureAwait(false);
         }
+
+        return Contains(name) ? new RoomOccupancy(Participants, MaxParticipants) : null;
     }
 
     /// <summary>Delay before a count is answered: widens the window between counting and creating.</summary>
@@ -186,6 +226,19 @@ public sealed class FakeRooms : ILiveKitRooms
     {
         Check();
         int count = Count;
+        if (HoldCount is { } hold)
+        {
+            Interlocked.Increment(ref _countsWaiting);
+            try
+            {
+                await hold.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _countsWaiting);
+            }
+        }
+
         if (CountDelay > TimeSpan.Zero)
         {
             await Task.Delay(CountDelay, cancellationToken).ConfigureAwait(false);
@@ -212,7 +265,12 @@ public sealed class FakeRooms : ILiveKitRooms
 
     private void Check()
     {
-        Calls++;
+        Interlocked.Increment(ref _calls);
+        if (Defect is { } defect)
+        {
+            throw defect;
+        }
+
         if (Unavailable)
         {
             throw new LiveKitUnavailableException("simulated");

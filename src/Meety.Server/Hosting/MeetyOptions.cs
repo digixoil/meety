@@ -65,6 +65,10 @@ public sealed class LiveKitOptions
     /// <summary>Minimum API secret length; LiveKit rejects shorter secrets outside development mode.</summary>
     public const int MinimumSecretLength = 32;
 
+    /// <summary>The secret of the local presets and development settings; refused for any public
+    /// address other than this computer, since it is published.</summary>
+    public const string DevelopmentSecret = "meety-dev-secret-not-for-production-use-0001";
+
     /// <summary>WebSocket URL browsers use for signaling, for example <c>wss://rtc.example.com</c>.</summary>
     public string PublicUrl { get; set; } = string.Empty;
 

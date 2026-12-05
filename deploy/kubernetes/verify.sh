@@ -47,7 +47,7 @@ done
 
 echo "== web app"
 ready="$(curl -s -o /dev/null -w '%{http_code}' "https://$meet/health/ready")"
-[ "$ready" = 200 ] && pass "ready (LiveKit reachable from the app)" || fail "https://$meet/health/ready answered $ready"
+[ "$ready" = 200 ] && pass "ready (LiveKit reachable from the app, credentials accepted)" || fail "https://$meet/health/ready answered $ready"
 identity="$(curl -fsS "https://$meet/system/component-identity" 2>/dev/null)"
 [ -n "$identity" ] && pass "version: $(printf '%s' "$identity" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("version"), "(commit " + str(d.get("commit")) + ")")')" || fail "component identity not reachable"
 headers="$(curl -sI "https://$meet/")"

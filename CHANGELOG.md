@@ -6,6 +6,33 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+Server hardening. No setting changes are needed, except: the development
+LiveKit secret of the local presets is now refused for any address other than
+this computer, and URLs with a path, user name or password in
+`Meety:LiveKit:ApiUrl` (or a query in `Meety:LiveKit:PublicUrl`) stop the app
+at startup.
+
+### Changed
+
+- Readiness (`/health/ready`) now checks that LiveKit's room API accepts the
+  app's key and secret, not only that LiveKit answers; a wrong secret shows as
+  not ready. The result is reused for 5 seconds. Liveness is unchanged.
+- The server answers 503 "The server is busy" when more than 64 meeting
+  requests are in progress at once, or when a start waits more than 10 seconds
+  for its turn, instead of letting requests pile up.
+- API request bodies are limited to 16 KiB (413 above).
+- LiveKit answers are checked: a broken or unexpected answer counts as the
+  media server being unavailable, never as "no meetings" or "created". When
+  the answer to creating a meeting is lost, the server looks for the meeting
+  once before giving up. Redirects from LiveKit are not followed.
+- A rejected LiveKit key or secret is logged as such.
+
+### Fixed
+
+- Simultaneous wrong creation codes from one address could get a few more
+  tries than allowed.
+- Request bodies sent without a declared length (HTTP/2) are read correctly.
+
 ## [0.1.5] - 2026-12-05
 
 The floating view, a fixed-link test meeting for testing, and phone camera

@@ -18,11 +18,13 @@ public static class RateLimitPolicies
     public const string Identity = "identity";
     public const string RateLimitedType = "urn:meety:rate-limited";
 
-    public static IServiceCollection AddMeetyRateLimits(this IServiceCollection services, AbuseOptions abuse)
+    /// <summary>Budgets come from the validated <see cref="MeetyOptions"/>.</summary>
+    public static IServiceCollection AddMeetyRateLimits(this IServiceCollection services)
     {
-        ArgumentNullException.ThrowIfNull(abuse);
-        return services.AddRateLimiter(options =>
+        services.AddRateLimiter(_ => { });
+        services.AddOptions<RateLimiterOptions>().Configure<IOptions<MeetyOptions>>((options, meety) =>
         {
+            AbuseOptions abuse = meety.Value.Abuse;
             options.AddPolicy(Create, context => PerMinute(context, Create, abuse.CreatePerMinute));
             options.AddPolicy(Join, context => PerMinute(context, Join, abuse.JoinPerMinute));
             // Looking a meeting up reaches LiveKit too; same budget as joining, counted separately
@@ -55,6 +57,7 @@ public static class RateLimitPolicies
                 }).ConfigureAwait(false);
             };
         });
+        return services;
     }
 
     public static string ClientKey(HttpContext context) =>
@@ -69,12 +72,31 @@ public static class RateLimitPolicies
         });
 }
 
+/// <summary>Outcome of checking the creation code.</summary>
+public enum CreationCodeResult
+{
+    /// <summary>No code needed, or the right code.</summary>
+    Accepted,
+
+    /// <summary>A code is needed but none was sent (not counted as a wrong attempt).</summary>
+    Missing,
+
+    /// <summary>Wrong code; counted against the client.</summary>
+    Wrong,
+
+    /// <summary>The client used up its wrong attempts; even the right code is refused for now.</summary>
+    LockedOut,
+}
+
 /// <summary>The optional code for starting meetings. Compared in constant time; wrong codes are
-/// counted per client address and lock that address out for the rest of a 15-minute window.</summary>
+/// counted per client address and lock that address out for the rest of a 15-minute window.
+/// The lockout check, the comparison and the counting are one step (under one lock, microseconds),
+/// so simultaneous attempts cannot pass after the last allowed wrong one.</summary>
 public sealed class CreationCodeGuard : IDisposable
 {
     private readonly byte[]? _expected;
     private readonly PartitionedRateLimiter<string> _failures;
+    private readonly Lock _lock = new();
 
     public CreationCodeGuard(IOptions<MeetyOptions> options)
     {
@@ -93,25 +115,35 @@ public sealed class CreationCodeGuard : IDisposable
 
     public bool Required => _expected is not null;
 
-    /// <summary>True when this client used up its wrong attempts for the current window.</summary>
-    public bool IsLockedOut(string client) => _failures.GetStatistics(client)?.CurrentAvailablePermits == 0;
-
-    /// <summary>Checks a code; a wrong code counts against the client.</summary>
-    public bool Check(string client, string? code)
+    /// <summary>Checks the code sent by <paramref name="client"/>.</summary>
+    public CreationCodeResult Evaluate(string client, string? code)
     {
         if (_expected is null)
         {
-            return true;
+            return CreationCodeResult.Accepted;
         }
 
-        byte[] actual = SHA256.HashData(Encoding.UTF8.GetBytes((code ?? string.Empty).Trim()));
-        if (CryptographicOperations.FixedTimeEquals(actual, _expected))
+        lock (_lock)
         {
-            return true;
-        }
+            if (_failures.GetStatistics(client)?.CurrentAvailablePermits == 0)
+            {
+                return CreationCodeResult.LockedOut;
+            }
 
-        using RateLimitLease lease = _failures.AttemptAcquire(client);
-        return false;
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                return CreationCodeResult.Missing;
+            }
+
+            byte[] actual = SHA256.HashData(Encoding.UTF8.GetBytes(code.Trim()));
+            if (CryptographicOperations.FixedTimeEquals(actual, _expected))
+            {
+                return CreationCodeResult.Accepted;
+            }
+
+            using RateLimitLease lease = _failures.AttemptAcquire(client);
+            return CreationCodeResult.Wrong;
+        }
     }
 
     public void Dispose() => _failures.Dispose();

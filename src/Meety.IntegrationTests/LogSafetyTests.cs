@@ -46,6 +46,25 @@ public sealed class LogSafetyTests
     }
 
     [Fact]
+    public async Task RealRoomClient_Unreachable_LogsNoCredentials()
+    {
+        // The real client against an address nobody listens on: transport exceptions are logged.
+        using MeetyFactory factory = new() { RealRoomClient = true };
+        factory.Overrides["Meety:LiveKit:ApiUrl"] = "http://127.0.0.1:9";
+        using HttpClient client = factory.CreateBrowserClient();
+        (await client.PutAsJsonAsync(new Uri("/api/identity", UriKind.Relative), new { displayName = "Alice" }, Ct)).EnsureSuccessStatusCode();
+
+        using HttpResponseMessage created = await client.PostAsync(new Uri("/api/conferences", UriKind.Relative), null, Ct);
+
+        Assert.Equal(System.Net.HttpStatusCode.ServiceUnavailable, created.StatusCode);
+        string all = string.Join('\n', factory.Logs.Records);
+        Assert.Contains("LiveKit ListRooms unreachable", all, StringComparison.Ordinal);
+        Assert.DoesNotContain(MeetyFactory.LiveKitApiSecret, all, StringComparison.Ordinal);
+        Assert.DoesNotContain("Bearer", all, StringComparison.Ordinal);
+        Assert.DoesNotContain("eyJ", all, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ConsoleFormatters_DoNotWriteScopes()
     {
         // ASP.NET Core request scopes carry the request path, which contains invitation keys.

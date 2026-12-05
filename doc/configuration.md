@@ -11,10 +11,10 @@ the key.
 | Key | Required | Example | Meaning |
 | --- | --- | --- | --- |
 | `Meety:PublicBaseUrl` | yes | `https://meet.example.com` | Public origin of the application (http/https, no path). Invitation links are built from it, never from the request Host header. State-changing API requests must come from exactly this origin, so users must open the application under it (not, for example, `localhost` when it says `127.0.0.1`). An `https` origin also makes the name cookie `Secure`. Plain `http` is accepted only for this computer (`localhost`, `*.localhost`, loopback addresses): browsers allow camera and microphone only on secure origins. |
-| `Meety:LiveKit:PublicUrl` | yes | `wss://rtc.example.com` | Signaling URL browsers connect to (ws/wss). Also added to the Content-Security-Policy. |
-| `Meety:LiveKit:ApiUrl` | yes | `http://livekit:7880` | Private URL for the room API and the readiness check. |
+| `Meety:LiveKit:PublicUrl` | yes | `wss://rtc.example.com` | Signaling URL browsers connect to (ws/wss; `wss` when `PublicBaseUrl` is `https`). No query or fragment. Also added to the Content-Security-Policy. |
+| `Meety:LiveKit:ApiUrl` | yes | `http://livekit:7880` | Private origin (no path) for the room API and the readiness check. Redirects are not followed. |
 | `Meety:LiveKit:ApiKey` | yes | `APIxxxxxxxx` | LiveKit API key. |
-| `Meety:LiveKit:ApiSecret` | yes | (32+ characters) | LiveKit API secret. Never logged or returned. |
+| `Meety:LiveKit:ApiSecret` | yes | (32+ characters) | LiveKit API secret. Never logged or returned. The development secret of the local presets is refused unless `PublicBaseUrl` points to this computer. |
 | `Meety:Proxy:TrustedNetworks:N` | no | `172.16.0.0/12` | CIDR ranges of the proxies whose `X-Forwarded-For`/`-Proto` are trusted (loopback always). `X-Forwarded-For` is read from the right while each hop is in these ranges, so list **every** proxy between visitors and the app (an edge proxy in front of an ingress controller is two) and nothing visitors can reach directly. Empty: no proxy trusted. Use the subnet of the proxy network rather than the broad default ([deployment.md](deployment.md#client-addresses-and-proxies)). |
 | `Meety:Abuse:CreationCode` | no | (8+ characters) | Code needed to start a meeting; empty = anyone may start meetings. Joining with a link never needs it. Compared in constant time, never logged |
 | `Meety:Abuse:MaxActiveRooms` | no (100) | `100` | Most meetings at the same time; 0 = no cap. Above it, starting answers 503 `urn:meety:capacity-reached` |
@@ -22,6 +22,9 @@ the key.
 | `Meety:Abuse:FailedCodesPerQuarterHour` | no (5) | | Wrong codes per client address per 15 minutes; then starting is refused for the rest of the window |
 | `Meety:TestMeeting:Key` | no | (generated, 22 characters) | Testing only: the invitation key of a meeting whose link keeps working ([Test meeting](#test-meeting)). Empty = off. Never logged |
 | `Meety:DataProtection:KeysPath` | no (image: `/data/keys`) | `/data/keys` | Directory of the key ring that protects the display-name cookie. Must be persistent. |
+
+No URL may contain a user name or password. All settings are read once at
+startup; changes need a restart.
 
 Standard ASP.NET Core variables also apply, for example
 `ASPNETCORE_ENVIRONMENT` (`Production` in the image), `ASPNETCORE_HTTP_PORTS`

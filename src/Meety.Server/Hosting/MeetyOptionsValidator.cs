@@ -20,12 +20,38 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
         }
 
         RequireAbsoluteUrl(failures, "Meety:LiveKit:PublicUrl", options.LiveKit.PublicUrl, Uri.UriSchemeWs, Uri.UriSchemeWss);
+        if (Uri.TryCreate(options.LiveKit.PublicUrl, UriKind.Absolute, out Uri? signaling)
+            && (!string.IsNullOrEmpty(signaling.Query) || !string.IsNullOrEmpty(signaling.Fragment)))
+        {
+            failures.Add("Meety:LiveKit:PublicUrl must not contain a query or fragment.");
+        }
+
+        // A page served over HTTPS cannot open an unencrypted WebSocket (mixed content).
+        if (publicBase?.Scheme == Uri.UriSchemeHttps && signaling?.Scheme == Uri.UriSchemeWs)
+        {
+            failures.Add("Meety:LiveKit:PublicUrl must use wss when Meety:PublicBaseUrl uses https.");
+        }
 
         // Browsers grant camera and microphone only to secure origins; plain HTTP or WS is usable
         // only on this computer (loopback, localhost), so refuse it for any other public address.
         RequireSecureUnlessLocal(failures, "Meety:PublicBaseUrl", options.PublicBaseUrl, Uri.UriSchemeHttp);
         RequireSecureUnlessLocal(failures, "Meety:LiveKit:PublicUrl", options.LiveKit.PublicUrl, Uri.UriSchemeWs);
         RequireAbsoluteUrl(failures, "Meety:LiveKit:ApiUrl", options.LiveKit.ApiUrl, Uri.UriSchemeHttp, Uri.UriSchemeHttps);
+        // The room API and the readiness check both use /twirp/... on this origin; a path would be ignored.
+        if (Uri.TryCreate(options.LiveKit.ApiUrl, UriKind.Absolute, out Uri? api)
+            && (api.AbsolutePath != "/" || !string.IsNullOrEmpty(api.Query) || !string.IsNullOrEmpty(api.Fragment)))
+        {
+            failures.Add("Meety:LiveKit:ApiUrl must be an origin without path, query or fragment (for example http://livekit:7880).");
+        }
+
+        foreach ((string key, Uri? uri) in (ReadOnlySpan<(string, Uri?)>)[
+            ("Meety:PublicBaseUrl", publicBase), ("Meety:LiveKit:PublicUrl", signaling), ("Meety:LiveKit:ApiUrl", api)])
+        {
+            if (uri is not null && !string.IsNullOrEmpty(uri.UserInfo))
+            {
+                failures.Add($"{key} must not contain a user name or password.");
+            }
+        }
 
         if (string.IsNullOrWhiteSpace(options.LiveKit.ApiKey))
         {
@@ -39,6 +65,12 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
         else if (options.LiveKit.ApiSecret.Length < LiveKitOptions.MinimumSecretLength)
         {
             failures.Add($"Meety:LiveKit:ApiSecret must be at least {LiveKitOptions.MinimumSecretLength} characters.");
+        }
+        else if (string.Equals(options.LiveKit.ApiSecret, LiveKitOptions.DevelopmentSecret, StringComparison.Ordinal)
+            && publicBase is not null && !IsLocal(publicBase))
+        {
+            // Published in the repository: anyone could sign tokens for this LiveKit server.
+            failures.Add("Meety:LiveKit:ApiSecret is the published development secret; generate a new one for any address other than this computer.");
         }
 
         for (int i = 0; i < options.Proxy.TrustedNetworks.Count; i++)

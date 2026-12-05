@@ -42,7 +42,7 @@ deploy/kubernetes/
 - **Probes:** readiness uses `/health/live`. While LiveKit is down the app
   stays in the Service and answers "Media server unavailable" itself; with
   readiness on `/health/ready`, visitors would get a bare 503 from the ingress
-  instead. Use `/health/ready` (which checks that LiveKit is reachable) for
+  instead. Use `/health/ready` (which checks that LiveKit's room API answers and accepts the key and secret) for
   monitoring.
 - **Network policies:**
   - LiveKit signaling and its management API accept connections only from the

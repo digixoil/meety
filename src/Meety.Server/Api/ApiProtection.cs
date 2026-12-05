@@ -4,11 +4,15 @@ using Microsoft.Extensions.Options;
 namespace Meety.Server.Api;
 
 /// <summary>Protections for every <c>/api</c> request:
-/// responses are never cached (they carry names and tokens), and state-changing requests must come
+/// responses are never cached (they carry names and tokens), state-changing requests must come
 /// from the application's own origin and send JSON bodies only (cross-site request forgery
-/// protection on top of SameSite: HTML forms cannot send JSON).</summary>
+/// protection on top of SameSite: HTML forms cannot send JSON), and bodies are small.
+/// Same-origin headers protect browsers from other sites; they do not authenticate a client.</summary>
 public sealed class ApiProtectionMiddleware(RequestDelegate next, IOptions<MeetyOptions> options, IProblemDetailsService problemDetails, ILogger<ApiProtectionMiddleware> logger)
 {
+    /// <summary>Largest request body: the API's bodies are a name or a code (well under 1 KiB).</summary>
+    public const long MaxBodyBytes = 16 * 1024;
+
     private readonly string _publicOrigin = new Uri(options.Value.PublicBaseUrl).GetLeftPart(UriPartial.Authority);
 
     public async Task InvokeAsync(HttpContext context)
@@ -39,10 +43,26 @@ public sealed class ApiProtectionMiddleware(RequestDelegate next, IOptions<Meety
             return;
         }
 
-        if (HasBody(context.Request) && !IsJson(context.Request.ContentType))
+        if (RequestBody.CanHaveBody(context))
         {
-            await RejectAsync(context, StatusCodes.Status415UnsupportedMediaType, "Request body must be JSON").ConfigureAwait(false);
-            return;
+            if (!IsJson(context.Request.ContentType))
+            {
+                await RejectAsync(context, StatusCodes.Status415UnsupportedMediaType, "Request body must be JSON").ConfigureAwait(false);
+                return;
+            }
+
+            if (context.Request.ContentLength > MaxBodyBytes)
+            {
+                logger.RequestBodyTooLarge();
+                await RejectAsync(context, StatusCodes.Status413PayloadTooLarge, "Request body too large").ConfigureAwait(false);
+                return;
+            }
+
+            // Bodies without a declared length (chunked, HTTP/2) stop being read at the limit.
+            if (context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
+            {
+                size.MaxRequestBodySize = MaxBodyBytes;
+            }
         }
 
         await next(context).ConfigureAwait(false);
@@ -57,9 +77,6 @@ public sealed class ApiProtectionMiddleware(RequestDelegate next, IOptions<Meety
             ProblemDetails = { Status = status, Title = title, Detail = detail, Type = type },
         }).AsTask();
     }
-
-    private static bool HasBody(HttpRequest request) =>
-        request.ContentLength > 0 || (request.ContentLength is null && request.Headers.TransferEncoding.Count > 0);
 
     private static bool IsJson(string? contentType) =>
         contentType is not null
@@ -81,5 +98,17 @@ public sealed class ApiProtectionMiddleware(RequestDelegate next, IOptions<Meety
         }
 
         return string.Equals(request.Headers["Sec-Fetch-Site"], "same-origin", StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+/// <summary>Whether a request carries a body, by the server's view of the protocol: HTTP/1.1
+/// Content-Length or chunked, HTTP/2 and HTTP/3 data frames.</summary>
+public static class RequestBody
+{
+    public static bool CanHaveBody(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody
+            ?? (context.Request.ContentLength > 0 || context.Request.Headers.TransferEncoding.Count > 0);
     }
 }

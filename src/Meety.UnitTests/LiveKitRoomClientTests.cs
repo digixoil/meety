@@ -12,13 +12,16 @@ public sealed class LiveKitRoomClientTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static LiveKitRoomClient Client(string body, string contentType = "application/json")
+    private static LiveKitRoomClient Client(string body, string contentType = "application/json", HttpStatusCode status = HttpStatusCode.OK) =>
+        Client(new Answer(body, contentType, status));
+
+    private static LiveKitRoomClient Client(HttpMessageHandler handler)
     {
         IOptions<MeetyOptions> options = Options.Create(new MeetyOptions
         {
             LiveKit = new LiveKitOptions { ApiUrl = "http://livekit:7880", ApiKey = "key", ApiSecret = new string('s', 40) },
         });
-        HttpClient http = new(new Answer(body, contentType));
+        HttpClient http = new(handler);
         return new LiveKitRoomClient(http, new LiveKitAccessTokens(options, TimeProvider.System), options, NullLogger<LiveKitRoomClient>.Instance);
     }
 
@@ -65,10 +68,72 @@ public sealed class LiveKitRoomClientTests
         Assert.Equal(new RoomOccupancy(2, 10), await client.GetOccupancyAsync("r", Ct));
     }
 
-    private sealed class Answer(string body, string contentType) : HttpMessageHandler
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{\"rooms\": [null]}")]
+    [InlineData("{\"rooms\": [{\"num_participants\": 1}]}")]
+    [InlineData("{\"rooms\": [{\"name\": \"\"}]}")]
+    [InlineData("{\"rooms\": [{\"name\": \"r\", \"num_participants\": -1}]}")]
+    [InlineData("{\"rooms\": [{\"name\": \"r\", \"max_participants\": -5}]}")]
+    public async Task InvalidRoomLists_FailClosed_NeverCountAsNoRooms(string body)
+    {
+        LiveKitRoomClient client = Client(body);
+
+        LiveKitUnavailableException error = await Assert.ThrowsAsync<LiveKitUnavailableException>(() => client.CountRoomsAsync(Ct));
+        Assert.Equal(LiveKitFailure.InvalidResponse, error.Failure);
+        await Assert.ThrowsAsync<LiveKitUnavailableException>(() => client.RoomExistsAsync("r", Ct));
+        await Assert.ThrowsAsync<LiveKitUnavailableException>(() => client.GetOccupancyAsync("r", Ct));
+    }
+
+    [Fact]
+    public async Task CreateRoom_AnswerNamingTheRoom_Succeeds()
+    {
+        await Client("{\"sid\": \"RM_x\", \"name\": \"r\", \"empty_timeout\": 300}").CreateRoomAsync("r", Ct);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("null")]
+    [InlineData("{\"name\": \"other\"}")]
+    [InlineData("<html>login</html>")]
+    public async Task CreateRoom_SuccessWithoutTheRoom_IsInvalidNotCreated(string body)
+    {
+        LiveKitUnavailableException error = await Assert.ThrowsAsync<LiveKitUnavailableException>(() => Client(body).CreateRoomAsync("r", Ct));
+
+        Assert.Equal(LiveKitFailure.InvalidResponse, error.Failure);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Found)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task ErrorStatuses_AreRefusals(HttpStatusCode status)
+    {
+        LiveKitUnavailableException error = await Assert.ThrowsAsync<LiveKitUnavailableException>(
+            () => Client("{}", status: status).CreateRoomAsync("r", Ct));
+
+        Assert.Equal(LiveKitFailure.Refused, error.Failure);
+    }
+
+    [Fact]
+    public async Task NoConnection_IsUnreachable()
+    {
+        LiveKitUnavailableException error = await Assert.ThrowsAsync<LiveKitUnavailableException>(
+            () => Client(new Refusing()).CreateRoomAsync("r", Ct));
+
+        Assert.Equal(LiveKitFailure.Unreachable, error.Failure);
+    }
+
+    private sealed class Refusing : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            throw new HttpRequestException("simulated: connection refused");
+    }
+
+    private sealed class Answer(string body, string contentType, HttpStatusCode status) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(status)
             {
                 Content = new StringContent(body, Encoding.UTF8, contentType),
             });

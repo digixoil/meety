@@ -16,6 +16,12 @@ internal static partial class HostingLog
     [LoggerMessage(EventId = 1100, Level = LogLevel.Warning, Message = "Cross-origin {Method} request to the API rejected")]
     public static partial void CrossOriginRequestRejected(this ILogger logger, string method);
 
+    [LoggerMessage(EventId = 1101, Level = LogLevel.Warning, Message = "Conference request refused: too many requests in progress")]
+    public static partial void ServerBusy(this ILogger logger);
+
+    [LoggerMessage(EventId = 1102, Level = LogLevel.Information, Message = "API request body too large")]
+    public static partial void RequestBodyTooLarge(this ILogger logger);
+
     [LoggerMessage(EventId = 1200, Level = LogLevel.Information, Message = "Identity cookie could not be read; treated as no saved name")]
     public static partial void IdentityCookieRejected(this ILogger logger);
 
@@ -37,6 +43,12 @@ internal static partial class HostingLog
     [LoggerMessage(EventId = 1305, Level = LogLevel.Warning, Message = "Test meeting started")]
     public static partial void TestMeetingStarted(this ILogger logger);
 
+    [LoggerMessage(EventId = 1306, Level = LogLevel.Warning, Message = "Creation refused: other starts held the turn too long")]
+    public static partial void RoomCreationBusy(this ILogger logger);
+
+    [LoggerMessage(EventId = 1307, Level = LogLevel.Warning, Message = "Room creation answer was lost, but the room exists: treated as created")]
+    public static partial void RoomCreationConfirmed(this ILogger logger);
+
     [LoggerMessage(EventId = 1400, Level = LogLevel.Warning, Message = "LiveKit {Operation} failed with status {StatusCode}")]
     public static partial void LiveKitCallFailed(this ILogger logger, string operation, int statusCode);
 
@@ -46,4 +58,7 @@ internal static partial class HostingLog
     // The exception type only: the body may hold TURN credentials and is never logged.
     [LoggerMessage(EventId = 1402, Level = LogLevel.Warning, Message = "LiveKit {Operation} returned an unreadable response ({ErrorType})")]
     public static partial void LiveKitResponseInvalid(this ILogger logger, string operation, string errorType);
+
+    [LoggerMessage(EventId = 1403, Level = LogLevel.Error, Message = "LiveKit {Operation} rejected the credentials (status {StatusCode}): check Meety:LiveKit:ApiKey and ApiSecret against the LiveKit keys")]
+    public static partial void LiveKitCredentialsRejected(this ILogger logger, string operation, int statusCode);
 }

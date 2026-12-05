@@ -47,7 +47,7 @@ joined) and `departure_timeout` (after the last participant left);
 | `/api/conferences/{key}` | `GET` exists → 200, unknown or ended → 404 |
 | `/api/conferences/{key}/join` | `POST` (name required) → LiveKit URL, join token, participant id; 409 when the meeting is full |
 | other `/api/*` | ProblemDetails 404, never the client page |
-| `/health/live`, `/health/ready` | Liveness (process) and readiness (LiveKit reachable within 3 s) |
+| `/health/live`, `/health/ready` | Liveness (process) and readiness (LiveKit's room API accepts Meety's credentials within 3 s; result reused for 5 s) |
 | `/system/component-identity` | Version, commit, branch and repository of the running build |
 | `/privacy` | Privacy page (client route) |
 
@@ -147,8 +147,13 @@ flowchart LR
 - State-changing requests (`POST`, `PUT`, `DELETE`, ...) must carry an
   `Origin` equal to `Meety:PublicBaseUrl` (or `Sec-Fetch-Site: same-origin`
   when the browser sends no `Origin`), otherwise 403; request bodies must be
-  JSON, otherwise 415. HTML forms on other sites can therefore not act for a
-  visitor, on top of the `SameSite=Lax` cookie.
+  JSON, otherwise 415, and at most 16 KiB, otherwise 413. HTML forms on other
+  sites can therefore not act for a visitor, on top of the `SameSite=Lax`
+  cookie. These checks protect browsers; they do not authenticate a client.
+- Conference requests (start, look up, join) call LiveKit: at most 64 run at
+  the same time across all visitors; beyond that, 503 `server-busy` at once.
+  Starts take turns for counting and creating rooms; a start that waits more
+  than 10 s for its turn gets the same answer.
 - Errors are ProblemDetails with a stable `type` (the web client chooses its
   message by type):
 
@@ -161,7 +166,8 @@ flowchart LR
   | `conference-full` | 409 | the meeting has reached its participant cap |
   | `rate-limited` | 429 | too many requests from this address (with `Retry-After`) |
   | `capacity-reached` | 503 | the active-meeting cap is reached |
-  | `media-unavailable` | 503 | LiveKit unreachable, failing or slow |
+  | `server-busy` | 503 | too many conference requests in progress (with `Retry-After`) |
+  | `media-unavailable` | 503 | LiveKit unreachable, failing, slow or answering with something unusable |
 - Non-canonical keys answer 404 without asking LiveKit.
 
 ## LiveKit boundary
@@ -182,7 +188,20 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
 - Each join gets a new random participant id (`sub`); the display name is the
   token `name`.
 - LiveKit errors, timeouts (5 s) and unreachability become 503; response
-  bodies (which contain TURN credentials) are never logged.
+  bodies (which contain TURN credentials) are never logged. Answers are
+  checked before use: a room list must be a JSON object whose rooms all have a
+  name and no negative numbers (an omitted list means no rooms, as LiveKit
+  sends it), and a creation must answer with the requested room. Anything else
+  is a failure, never "no rooms" or "created". Redirects are not followed;
+  answers are limited to 4 MiB. A rejected token (401/403) is logged as a
+  credentials problem.
+- All room creation (new meetings and the test meeting) goes through one
+  coordinator, so the active-meeting cap applies the same way to both. When
+  the answer to a creation is lost (timeout, broken connection, unusable
+  body), the room is looked up once: found, the start succeeds; not found, it
+  fails with 503. A start is never retried with a new key. A room created
+  after its answer was lost is empty, counts against the cap and is removed
+  by LiveKit after its empty timeout. The cap is exact for one app instance.
 
 ## Web client and media
 

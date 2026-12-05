@@ -200,4 +200,85 @@ public sealed class MeetyOptionsValidatorTests
         Assert.Contains("Meety:TestMeeting:Key", result.FailureMessage, StringComparison.Ordinal);
         Assert.DoesNotContain(key, result.FailureMessage, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("https://user:pass@meet.example.com", "Meety:PublicBaseUrl must not contain a user name")]
+    [InlineData("https://meet.example.com:443", null)]
+    public void Validate_PublicBaseUrl_UserInfo(string value, string? expected)
+    {
+        MeetyOptions options = Valid();
+        options.PublicBaseUrl = value;
+
+        AssertResult(Validate(options), expected);
+    }
+
+    [Theory]
+    [InlineData("wss://rtc.example.com/livekit", null)]
+    [InlineData("wss://rtc.example.com/?token=x", "Meety:LiveKit:PublicUrl must not contain a query or fragment")]
+    [InlineData("wss://rtc.example.com/#x", "Meety:LiveKit:PublicUrl must not contain a query or fragment")]
+    [InlineData("wss://u:p@rtc.example.com", "Meety:LiveKit:PublicUrl must not contain a user name")]
+    [InlineData("ws://localhost:7880", "Meety:LiveKit:PublicUrl must use wss when Meety:PublicBaseUrl uses https")]
+    public void Validate_SignalingUrl(string value, string? expected)
+    {
+        MeetyOptions options = Valid();
+        options.LiveKit.PublicUrl = value;
+
+        AssertResult(Validate(options), expected);
+    }
+
+    [Theory]
+    [InlineData("http://livekit:7880/", null)]
+    [InlineData("http://livekit:7880/prefix", "Meety:LiveKit:ApiUrl must be an origin")]
+    [InlineData("http://livekit:7880/?a=b", "Meety:LiveKit:ApiUrl must be an origin")]
+    [InlineData("http://key:secret@livekit:7880", "Meety:LiveKit:ApiUrl must not contain a user name")]
+    public void Validate_ApiUrl(string value, string? expected)
+    {
+        MeetyOptions options = Valid();
+        options.LiveKit.ApiUrl = value;
+
+        AssertResult(Validate(options), expected);
+    }
+
+    [Fact]
+    public void Validate_UserInfo_IsNeverEchoed()
+    {
+        MeetyOptions options = Valid();
+        options.LiveKit.ApiUrl = "http://key:hidden-password-x@livekit:7880";
+
+        Assert.DoesNotContain("hidden-password-x", Validate(options).FailureMessage, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("https://meet.example.com", "wss://rtc.example.com", false)]
+    [InlineData("http://127.0.0.1:8080", "ws://127.0.0.1:7880", true)]
+    [InlineData("https://meet.localhost", "wss://rtc.localhost", true)]
+    public void Validate_DevelopmentSecret_OnlyOnThisComputer(string origin, string signaling, bool allowed)
+    {
+        MeetyOptions options = Valid();
+        options.PublicBaseUrl = origin;
+        options.LiveKit.PublicUrl = signaling;
+        options.LiveKit.ApiSecret = LiveKitOptions.DevelopmentSecret;
+
+        ValidateOptionsResult result = Validate(options);
+
+        Assert.Equal(allowed, result.Succeeded);
+        if (!allowed)
+        {
+            Assert.Contains("published development secret", result.FailureMessage, StringComparison.Ordinal);
+            Assert.DoesNotContain(LiveKitOptions.DevelopmentSecret, result.FailureMessage, StringComparison.Ordinal);
+        }
+    }
+
+    private static void AssertResult(ValidateOptionsResult result, string? expected)
+    {
+        if (expected is null)
+        {
+            Assert.True(result.Succeeded, result.FailureMessage);
+        }
+        else
+        {
+            Assert.True(result.Failed);
+            Assert.Contains(expected, result.FailureMessage, StringComparison.Ordinal);
+        }
+    }
 }

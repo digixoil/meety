@@ -89,7 +89,7 @@ for _ in $(seq 1 30); do
   [ "$ready" = 404 ] || [ "$ready" = 000 ] || break
   sleep 1
 done
-check "$ready" 200 "$base/health/ready 200 (LiveKit reachable)" "$base/health/ready answered $ready"
+check "$ready" 200 "$base/health/ready 200 (LiveKit reachable, credentials accepted)" "$base/health/ready answered $ready"
 identity="$(get -f "$base/system/component-identity")"
 if [ -n "$identity" ]; then
   pass "version: $(printf '%s' "$identity" | sed -E 's/.*"version":"([^"]*)".*"commit":("?[^",}]*"?).*/\1 (commit \2)/')"

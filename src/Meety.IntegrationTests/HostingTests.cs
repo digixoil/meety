@@ -32,6 +32,8 @@ public sealed class HostingTests
     [Theory]
     [InlineData(null)]
     [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Found)]
     public async Task HealthReady_LiveKitDownOrFailing_Returns503(HttpStatusCode? liveKitStatus)
     {
         using MeetyFactory factory = new() { LiveKitStatus = liveKitStatus };
@@ -40,6 +42,51 @@ public sealed class HostingTests
         using HttpResponseMessage response = await client.GetAsync(new Uri("/health/ready", UriKind.Relative), Ct);
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task HealthReady_AsksTheRoomApiWithCredentials_AndChangesNothing()
+    {
+        using MeetyFactory factory = new() { LiveKitStatus = HttpStatusCode.OK };
+        using HttpClient client = factory.CreateClient();
+
+        using HttpResponseMessage response = await client.GetAsync(new Uri("/health/ready", UriKind.Relative), Ct);
+
+        HttpRequestMessage request = Assert.Single(factory.HealthRequests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("/twirp/livekit.RoomService/ListRooms", request.RequestUri!.AbsolutePath);
+        Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+        Assert.Equal(0, factory.Rooms.Count);
+    }
+
+    [Fact]
+    public async Task HealthReady_FrequentProbes_CallLiveKitOncePerInterval_LiveStaysUp()
+    {
+        using MeetyFactory factory = new() { LiveKitStatus = null };
+        using HttpClient client = factory.CreateClient();
+
+        HttpResponseMessage[] responses = await Task.WhenAll(Enumerable.Range(0, 20)
+            .Select(_ => client.GetAsync(new Uri("/health/ready", UriKind.Relative), Ct)));
+        using HttpResponseMessage live = await client.GetAsync(new Uri("/health/live", UriKind.Relative), Ct);
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode));
+        Assert.Single(factory.HealthRequests);
+        Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+        foreach (HttpResponseMessage response in responses)
+        {
+            response.Dispose();
+        }
+    }
+
+    [Fact]
+    public void Startup_DevelopmentSecretOnAPublicAddress_Fails()
+    {
+        using MeetyFactory factory = new();
+        factory.Overrides["Meety:LiveKit:ApiSecret"] = Meety.Server.Hosting.LiveKitOptions.DevelopmentSecret;
+
+        Exception error = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        Assert.Contains("published development secret", Flatten(error), StringComparison.Ordinal);
     }
 
     [Fact]

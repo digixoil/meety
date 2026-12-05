@@ -89,14 +89,19 @@ Accepted risks (documented, not mitigated in this version):
   keys, tokens, cookies and secrets never reach the logs. LiveKit logs room
   names (hashes) and participant identities (random ids).
 - Settings are validated at startup; validation messages name keys, never values.
+  URLs with a user name or password are refused, and so is the development
+  LiveKit secret of the local presets (it is published) on any address other
+  than this computer.
 - LiveKit rooms are never auto-created; join tokens cannot create or configure rooms.
 
 ## Abuse controls
 
 | Control | Default | Answer |
 |---|---|---|
-| Code to start meetings (`MEETY_CREATION_CODE`) | off | 403 `creation-code-required` / `creation-code-invalid`; after 5 wrong codes from one address within 15 minutes: 429 |
+| Code to start meetings (`MEETY_CREATION_CODE`) | off | 403 `creation-code-required` / `creation-code-invalid`; after 5 wrong codes from one address within 15 minutes: 429 (exact also for simultaneous attempts) |
 | Meetings at the same time (`MEETY_MAX_ACTIVE_ROOMS`) | 100 | 503 `capacity-reached` |
+| Conference requests in progress, all visitors together | 64 | 503 `server-busy` with `Retry-After` |
+| API request body | 16 KiB | 413 |
 | Starting / looking up / joining / changing the name per address and minute | 10 / 60 / 60 / 30 (lookups use the join rate, counted separately) | 429 `rate-limited` with `Retry-After` |
 | Test meeting with a fixed link (`MEETY_TEST_MEETING_KEY`) | off | joining it restarts it without the creation code; the cap and the limits above still apply; startup warning in the log |
 | Participants per meeting (LiveKit `max_participants`) | 10 | 409 `conference-full` before joining; LiveKit refuses at connect time as well |
@@ -109,7 +114,8 @@ when all of them are listed; addresses a visitor writes into the header stay
 to the left of the visitor's real address and are ignored. The default (`172.16.0.0/12`) trusts every Docker network;
 set it to the subnet of the network Traefik reaches the app through
 (`./verify.sh` prints it), so another container cannot fake client addresses to
-dodge the limits. On a proxy network shared with other applications, those
+dodge the limits. In general: trust only networks that hold nothing but your
+proxies, and keep the app's port reachable only through them. On a proxy network shared with other applications, those
 containers stay trusted. Behind NAT, many people can share one address. The limits
 are in memory and per app instance; the active-meeting cap counts every room
 in LiveKit and serializes the starts of this instance. The code is compared in constant time and
@@ -141,12 +147,18 @@ you are comfortable with anonymous meeting creation.
 - Run `deploy/compose/verify.sh` after each deployment or upgrade; it checks
   certificates, HSTS, the Content-Security-Policy and the cross-site refusal.
 - Configure log retention for any collector; logs contain IP addresses.
+- Meeting links are the only key to a meeting, and they appear in URL paths
+  (`/conference/{key}`, `/api/conferences/{key}`) and in the API's
+  `Location` header. Keep access logs off, or drop paths, at every proxy in
+  front of Meety (the bundled Traefik has none); do not add request logging
+  or tracing that records paths or bodies.
 - The Data Protection key ring is stored unencrypted on its volume (the
   framework logs a warning about this); protect the host and its backups.
 
 ## Privacy
 
-Meety stores no account data. The display name lives in a cookie for up to a
+Meety stores no account data. The display name is a nickname, not a proof of
+who someone is: two people can use the same name. It lives in a cookie for up to a
 year and can be changed or removed by the visitor; a visitor who turns meeting
 sounds off has that choice kept in the browser's local storage; while connected, LiveKit
 holds it in memory. IP addresses are processed by Traefik and LiveKit to

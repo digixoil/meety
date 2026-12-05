@@ -1,0 +1,166 @@
+using Meety.Server.Conferences;
+using Meety.Server.Hosting;
+using Meety.Server.Media;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace Meety.UnitTests;
+
+/// <summary>Room creation: cap, bounded turns, and creations whose answer was lost.</summary>
+public sealed class RoomCreationCoordinatorTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static RoomCreationCoordinator Coordinator(ScriptedRooms rooms, RoomCreationGate gate, int cap = 10) =>
+        new(rooms, gate, Options.Create(new MeetyOptions { Abuse = new AbuseOptions { MaxActiveRooms = cap } }),
+            NullLogger<RoomCreationCoordinator>.Instance);
+
+    [Theory]
+    [InlineData(LiveKitFailure.Unreachable)]
+    [InlineData(LiveKitFailure.InvalidResponse)]
+    public async Task LostAnswer_RoomFound_CountsAsCreated_WithoutCreatingAgain(LiveKitFailure failure)
+    {
+        ScriptedRooms rooms = new() { CreateFailure = failure, CommitDespiteFailure = true };
+        using RoomCreationGate gate = new();
+
+        Assert.Equal(RoomCreation.Created, await Coordinator(rooms, gate).CreateAsync("r", onlyIfMissing: false, Ct));
+        Assert.Equal(1, rooms.Creates);
+    }
+
+    [Fact]
+    public async Task LostAnswer_RoomNotFound_Fails_WithoutCreatingAgain()
+    {
+        ScriptedRooms rooms = new() { CreateFailure = LiveKitFailure.Unreachable };
+        using RoomCreationGate gate = new();
+
+        await Assert.ThrowsAsync<LiveKitUnavailableException>(() => Coordinator(rooms, gate).CreateAsync("r", onlyIfMissing: false, Ct));
+        Assert.Equal(1, rooms.Creates);
+        Assert.Equal(1, rooms.Lookups);
+    }
+
+    [Fact]
+    public async Task Refusal_Fails_WithoutLookingAgain()
+    {
+        ScriptedRooms rooms = new() { CreateFailure = LiveKitFailure.Refused };
+        using RoomCreationGate gate = new();
+
+        await Assert.ThrowsAsync<LiveKitUnavailableException>(() => Coordinator(rooms, gate).CreateAsync("r", onlyIfMissing: false, Ct));
+        Assert.Equal(0, rooms.Lookups);
+    }
+
+    [Fact]
+    public async Task CountFailure_IsNeverRoomToSpare()
+    {
+        ScriptedRooms rooms = new() { CountFails = true };
+        using RoomCreationGate gate = new();
+
+        await Assert.ThrowsAsync<LiveKitUnavailableException>(() => Coordinator(rooms, gate).CreateAsync("r", onlyIfMissing: false, Ct));
+        Assert.Equal(0, rooms.Creates);
+    }
+
+    [Fact]
+    public async Task TurnNotComing_IsBusy_AndCreatesNothing()
+    {
+        ScriptedRooms rooms = new();
+        using RoomCreationGate gate = new(TimeSpan.FromMilliseconds(50));
+        using IDisposable? held = await gate.EnterAsync(Ct);
+
+        Assert.Equal(RoomCreation.Busy, await Coordinator(rooms, gate).CreateAsync("r", onlyIfMissing: false, Ct));
+        Assert.Equal(0, rooms.Creates);
+    }
+
+    [Fact]
+    public async Task CanceledWhileWaiting_LeavesTheTurnFree()
+    {
+        ScriptedRooms rooms = new();
+        using RoomCreationGate gate = new();
+        IDisposable? held = await gate.EnterAsync(Ct);
+        using CancellationTokenSource cancel = new();
+
+        Task<RoomCreation> waiting = Coordinator(rooms, gate).CreateAsync("r", onlyIfMissing: false, cancel.Token);
+        await cancel.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
+        held!.Dispose();
+
+        Assert.Equal(RoomCreation.Created, await Coordinator(rooms, gate).CreateAsync("r2", onlyIfMissing: false, Ct));
+    }
+
+    [Fact]
+    public async Task FailureInsideTheTurn_ReleasesIt()
+    {
+        ScriptedRooms rooms = new() { CountFails = true };
+        using RoomCreationGate gate = new(TimeSpan.FromMilliseconds(200));
+
+        await Assert.ThrowsAsync<LiveKitUnavailableException>(() => Coordinator(rooms, gate).CreateAsync("r", onlyIfMissing: false, Ct));
+        rooms.CountFails = false;
+
+        Assert.Equal(RoomCreation.Created, await Coordinator(rooms, gate).CreateAsync("r", onlyIfMissing: false, Ct));
+    }
+
+    [Fact]
+    public async Task OnlyIfMissing_ExistingRoom_CreatesNothing()
+    {
+        ScriptedRooms rooms = new();
+        rooms.Existing.Add("r");
+        using RoomCreationGate gate = new();
+
+        Assert.Equal(RoomCreation.AlreadyExists, await Coordinator(rooms, gate).CreateAsync("r", onlyIfMissing: true, Ct));
+        Assert.Equal(0, rooms.Creates);
+    }
+
+    [Fact]
+    public async Task AtTheCap_CreatesNothing()
+    {
+        ScriptedRooms rooms = new();
+        rooms.Existing.Add("a");
+        using RoomCreationGate gate = new();
+
+        Assert.Equal(RoomCreation.CapacityReached, await Coordinator(rooms, gate, cap: 1).CreateAsync("r", onlyIfMissing: false, Ct));
+        Assert.Equal(0, rooms.Creates);
+    }
+
+    private sealed class ScriptedRooms : ILiveKitRooms
+    {
+        public HashSet<string> Existing { get; } = [];
+
+        public LiveKitFailure? CreateFailure { get; init; }
+
+        /// <summary>The creation takes effect although its answer fails.</summary>
+        public bool CommitDespiteFailure { get; init; }
+
+        public bool CountFails { get; set; }
+
+        public int Creates { get; private set; }
+
+        public int Lookups { get; private set; }
+
+        public Task CreateRoomAsync(string name, CancellationToken cancellationToken)
+        {
+            Creates++;
+            if (CreateFailure is { } failure)
+            {
+                if (CommitDespiteFailure)
+                {
+                    Existing.Add(name);
+                }
+
+                throw new LiveKitUnavailableException(failure, "simulated");
+            }
+
+            Existing.Add(name);
+            return Task.CompletedTask;
+        }
+
+        public Task<bool> RoomExistsAsync(string name, CancellationToken cancellationToken)
+        {
+            Lookups++;
+            return Task.FromResult(Existing.Contains(name));
+        }
+
+        public Task<RoomOccupancy?> GetOccupancyAsync(string name, CancellationToken cancellationToken) =>
+            Task.FromResult(Existing.Contains(name) ? new RoomOccupancy(0, 0) : null);
+
+        public Task<int> CountRoomsAsync(CancellationToken cancellationToken) =>
+            CountFails ? throw new LiveKitUnavailableException(LiveKitFailure.Unreachable, "simulated") : Task.FromResult(Existing.Count);
+    }
+}

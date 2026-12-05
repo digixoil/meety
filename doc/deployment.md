@@ -272,7 +272,7 @@ its output can be shared.
 | containers | `app` and `livekit` report healthy |
 | DNS | every name resolves, all to the same address (`*.localhost` counts as loopback) |
 | certificates | valid certificate on 443 for `meet`, `rtc` and `turn` (TURN over TLS) |
-| web app and signaling | ready (LiveKit reachable), version, HSTS, Content-Security-Policy, signaling answers `OK`, the LiveKit management API is not reachable through the signaling address (HTTPS setups) |
+| web app and signaling | ready (LiveKit accepts the app's credentials), version, HSTS, Content-Security-Policy, signaling answers `OK`, the LiveKit management API is not reachable through the signaling address (HTTPS setups) |
 | proxy trust | `MEETY_TRUSTED_PROXY_NETWORK` is the subnet of the proxy network (with Traefik); otherwise a warning with the value to set |
 | LiveKit media address and ports | the address LiveKit gives browsers is reachable (public for servers), the media ports listen |
 | API flow | set a name, a wrong creation code is refused, start a meeting, join it, a request from another site is refused |
@@ -298,7 +298,7 @@ covered by [manual-testing.md](manual-testing.md).
 | Rotate the LiveKit secret | Generate new credentials, update `.env`, `docker compose up -d` (restarts app and LiveKit; active meetings end). |
 | Change the creation code | Edit `MEETY_CREATION_CODE`, `docker compose up -d` (restarts the app only; meetings continue). |
 | Logs | `docker compose logs -f app livekit`: JSON on stdout, rotated by Docker (3 x 10 MB per container). No names, links, tokens or secrets. No access log in the bundled Traefik, because paths contain meeting links. Set retention for any log collector you add. |
-| Health | `/health/live` (process), `/health/ready` (LiveKit reachable) for monitoring. |
+| Health | `/health/live` (process), `/health/ready` (LiveKit's room API answers and accepts the key and secret) for monitoring. |
 | Stop / remove | `docker compose down` (keeps volumes); `docker compose down -v` also deletes the key ring and certificates. |
 
 ## Troubleshooting

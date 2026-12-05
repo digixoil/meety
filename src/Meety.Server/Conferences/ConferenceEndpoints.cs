@@ -18,38 +18,12 @@ public sealed record CreateConferenceRequest(string? CreationCode);
 /// <summary>What the browser needs to know before offering to start a meeting.</summary>
 public sealed record FeaturesResponse(bool CreationCodeRequired);
 
-/// <summary>Serializes the active-meeting count and the room creation that follows it.</summary>
-public sealed class RoomCreationGate : IDisposable
-{
-    private readonly SemaphoreSlim _semaphore = new(1, 1);
-
-    public async Task<IDisposable> EnterAsync(CancellationToken cancellationToken)
-    {
-        await _semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-        return new Turn(_semaphore);
-    }
-
-    public void Dispose() => _semaphore.Dispose();
-
-    private sealed class Turn(SemaphoreSlim semaphore) : IDisposable
-    {
-        private int _released;
-
-        public void Dispose()
-        {
-            if (Interlocked.Exchange(ref _released, 1) == 0)
-            {
-                semaphore.Release();
-            }
-        }
-    }
-}
-
 public static class ConferenceEndpoints
 {
     public static RouteGroupBuilder MapConferenceEndpoints(this RouteGroupBuilder api)
     {
-        RouteGroupBuilder group = api.MapGroup("/conferences").WithTags("Conferences");
+        // Every conference request may call LiveKit: the total in progress is bounded.
+        RouteGroupBuilder group = api.MapGroup("/conferences").WithTags("Conferences").AddEndpointFilter<UpstreamAdmissionFilter>();
 
         group.MapPost("/", CreateAsync).RequireRateLimiting(RateLimitPolicies.Create);
         group.MapGet("/{key}", GetAsync).RequireRateLimiting(RateLimitPolicies.Lookup);
@@ -60,13 +34,14 @@ public static class ConferenceEndpoints
     }
 
     internal static async Task<Results<Created<ConferenceResponse>, ProblemHttpResult>> CreateAsync(
-        HttpContext context, VisitorIdentity identity, CreationCodeGuard codes, ILiveKitRooms rooms, RoomCreationGate gate,
+        HttpContext context, VisitorIdentity identity, CreationCodeGuard codes, RoomCreationCoordinator creator,
         IOptions<MeetyOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         // Optional JSON body, read here: a declared optional body would make routing skip this
-        // endpoint for requests without a content type (the API middleware already enforces JSON).
+        // endpoint for requests without a content type (the API middleware already enforces JSON
+        // and the size). No body, an empty body and JSON null all mean "no code".
         CreateConferenceRequest? request = null;
-        if (context.Request.ContentLength > 0 || context.Request.Headers.TransferEncoding.Count > 0)
+        if (RequestBody.CanHaveBody(context))
         {
             try
             {
@@ -74,7 +49,12 @@ public static class ConferenceEndpoints
             }
             catch (System.Text.Json.JsonException)
             {
-                return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Invalid request body");
+                return InvalidBody();
+            }
+            catch (BadHttpRequestException exception)
+            {
+                return TypedResults.Problem(statusCode: exception.StatusCode, title: exception.StatusCode == StatusCodes.Status413PayloadTooLarge
+                    ? "Request body too large" : "Invalid request body");
             }
         }
 
@@ -84,38 +64,30 @@ public static class ConferenceEndpoints
         }
 
         ILogger logger = loggers.CreateLogger(typeof(ConferenceEndpoints));
-        if (codes.Required)
+        switch (codes.Evaluate(RateLimitPolicies.ClientKey(context), request?.CreationCode))
         {
-            string client = RateLimitPolicies.ClientKey(context);
-            if (codes.IsLockedOut(client))
-            {
+            case CreationCodeResult.LockedOut:
                 logger.CreationCodeLockedOut();
                 return TypedResults.Problem(
                     statusCode: StatusCodes.Status429TooManyRequests, title: "Too many wrong codes",
                     detail: "Too many wrong codes. Try again in 15 minutes.", type: RateLimitPolicies.RateLimitedType);
-            }
-
-            if (string.IsNullOrWhiteSpace(request?.CreationCode))
-            {
+            case CreationCodeResult.Missing:
                 return TypedResults.Problem(
                     statusCode: StatusCodes.Status403Forbidden, title: "Code required",
                     detail: "Starting a meeting on this server needs a code.", type: "urn:meety:creation-code-required");
-            }
-
-            if (!codes.Check(client, request.CreationCode))
-            {
+            case CreationCodeResult.Wrong:
                 logger.CreationCodeRejected();
                 return TypedResults.Problem(
                     statusCode: StatusCodes.Status403Forbidden, title: "Wrong code",
                     detail: "The code is not correct.", type: "urn:meety:creation-code-invalid");
-            }
+            default:
+                break;
         }
 
         string key = InvitationKey.Create();
         try
         {
-            if (await CreateRoomWithinCapAsync(RoomName.For(key), onlyIfMissing: false, rooms, gate, options.Value, logger, cancellationToken)
-                    .ConfigureAwait(false) is { } refused)
+            if (Refusal(await creator.CreateAsync(RoomName.For(key), onlyIfMissing: false, cancellationToken).ConfigureAwait(false), context) is { } refused)
             {
                 return refused;
             }
@@ -158,7 +130,7 @@ public static class ConferenceEndpoints
 
     internal static async Task<Results<Ok<JoinResponse>, ProblemHttpResult>> JoinAsync(
         string key, HttpContext context, VisitorIdentity identity, ILiveKitRooms rooms, LiveKitAccessTokens tokens,
-        TestMeeting testMeeting, RoomCreationGate gate, IOptions<MeetyOptions> options, ILoggerFactory loggers,
+        TestMeeting testMeeting, RoomCreationCoordinator creator, IOptions<MeetyOptions> options, ILoggerFactory loggers,
         CancellationToken cancellationToken)
     {
         if (!InvitationKey.IsCanonical(key))
@@ -181,10 +153,15 @@ public static class ConferenceEndpoints
             {
                 // The test meeting has ended (or never ran): start it again, as a new meeting
                 // would be started, but without the creation code. The cap still applies.
-                if (await CreateRoomWithinCapAsync(room, onlyIfMissing: true, rooms, gate, options.Value, logger, cancellationToken)
-                        .ConfigureAwait(false) is { } refused)
+                RoomCreation started = await creator.CreateAsync(room, onlyIfMissing: true, cancellationToken).ConfigureAwait(false);
+                if (Refusal(started, context) is { } refused)
                 {
                     return refused;
+                }
+
+                if (started == RoomCreation.Created)
+                {
+                    logger.TestMeetingStarted();
                 }
 
                 occupancy = await rooms.GetOccupancyAsync(room, cancellationToken).ConfigureAwait(false);
@@ -216,42 +193,22 @@ public static class ConferenceEndpoints
         return TypedResults.Ok(new JoinResponse(options.Value.LiveKit.PublicUrl, token, participantId, displayName));
     }
 
-    /// <summary>Creates a room unless the active-meeting cap is reached (the refusal is returned).
-    /// Counting and creating are one step, so simultaneous starts cannot pass the cap together
-    /// (exact for this instance; rooms created elsewhere are counted, not serialized).
-    /// <paramref name="onlyIfMissing"/>: nothing is created or counted when the room exists by the
-    /// time this request's turn comes (simultaneous joins of the test meeting).</summary>
-    private static async Task<ProblemHttpResult?> CreateRoomWithinCapAsync(
-        string room, bool onlyIfMissing, ILiveKitRooms rooms, RoomCreationGate gate, MeetyOptions options, ILogger logger,
-        CancellationToken cancellationToken)
+    /// <summary>The answer for a start that created nothing; null when the room exists.</summary>
+    private static ProblemHttpResult? Refusal(RoomCreation result, HttpContext context) => result switch
     {
-        int cap = options.Abuse.MaxActiveRooms;
-        using IDisposable? turn = cap > 0 || onlyIfMissing ? await gate.EnterAsync(cancellationToken).ConfigureAwait(false) : null;
-        if (onlyIfMissing && await rooms.RoomExistsAsync(room, cancellationToken).ConfigureAwait(false))
-        {
-            return null;
-        }
-
-        if (cap > 0 && await rooms.CountRoomsAsync(cancellationToken).ConfigureAwait(false) >= cap)
-        {
-            logger.ActiveRoomCapReached(cap);
-            return TypedResults.Problem(
-                statusCode: StatusCodes.Status503ServiceUnavailable, title: "Too many meetings",
-                detail: "Too many meetings are running right now. Try again later.", type: "urn:meety:capacity-reached");
-        }
-
-        await rooms.CreateRoomAsync(room, cancellationToken).ConfigureAwait(false);
-        if (onlyIfMissing)
-        {
-            logger.TestMeetingStarted();
-        }
-
-        return null;
-    }
+        RoomCreation.Created or RoomCreation.AlreadyExists => null,
+        RoomCreation.CapacityReached => TypedResults.Problem(
+            statusCode: StatusCodes.Status503ServiceUnavailable, title: "Too many meetings",
+            detail: "Too many meetings are running right now. Try again later.", type: "urn:meety:capacity-reached"),
+        _ => ApiProblems.Busy(context),
+    };
 
     /// <summary>Built from the configured public origin, never from the request Host header.</summary>
     internal static string InvitationUrl(MeetyOptions options, string key) =>
         $"{options.PublicBaseUrl.TrimEnd('/')}/conference/{key}";
+
+    private static ProblemHttpResult InvalidBody() => TypedResults.Problem(
+        statusCode: StatusCodes.Status400BadRequest, title: "Invalid request body");
 
     private static ProblemHttpResult NameRequired() => TypedResults.Problem(
         statusCode: StatusCodes.Status400BadRequest, title: "Display name required", detail: "Set a display name first.", type: "urn:meety:display-name-required");
