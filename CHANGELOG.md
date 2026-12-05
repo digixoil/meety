@@ -12,18 +12,16 @@ All notable changes are recorded here. The format follows
   Chrome and Edge on computers it shows the other participants one below the
   other, with Back to the meeting and Close on hover; Chrome also opens it by
   itself when you switch away during a call. In browsers with only a video
-  player for this (Chrome on Android, Safari) it shows one other
-  participant's video: the one enlarged in the meeting, also when you enlarge
-  another while it is open (else the first), as one fixed wide picture for
-  every video, so a portrait phone camera is not stretched and the floating
-  window keeps its size. Closing it does not
-  leave the meeting; it never turns on a device; sound stays in the meeting
-  page. The button appears only where the browser offers it.
+  player for this (Chrome on Android, Safari) it shows a small Meety sign of
+  the meeting (in progress, waiting for others, reconnecting) instead of a
+  video, also when you are alone or nobody has a camera on. Closing it does
+  not leave the meeting; it never turns on a device; sound stays in the
+  meeting page. The button appears only where the browser offers it.
 
 ### Changed
 
 - Phones: the meeting controls span the width of the screen, as larger
-  buttons.
+  buttons that stay within reach and on one row with large text settings.
 - The pipeline also publishes images for `feature/<name>` branches, as
   `feature-<name>` in the project registry (not on Docker Hub), for trying a
   branch on a test server.
@@ -35,7 +33,8 @@ All notable changes are recorded here. The format follows
   switch still showed on (the media library pauses the picture in the
   background and does not resume cameras Meety opens itself). The others now
   see your initials while you are away, and the camera continues when you
-  return.
+  return, also when you come back or leave again quickly, switch cameras or
+  turn the camera off at that moment.
 
 ## [0.1.4] - 2026-12-05
 

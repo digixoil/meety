@@ -287,26 +287,23 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   the own tiles), and two buttons shown on hover or focus (back to the meeting,
   close). The meeting's controls stay in the page, which shows a placeholder
   instead of its tiles, so there is one set of video elements. Elsewhere, if
-  the browser offers video Picture-in-Picture, an out-of-sight video element
-  attached to one remote video (the tile focused in the page, also while the
-  player is open; else the video shown before while it exists; else the first
-  remote video) goes into the browser's player. Where the browser offers
-  `MediaStreamTrackProcessor`, `MediaStreamTrackGenerator`, `VideoFrame` and
-  `OffscreenCanvas`, the element plays one generated track for its whole
-  life: each frame of a clone of the chosen remote track is drawn into a
-  fixed 960×540 canvas, scaled to cover it around the centre
-  (`floating/videoFeed.ts`), and the canvas becomes the next frame. The
-  player's picture therefore never changes size or shape (Android resizes
-  its floating window when the video's shape changes), whichever video, at
-  whatever received quality, and portrait cameras are not stretched.
-  Drawing rather than narrowing the frame's visible area also handles
-  hardware-decoded frames (coded size larger than the picture) and frames
-  with a rotation; a frame that cannot be drawn is skipped, never shown
-  uncropped. Switching videos swaps the input only. The remote track is then observed through the SDK's element
-  info interface with the player's window size (visible while in the player),
-  so quality follows the player. Without those functions the remote track is
-  attached directly: the element is 1×1 while closed (the SDK requests video
-  quality from the element's size) and takes the player's size while open. Automatic entry: while
+  the browser offers video Picture-in-Picture and canvas capture, the player
+  shows a meeting indicator, not a participant's video: `floating/statusFeed.ts`
+  draws a fixed 480×270 canvas (brand symbol, a status from
+  `statusPresentation.ts`: in progress with the number of others, waiting,
+  connecting, reconnecting, open; no names, no link) and captures it with
+  `captureStream(0)`, asking for one frame per status change
+  (`requestFrame`; where that is missing, the browser sends a frame when the
+  canvas changes). `FloatingStatusSource` keeps an out-of-sight muted video
+  element on that stream while the meeting runs, so a click can open the
+  player at once (browsers require the click and a first picture); the stream
+  is stopped with the element. Nothing is cloned, decoded or processed from
+  remote video, nothing is published, there is no audio track and no device
+  is requested. The page cannot set the player window's size or position (the
+  system does); its picture's size and shape never change. Closing the player
+  is reconciled with the browser: when it refuses to close, the view shows it
+  as open again. This replaces an earlier design that cropped a remote video
+  into the player (unstable window sizes and stale pictures on phones). Automatic entry: while
   a meeting runs, a Media Session `enterpictureinpicture` handler opens the
   floating view when the browser calls it (Chrome on computers when switching
   tabs or programs during a call; registered in a `try`, removed at the end).
@@ -326,8 +323,13 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   therefore mutes the camera publication after the same 5 s (the others see
   the initials; for application-provided tracks the SDK's mute neither stops
   nor restarts the camera) and unmutes and re-enables it when the page is
-  visible again. The camera stays held and on for the user; nothing is
-  captured anew. Computers are not affected (the SDK pauses nothing there).
+  visible again. Mute and unmute run one at a time (`reconcileCamera`): each
+  step decides from the state at that moment (visibility, camera generation,
+  ownership, the expected track) and checks it again after the SDK answers, so
+  quick returns and departures, a camera switch (the switch reconciles when it
+  ends), a stop, a lost camera or leaving cannot leave the camera muted or
+  turn a stopped one on again. Only the track the session muted is unmuted;
+  nothing is captured anew.
 
 ## Key design choices
 

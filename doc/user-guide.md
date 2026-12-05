@@ -128,13 +128,13 @@ others. The button is there only in browsers that offer it.
   to another tab or program during a call (the browser may ask once whether
   to allow this). It closes again when you come back.
 - In browsers with only a video player for this (for example Chrome on
-  Android, Safari), the floating view shows one other participant's video:
-  the one you enlarged in the meeting, or else the first one. Enlarge another
-  participant while it is open and it changes to them. Every video is shown
-  as the same wide picture, so a phone camera held upright fills it instead
-  of being stretched and the floating window keeps its size (browsers without the needed video functions
-  show the video uncut). It needs someone else's video; with no video, the
-  button tells you so.
+  Android, Safari), the floating view is a small Meety sign of the meeting:
+  it says whether the meeting is going on, you are waiting for others, or
+  the connection is being restored, and how many others are there. It never
+  shows anyone's name or video, and it works the same alone, with sound only,
+  and with videos on. Use the player's own buttons to go back to Meety or to
+  close it. It does not show whether sound is getting through: the phone may
+  pause the browser in the background.
 
 Closing the floating window does not leave the meeting. The floating view
 closes by itself when the meeting ends. Sound always plays from the meeting
@@ -142,8 +142,9 @@ page. A floating view never turns on your camera or microphone.
 
 On a phone, when you leave the browser for more than a few seconds with your
 camera on, the others see your initials instead of your picture (the phone
-pauses the camera in the background). Your camera continues when you return;
-your microphone is not affected.
+pauses the camera in the background). Your camera continues when you return,
+if it is still yours to use; if the phone stopped it meanwhile, it is off and
+you can turn it on again. Your microphone is not affected.
 
 ## When a meeting ends
 

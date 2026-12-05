@@ -3,6 +3,34 @@
 Problems met while building and running Meety, newest first: symptom, cause,
 fix, evidence. Read it before debugging something similar.
 
+## 2026-12-05 — Phone floating view: a meeting sign instead of a participant's video
+
+- **Symptom (owner, phones incl. older Android):** after the fixed-size
+  picture, the native player still varied in size between devices, and its
+  picture was at times frozen or outdated.
+- **Cause:** the player showed live remote video re-processed in the page
+  (cloned track, frame reader and generator, canvas drawing per frame). That
+  depends on browser and device behaviour for decoding, background
+  processing and the player window, which the page does not control.
+- **Decision:** browsers with only the video player show a still meeting sign
+  drawn locally on a 480x270 canvas, sent as a frame only when the status
+  changes. The window's size stays the system's choice. The remote-video path
+  and its tests were removed (see the architecture notes). Earlier entries
+  below describe that path.
+- **Found on the way:** the background camera pause had a race: returning
+  while the mute was still in flight let the resume see an unmuted track, skip
+  the unmute, and then the mute landed: the others saw the initials for good
+  and the page showed the camera off. Mute and unmute now run one step at a
+  time, each checking visibility, camera generation, ownership and the track
+  again after the SDK answers. A deferred-promise test fails against the
+  previous code (with two more: a switch while paused, and leaving meanwhile;
+  the last only by a renamed field).
+- **Evidence:** end-to-end: the indicator opens alone and with sound only at
+  480x270, keeps its stream and size through camera and focus changes, sends
+  no frames in 2 s idle, and its stream ends when leaving; unit and mutation
+  checks (8 of 9 guards fail a test when removed; the ninth is backed by a
+  check that never enables a stopped track). Device behaviour: owner (M10).
+
 ## 2026-12-05 — Phone floating window changed size
 
 - **Symptom (owner, Android):** after the 16:9 crop, the floating player's
