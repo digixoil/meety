@@ -116,26 +116,30 @@ On a phone, full view gives the whole screen to the videos:
 
 **Floating view** in the controls keeps the meeting in a small window on top
 of your other windows, so you can work in another program and still see the
-meeting. The button is there only in browsers that offer it.
+others. The button is there only in browsers that offer it.
 
-- In Chrome and Edge on a computer, the small window shows one video (the
-  person speaking, a shared screen, or the video you focused) and the
-  controls: microphone, camera, screen share, back to the meeting, and leave.
-  You can move and resize it. While it is open, the meeting page shows a note
-  instead of the videos; **Show the meeting here** brings them back.
-- In browsers with only a video player for this (for example Safari, or
-  Chrome on Android), the floating view shows another participant's video
-  without Meety's controls. Return to the meeting to use them. It needs
-  someone else's video: with no video, the button tells you so.
+- In Chrome and Edge on a computer, the small window shows the other
+  participants one below the other (it scrolls when there are many). Point at
+  it to see two buttons: **Back to the meeting** and **Close floating view**.
+  Your microphone, camera and the other controls stay in the meeting window.
+  While the floating window is open, the meeting page shows a note instead of
+  the videos; **Show the meeting here** brings them back.
+- Chrome on a computer also opens the floating view by itself when you switch
+  to another tab or program during a call (the browser may ask once whether
+  to allow this). It closes again when you come back.
+- In browsers with only a video player for this (for example Chrome on
+  Android, Safari), the floating view shows one other participant's video:
+  the one you enlarged in the meeting, or else the first one. It needs
+  someone else's video; with no video, the button tells you so.
 
-Closing the floating window does not leave the meeting: the videos come back
-to the page. **Leave** in the floating window leaves the meeting, as in the
-page. The floating view closes by itself when the meeting ends. Sound always
-plays from the meeting page. A floating view never turns on your camera or
-microphone.
+Closing the floating window does not leave the meeting. The floating view
+closes by itself when the meeting ends. Sound always plays from the meeting
+page. A floating view never turns on your camera or microphone.
 
-On phones, the browser may pause your camera while Meety is in the
-background; it continues when you return.
+On a phone, when you leave the browser for more than a few seconds with your
+camera on, the others see your initials instead of your picture (the phone
+pauses the camera in the background). Your camera continues when you return;
+your microphone is not affected.
 
 ## When a meeting ends
 

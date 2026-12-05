@@ -30,8 +30,14 @@ export function floatingSupport(win: Window = window): FloatingSupport {
   return 'none';
 }
 
-/** Requested size of the floating window (the browser may choose another and lets it resize). */
-export const floatingWindowSize = { width: 360, height: 320 };
+/** Requested size of the floating window for `tiles` tiles stacked at 16:9 (up to three without
+ * scrolling); the browser may choose another size and lets the visitor resize it. */
+export function floatingWindowSize(tiles: number): { width: number; height: number } {
+  const width = 320;
+  const tileHeight = (width - 8) * (9 / 16);
+  const rows = Math.min(Math.max(tiles, 1), 3);
+  return { width, height: Math.round(rows * tileHeight + (rows - 1) * 4 + 8) };
+}
 /** How long the floating window waits for its style sheets before showing anyway. */
 export const styleWaitMs = 3000;
 /** How often an open floating window is checked for having closed without a "pagehide" (a

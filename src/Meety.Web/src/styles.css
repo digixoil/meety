@@ -867,32 +867,65 @@ html.meety-full-view body {
   color: inherit;
 }
 
-/* Floating view (Picture-in-Picture). The floating window loads this same style sheet; its
-   viewport is the small window, so the narrow-window rules above apply there too. */
+/* Floating view (Picture-in-Picture). The floating window loads this same style sheet. */
 .floating-body {
   background: var(--tile);
   color: #fff;
-  overflow: hidden;
 }
 
 .floating {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
-  gap: 0.5rem;
-  height: 100vh;
-  padding: 0.5rem;
+  position: relative;
+  min-height: 100vh;
 }
 
-.floating-status {
+/* The other participants, one below the other, all as wide as the window (16:9); the window
+   scrolls when they do not fit. */
+.floating-tiles {
+  list-style: none;
   margin: 0;
-  font-size: 0.875rem;
-  text-align: center;
+  padding: 0.25rem;
+  display: grid;
+  gap: 0.25rem;
 }
 
-.floating-status.notice {
-  padding: 0.25rem 0.5rem;
+.floating-tiles .tile {
+  border-radius: 0.375rem;
+}
+
+.floating-tiles .tile-name {
+  font-size: 0.8125rem;
+}
+
+.floating-empty {
+  margin: 0;
+  padding: 2rem 1rem;
+  text-align: center;
+  color: #cfe3e6;
+}
+
+.floating-banners {
+  position: fixed;
+  top: 0.375rem;
+  left: 0.375rem;
+  right: 0.375rem;
+  z-index: 2;
+  display: grid;
+  gap: 0.25rem;
+  pointer-events: none;
+}
+
+.floating-status:empty {
+  display: none;
+}
+
+.floating-status,
+.floating-notice {
+  margin: 0;
+  padding: 0.375rem 0.5rem;
   border-radius: 0.375rem;
   background: rgb(20 22 28 / 85%);
+  font-size: 0.8125rem;
+  text-align: center;
 }
 
 .floating-notice {
@@ -901,44 +934,48 @@ html.meety-full-view body {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  font-size: 0.875rem;
+  pointer-events: auto;
 }
 
 .floating-notice p {
   margin: 0;
 }
 
-.floating-stage {
-  display: grid;
-  min-height: 0;
-}
-
-.floating-stage .tile {
-  aspect-ratio: auto;
-  height: 100%;
-}
-
-.floating-empty {
-  margin: auto;
-  color: #cfe3e6;
-}
-
-.floating .controls {
-  position: static;
+/* Back to the meeting and close: shown while the pointer is over the window or a button has
+   keyboard focus, like the browser's own video player. */
+.floating-actions {
+  position: fixed;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 3;
+  display: flex;
   gap: 0.375rem;
-  padding: 0.375rem;
-  background: rgb(20 22 28 / 72%);
-  box-shadow: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease-out;
 }
 
-.floating .icon-button {
-  width: 2.5rem;
-  height: 2.5rem;
+.floating:hover .floating-actions,
+.floating-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
 }
 
-.floating .icon-button .icon {
-  width: 1.25rem;
-  height: 1.25rem;
+.floating-actions .icon-button {
+  width: 2.25rem;
+  height: 2.25rem;
+  background: rgb(20 22 28 / 80%);
+}
+
+.floating-actions .icon-button .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floating-actions {
+    transition: none;
+  }
 }
 
 /* The video element of the browser's own floating player: out of sight in the page, and 1×1

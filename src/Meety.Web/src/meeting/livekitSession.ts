@@ -62,6 +62,9 @@ export class LiveKitMeetingSession implements MeetingSession {
   };
   /** While a camera switch runs, the stopped camera still counts as on (no flicker to "off"). */
   private switching = false;
+  /** Phones: the camera is paused for the others while the page is in the background. */
+  private cameraPaused = false;
+  private pauseTimer: ReturnType<typeof setTimeout> | undefined;
   /** Numbers the camera listings: only the newest one is applied (listings can overlap). */
   private listing = 0;
   private readonly join: JoinParameters;
@@ -125,7 +128,7 @@ export class LiveKitMeetingSession implements MeetingSession {
       await this.room.disconnect(true).catch(() => undefined);
       return;
     }
-    document.addEventListener('visibilitychange', this.resumeCameraPicture);
+    document.addEventListener('visibilitychange', this.onVisibility);
     this.refresh();
     // Devices switched on before joining start now, after the connection exists.
     if (this.devicesOnJoin.microphone || this.devicesOnJoin.camera) {
@@ -395,16 +398,64 @@ export class LiveKitMeetingSession implements MeetingSession {
     });
   }
 
-  /** On phones the SDK pauses the own camera's picture (`enabled = false`) a few seconds after
-   * the page is hidden, and resumes only tracks it captured itself; Meety captures its own
-   * (capture.ts), so the picture would stay black on return while the switch says on. The
-   * camera is still held and still on by the user's choice: this resumes the picture, it
-   * captures nothing new. */
-  private readonly resumeCameraPicture = () => {
-    if (this.closed || document.visibilityState !== 'visible') return;
-    const track = this.localTrack(Track.Source.Camera)?.mediaStreamTrack;
-    if (track && track.readyState === 'live' && !track.enabled) track.enabled = true;
+  /** Phones stop sending the own camera while the page is in the background: the SDK disables
+   * the picture (`enabled = false`) after 5 s hidden, and the browser may stop the capture too.
+   * The others would see a black picture. So after the same 5 s the camera is paused for them
+   * (muted publication: they see the initials), and resumed when the page is visible again. It
+   * stays held and on for the user throughout: nothing is captured anew. For tracks the
+   * application provides, the SDK's mute and unmute neither stop nor restart the camera. The SDK
+   * resumes only tracks it captured itself, so the picture is also enabled again here. */
+  private readonly onVisibility = () => {
+    if (this.closed) return;
+    if (document.visibilityState === 'hidden') {
+      if (!isMobileBrowser() || this.pauseTimer !== undefined) return;
+      this.pauseTimer = setTimeout(() => {
+        this.pauseTimer = undefined;
+        void this.pauseCamera();
+      }, backgroundPauseMs);
+      return;
+    }
+    clearTimeout(this.pauseTimer);
+    this.pauseTimer = undefined;
+    void this.resumeCamera();
   };
+
+  private async pauseCamera() {
+    const track = this.localTrack(Track.Source.Camera);
+    if (this.closed || document.visibilityState !== 'hidden' || !track || !isLiveTrack(track)) {
+      return;
+    }
+    this.cameraPaused = true;
+    try {
+      await track.mute();
+    } catch {
+      // The picture is disabled anyway; the others may see it black until the return.
+    }
+    this.refresh();
+  }
+
+  private async resumeCamera() {
+    const track = this.localTrack(Track.Source.Camera);
+    const paused = this.cameraPaused;
+    this.cameraPaused = false;
+    if (this.closed || !track || !isLiveTrack(track)) return;
+    if (paused && track.isMuted) {
+      try {
+        await track.unmute();
+      } catch {
+        // Below: the picture is enabled locally in any case.
+      }
+    }
+    const media = track.mediaStreamTrack;
+    if (!media.enabled) media.enabled = true;
+    this.refresh();
+  }
+
+  private clearPause() {
+    clearTimeout(this.pauseTimer);
+    this.pauseTimer = undefined;
+    this.cameraPaused = false;
+  }
 
   private localTrack(source: Track.Source): LocalTrack | undefined {
     for (const publication of this.room.localParticipant.trackPublications.values()) {
@@ -434,6 +485,7 @@ export class LiveKitMeetingSession implements MeetingSession {
    * reconnect cannot republish (and restart) it. Never throws. */
   private async stopSources(...sources: Track.Source[]) {
     for (const source of sources) this.generations[groupOf(source)]++;
+    if (sources.includes(Track.Source.Camera)) this.cameraPaused = false;
     const tracks = [...this.room.localParticipant.trackPublications.values()]
       .filter((publication) => sources.includes(publication.source) && publication.track)
       .map((publication) => publication.track as LocalTrack);
@@ -463,7 +515,8 @@ export class LiveKitMeetingSession implements MeetingSession {
   /** The session is over; the first reason stays (closing the view afterwards does not turn
    * "the meeting ended" into "you left"). */
   private finish(reason: EndReason) {
-    document.removeEventListener('visibilitychange', this.resumeCameraPicture);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    this.clearPause();
     this.patch({ status: 'disconnected', endReason: this.state.endReason ?? reason });
   }
 
@@ -485,7 +538,12 @@ export class LiveKitMeetingSession implements MeetingSession {
     const participants = [local, ...room.remoteParticipants.values()].map((participant) =>
       view(participant, switching),
     );
-    const cameraOn = hasLiveTrack(local.trackPublications.values(), Track.Source.Camera, switching);
+    // A camera paused in the background stays on for the user (it resumes on return).
+    const cameraOn = hasLiveTrack(
+      local.trackPublications.values(),
+      Track.Source.Camera,
+      switching || this.cameraPaused,
+    );
     this.patch({
       status: this.state.endReason ? 'disconnected' : status,
       participants,
@@ -520,8 +578,9 @@ function hasLiveTrack(
  * during a switch: the old camera is stopped on purpose until the next one runs. */
 function isLive(publication: TrackPublication, switching = false): boolean {
   const track = publication.track;
-  if (!track || publication.isMuted) return false;
+  if (!track) return false;
   if (switching && publication.source === Track.Source.Camera) return true;
+  if (publication.isMuted) return false;
   return track.mediaStreamTrack?.readyState !== 'ended';
 }
 
@@ -591,4 +650,17 @@ function connectFailure(error: unknown): EndReason {
   )
     return 'ended';
   return 'failed';
+}
+
+/** Matches the SDK's own test for the browsers whose camera it pauses in the background. */
+function isMobileBrowser(): boolean {
+  const data = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData;
+  return data?.mobile ?? /Tablet|iPad|Mobile|Android|BlackBerry/u.test(navigator.userAgent);
+}
+
+/** The SDK disables the own camera's picture after this long in the background (phones). */
+const backgroundPauseMs = 5000;
+
+function isLiveTrack(track: LocalTrack): boolean {
+  return track.mediaStreamTrack?.readyState === 'live';
 }

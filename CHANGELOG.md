@@ -9,12 +9,13 @@ All notable changes are recorded here. The format follows
 ### Added
 
 - Floating view: the meeting in a small window on top of other windows. In
-  Chrome and Edge on computers it shows one video and the controls
-  (microphone, camera, screen share, back to the meeting, leave); in browsers
-  with only a video player for this (Safari, Chrome on Android) it shows
-  another participant's video. Closing it does not leave the meeting; it never
-  turns on a device; sound stays in the meeting page. The button appears only
-  where the browser offers it.
+  Chrome and Edge on computers it shows the other participants one below the
+  other, with Back to the meeting and Close on hover; Chrome also opens it by
+  itself when you switch away during a call. In browsers with only a video
+  player for this (Chrome on Android, Safari) it shows one other
+  participant's video (the enlarged one, else the first). Closing it does not
+  leave the meeting; it never turns on a device; sound stays in the meeting
+  page. The button appears only where the browser offers it.
 
 ### Changed
 
@@ -25,9 +26,11 @@ All notable changes are recorded here. The format follows
 ### Fixed
 
 - Phones: after Meety had been in the background for a few seconds, your
-  camera could stay black for everyone on return while the switch still showed
-  on (the media library pauses the picture in the background and does not
-  resume cameras Meety opens itself). It now continues when you return.
+  camera showed black to the others and could stay black on return while the
+  switch still showed on (the media library pauses the picture in the
+  background and does not resume cameras Meety opens itself). The others now
+  see your initials while you are away, and the camera continues when you
+  return.
 
 ## [0.1.4] - 2026-12-05
 

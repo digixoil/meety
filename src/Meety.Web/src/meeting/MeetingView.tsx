@@ -39,7 +39,7 @@ import { useAutoHide, wakeZoneAttribute } from './useAutoHide';
 import { useWindowSize } from './useWindowSize';
 import { useMeeting } from './useMeeting';
 import { FloatingMeeting, FloatingVideoSource } from './floating/FloatingMeeting';
-import { floatingPrimary, floatingVideo } from './floating/primary';
+import { floatingTiles, floatingVideo } from './floating/primary';
 import { useFloatingView } from './floating/useFloatingView';
 
 interface MeetingViewProps {
@@ -100,15 +100,14 @@ export function MeetingView({
 
   // Floating view: the same meeting in a small window on top of other windows. This view stays
   // the meeting's only owner; the floating view gets its snapshot and session.
+  const otherTiles = floatingTiles(tiles);
   const floating = useFloatingView({
     active: inMeeting,
-    hasVideo: tiles.some((tile) => !tile.participant.isLocal && tile.media),
+    hasVideo: otherTiles.some((tile) => tile.media),
+    tiles: otherTiles.length,
   });
   const floatingOpen = floating.phase === 'open';
-  // The tile shown there, kept between renders (render-time update of own state).
-  const [primaryKey, setPrimaryKey] = useState<string | null>(null);
-  const nextPrimary = floatingPrimary(tiles, focused, primaryKey);
-  if (nextPrimary !== primaryKey) setPrimaryKey(nextPrimary);
+  // The video in the browser's player, kept between renders (render-time update of own state).
   const [videoKey, setVideoKey] = useState<string | null>(null);
   const videoTile = floatingVideo(tiles, focused, videoKey, floatingOpen);
   if ((videoTile?.key ?? null) !== videoKey) setVideoKey(videoTile?.key ?? null);
@@ -296,11 +295,10 @@ export function MeetingView({
           <FloatingMeeting
             meeting={meeting}
             session={session}
-            tile={tiles.find((tile) => tile.key === primaryKey) ?? null}
-            canStart={canStart}
-            mirrorOwnCamera={mirrorOwnCamera}
+            tiles={otherTiles}
             announcement={announcement}
             onReturn={floating.returnToMeeting}
+            onClose={floating.close}
           />,
           floating.container,
         )}

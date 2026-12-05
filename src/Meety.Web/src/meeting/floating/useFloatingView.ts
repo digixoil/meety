@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type RefObject } from 'react';
 import {
   documentPictureInPicture,
   floatingSupport,
@@ -39,6 +39,8 @@ export interface FloatingView {
   toggle(): void;
   /** Closes the floating view and asks the browser to bring the meeting's window forward. */
   returnToMeeting(): void;
+  /** Closes the floating view; the meeting window stays where it is. */
+  close(): void;
   dismissMessage(): void;
 }
 
@@ -48,13 +50,15 @@ export interface FloatingView {
  * request, a close, the end of the meeting or the view's unmount is closed again, never shown.
  *
  * `active`: the meeting is running (false once it ended). `hasVideo`: a remote video exists for
- * the browser's video player. */
+ * the browser's video player. `tiles`: how many tiles the floating window shows (its size). */
 export function useFloatingView({
   active,
   hasVideo,
+  tiles,
 }: {
   active: boolean;
   hasVideo: boolean;
+  tiles: number;
 }): FloatingView {
   const [support] = useState(() => floatingSupport());
   const [state, setState] = useState<State>(idle);
@@ -92,6 +96,34 @@ export function useFloatingView({
     }
   }, [support, hasVideo]);
 
+  // Automatic floating view: browsers that support it (Chrome on computers; Chrome on Android
+  // is preparing it) call this Media Session action when the visitor switches to another tab or
+  // app during the call, and allow opening without a click. Registered only while the meeting
+  // runs, and removed at its end, so it never acts on another meeting.
+  const onSystemRequest = useEffectEvent(() => {
+    if (!active || state.phase !== 'idle') return;
+    if (support === 'document') openDocument();
+    else if (support === 'video' && hasVideo) openVideo();
+  });
+  useEffect(() => {
+    if (!active || support === 'none') return;
+    const media = navigator.mediaSession as MediaSession | undefined;
+    if (!media || typeof media.setActionHandler !== 'function') return;
+    const action = 'enterpictureinpicture' as MediaSessionAction;
+    try {
+      media.setActionHandler(action, () => onSystemRequest());
+    } catch {
+      return; // The browser does not know the action: no automatic floating view.
+    }
+    return () => {
+      try {
+        media.setActionHandler(action, null);
+      } catch {
+        // Nothing registered.
+      }
+    };
+  }, [active, support]);
+
   function openDocument() {
     const api = documentPictureInPicture();
     if (!api) {
@@ -103,7 +135,7 @@ export function useFloatingView({
     // Called at once, inside the click: the browser requires the click for the request.
     let request: Promise<Window>;
     try {
-      request = api.requestWindow(floatingWindowSize);
+      request = api.requestWindow(floatingWindowSize(tiles));
     } catch (error) {
       request = Promise.reject(error);
     }
@@ -224,6 +256,9 @@ export function useFloatingView({
       } catch {
         // The browser may refuse; the visitor switches to the window themselves.
       }
+    },
+    close() {
+      if (phase !== 'idle') close();
     },
     dismissMessage() {
       setState((current) => ({ ...current, message: null }));

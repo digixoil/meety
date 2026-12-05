@@ -130,45 +130,57 @@ describe('Floating view (interactive window)', () => {
     const { win, view } = await openFloating(pip);
 
     expect(pip.api.requestWindow).toHaveBeenCalledTimes(1);
-    expect(pip.api.requestWindow).toHaveBeenCalledWith({ width: 360, height: 320 });
+    // Sized for the one other participant (16:9 at 320 px wide).
+    expect(pip.api.requestWindow).toHaveBeenCalledWith({ width: 320, height: 184 });
     expect(win.document.title).toBe('Meety');
-    expect(view.getByText('Bob Stone')).toBeInTheDocument();
-    expect(view.getByText('2 participants')).toBeInTheDocument();
-    expect(view.getByRole('toolbar', { name: 'Meeting controls' })).toBeInTheDocument();
+    // The other participants only, no meeting controls.
+    const list = view.getByRole('list', { name: 'Participants' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(list).getByText('Bob Stone')).toBeInTheDocument();
+    expect(view.queryByText('Alice (you)')).not.toBeInTheDocument();
+    expect(view.queryByRole('toolbar', { name: 'Meeting controls' })).not.toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Back to the meeting' })).toBeInTheDocument();
+    expect(view.getByRole('button', { name: 'Close floating view' })).toBeInTheDocument();
     expect(floatingButton()).toHaveAttribute('aria-pressed', 'true');
     // No second set of tiles in the meeting page.
     expect(screen.queryByRole('list', { name: 'Participants' })).not.toBeInTheDocument();
     expect(session.calls).toEqual(['connect']);
   });
 
-  it('controls the same session from the floating window, and leaving closes it', async () => {
+  it('stacks every other participant with their screen shares, sized for up to three', async () => {
     const pip = installDocumentPictureInPicture();
     const { session } = renderMeeting();
-    act(() => session.emit(connected()));
-    const { win, view } = await openFloating(pip);
+    const cid = participant({ id: 'cid', name: 'Cid', camera: media('cid') });
+    const dee = participant({ id: 'dee', name: 'Dee' });
+    act(() =>
+      session.emit(
+        connected([me({ screen: media('mine') }), bob({ screen: media('bob-s') }), cid, dee]),
+      ),
+    );
+    const { view } = await openFloating(pip);
 
-    fireEvent.click(view.getByRole('button', { name: 'Microphone: off' }));
-    act(() => session.emit({ microphoneOn: true }));
-    fireEvent.click(view.getByRole('button', { name: 'Microphone: on' }));
-    fireEvent.click(view.getByRole('button', { name: 'Leave' }));
-
-    expect(session.calls).toEqual(['connect', 'microphone:true', 'microphone:false', 'leave']);
-    expect(win.close).toHaveBeenCalled();
-    expect(await screen.findByText('You left the meeting.')).toBeInTheDocument();
+    expect(pip.api.requestWindow).toHaveBeenCalledWith({ width: 320, height: 543 });
+    const items = within(view.getByRole('list', { name: 'Participants' })).getAllByRole('listitem');
+    expect(items.map((item) => item.querySelector('.tile-label')?.textContent)).toEqual([
+      'Bob Stone',
+      'Bob Stone: screen',
+      'Cid',
+      'Dee',
+    ]);
+    expect(view.queryByLabelText(/^Screen of Alice/u)).not.toBeInTheDocument();
   });
 
-  it('stops a device from the floating window while reconnecting, but starts none', async () => {
+  it('says when nobody else is there, shows the reconnecting state and offers to turn on sound', async () => {
     const pip = installDocumentPictureInPicture();
     const { session } = renderMeeting();
-    act(() => session.emit({ ...connected(), cameraOn: true }));
+    act(() => session.emit(connected([me()])));
     const { view } = await openFloating(pip);
-    act(() => session.emit({ status: 'reconnecting' }));
+    expect(view.getByText('No one else is here yet.')).toBeInTheDocument();
 
+    act(() => session.emit({ status: 'reconnecting', canPlayAudio: false }));
     expect(view.getByText('Connection lost. Reconnecting…')).toBeInTheDocument();
-    fireEvent.click(view.getByRole('button', { name: 'Microphone: off' }));
-    fireEvent.click(view.getByRole('button', { name: 'Camera: on' }));
-
-    expect(session.calls).toEqual(['connect', 'camera:false']);
+    fireEvent.click(view.getByRole('button', { name: 'Turn on sound' }));
+    expect(session.calls).toEqual(['connect', 'startAudio']);
   });
 
   it('returns to the meeting page when the window is closed, still in the meeting', async () => {
@@ -211,10 +223,15 @@ describe('Floating view (interactive window)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show the meeting here' }));
     expect(second.win.close).toHaveBeenCalled();
 
-    const third = await openFloating(pip);
     const focus = vi.spyOn(window, 'focus').mockImplementation(() => undefined);
-    fireEvent.click(third.view.getByRole('button', { name: 'Back to the meeting window' }));
+    const third = await openFloating(pip);
+    fireEvent.click(third.view.getByRole('button', { name: 'Close floating view' }));
     expect(third.win.close).toHaveBeenCalled();
+    expect(focus).not.toHaveBeenCalled();
+
+    const fourth = await openFloating(pip);
+    fireEvent.click(fourth.view.getByRole('button', { name: 'Back to the meeting' }));
+    expect(fourth.win.close).toHaveBeenCalled();
     expect(focus).toHaveBeenCalled();
     expect(await screen.findByRole('list', { name: 'Participants' })).toBeInTheDocument();
     expect(session.calls).toEqual(['connect']);
@@ -319,18 +336,6 @@ describe('Floating view (interactive window)', () => {
     act(() => win.close());
     await screen.findByRole('list', { name: 'Participants' });
     expect(live(document)).toHaveLength(1);
-  });
-
-  it('shows a remote screen share, never the own one', async () => {
-    const pip = installDocumentPictureInPicture();
-    const { session } = renderMeeting();
-    act(() => session.emit(connected([me({ screen: media('mine') }), bob()])));
-    const { view } = await openFloating(pip);
-    expect(view.getByText('Bob Stone')).toBeInTheDocument();
-    expect(view.queryByLabelText(/^Screen of/u)).not.toBeInTheDocument();
-
-    act(() => session.emit(connected([me(), bob({ screen: media('theirs') })])));
-    expect(view.getByLabelText('Screen of Bob Stone')).toBeInTheDocument();
   });
 
   it('opens and closes under StrictMode with one connection and no leave', async () => {
@@ -466,5 +471,69 @@ describe('Floating view (video player)', () => {
 
     expect(await screen.findByText(floatingMessages.openFailed)).toBeInTheDocument();
     expect(floatingButton()).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
+describe('Floating view, automatic (Media Session)', () => {
+  const handlers = new Map<string, (() => void) | null>();
+  const setActionHandler = vi.fn((action: string, handler: (() => void) | null) => {
+    handlers.set(action, handler);
+  });
+  beforeEach(() => {
+    handlers.clear();
+    setActionHandler.mockClear();
+    Object.defineProperty(navigator, 'mediaSession', {
+      configurable: true,
+      value: { setActionHandler },
+    });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'mediaSession');
+  });
+  const systemRequest = () => must(handlers.get('enterpictureinpicture'))();
+
+  it('opens the floating window when the browser asks (switching away), without a click', async () => {
+    const pip = installDocumentPictureInPicture();
+    const { session } = renderMeeting();
+    act(() => session.emit(connected()));
+
+    act(() => systemRequest());
+
+    expect(
+      await screen.findByText('The meeting is shown in the floating window.'),
+    ).toBeInTheDocument();
+    expect(pip.api.requestWindow).toHaveBeenCalledTimes(1);
+    // Asked again while open: stays open, no second window.
+    act(() => systemRequest());
+    expect(pip.api.requestWindow).toHaveBeenCalledTimes(1);
+    expect(pip.windows[0]?.close).not.toHaveBeenCalled();
+    expect(session.calls).toEqual(['connect']);
+  });
+
+  it('stops answering when the meeting ends and when the view goes away', () => {
+    installDocumentPictureInPicture();
+    const { session, unmount } = renderMeeting();
+    act(() => session.emit(connected()));
+    expect(handlers.get('enterpictureinpicture')).toBeTypeOf('function');
+
+    act(() => session.emit({ status: 'disconnected', endReason: 'ended' }));
+    expect(handlers.get('enterpictureinpicture')).toBeNull();
+
+    unmount();
+    expect(handlers.get('enterpictureinpicture')).toBeNull();
+  });
+
+  it('registers nothing without a floating view, and survives a browser that rejects the action', () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(connected()));
+    expect(setActionHandler).not.toHaveBeenCalled();
+
+    installDocumentPictureInPicture();
+    setActionHandler.mockImplementationOnce(() => {
+      throw new TypeError('unknown action');
+    });
+    const second = renderMeeting();
+    act(() => second.session.emit(connected()));
+    expect(screen.getAllByRole('button', { name: 'Floating view' })).toHaveLength(1);
   });
 });

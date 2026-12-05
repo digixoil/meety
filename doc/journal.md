@@ -15,20 +15,25 @@ fix, evidence. Read it before debugging something similar.
 - **Evidence:** the probe (2026-12-05); a unit test closes a fake window
   without the event, and it fails when the check is removed.
 
-## 2026-12-05 — The own camera could stay black after the background (phones)
+## 2026-12-05 — The own camera went black for the others in the background (phones)
 
-- **Symptom (from the source, not yet seen on a device):** on a phone, after
-  the page has been hidden for 5 s with the camera on, the camera sends a
-  black picture after returning, while the switch shows on.
+- **Symptom:** on a phone with the camera on, about 5 s after leaving the
+  browser (also with the floating view open), the others saw a black
+  picture (observed by the owner); from the source, it could also stay black
+  after returning while the switch showed on.
 - **Cause:** livekit-client 2.26.1 sets `enabled = false` on the local camera
   of mobile browsers when the page has been hidden for 5 s, and resumes only
   tracks the SDK captured itself (by restarting them). Meety captures its own
-  tracks, so nothing resumed them.
-- **Fix:** the session sets `enabled = true` again on the camera it holds when
-  the page becomes visible; nothing new is captured.
-- **Evidence:** `LocalVideoTrack.handleAppVisibilityChanged` and
-  `LocalTrack.handleAppVisibilityChanged` in the pinned SDK; a unit test fails
-  without the fix. Real-device confirmation in manual M10.
+  tracks, so nothing resumed them, and a disabled track sends black frames.
+- **Fix:** after the same 5 s the session mutes the camera publication (the
+  others see the initials; for application-provided tracks the SDK's mute
+  neither stops nor restarts the camera) and unmutes and re-enables it when
+  the page is visible again; nothing new is captured.
+- **Evidence:** `LocalVideoTrack.handleAppVisibilityChanged`,
+  `LocalTrack.handleAppVisibilityChanged` and `LocalVideoTrack.mute` in the
+  pinned SDK; unit tests fail without the fix; an end-to-end test with a
+  phone-like browser sees the initials on the other side and video again on
+  return.
 
 ## 2026-12-04 — A click on a meeting control hung in end-to-end tests
 

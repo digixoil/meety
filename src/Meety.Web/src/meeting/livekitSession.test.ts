@@ -47,6 +47,22 @@ const fake = vi.hoisted(() => {
       this.mediaStreamTrack = track;
       return this;
     });
+    /** Set when published. Like the SDK for application-provided tracks: mute only pauses the
+     * picture and marks the publication muted (the others see no video); the camera stays held. */
+    publication: Publication | undefined;
+    isMuted = false;
+    mute = vi.fn(async () => {
+      this.isMuted = true;
+      this.mediaStreamTrack.enabled = false;
+      if (this.publication) this.publication.isMuted = true;
+      return this;
+    });
+    unmute = vi.fn(async () => {
+      this.isMuted = false;
+      this.mediaStreamTrack.enabled = true;
+      if (this.publication) this.publication.isMuted = false;
+      return this;
+    });
   }
 
   interface Publication {
@@ -70,6 +86,7 @@ const fake = vi.hoisted(() => {
     publishTrack = vi.fn(async (track: FakeTrack, options?: { source?: string }) => {
       await this.publishImpl(track);
       const publication = { source: options?.source ?? track.source, track, isMuted: false };
+      track.publication = publication;
       this.trackPublications.set(`TR_${++this.next}`, publication);
       this.room.emit('localTrackPublished', publication);
     });
@@ -570,6 +587,98 @@ describe('LiveKitMeetingSession page visibility', () => {
     show('hidden');
 
     expect(track.mediaStreamTrack.enabled).toBe(false);
+  });
+
+  describe('on phones (camera paused in the background)', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      Object.defineProperty(navigator, 'userAgent', {
+        configurable: true,
+        get: () => 'Mozilla/5.0 (Linux; Android 15) Chrome/140.0 Mobile Safari/537.36',
+      });
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      Reflect.deleteProperty(navigator, 'userAgent');
+    });
+    async function cameraOn() {
+      const { session, room } = await connectedSession();
+      const track = new fake.FakeTrack('camera');
+      fake.captureTracks.mockResolvedValue([track]);
+      await session.setCamera(true);
+      return { session, room, track };
+    }
+
+    it('pauses the camera for the others after 5 s in the background, and keeps it on for the user', async () => {
+      const { session, track } = await cameraOn();
+
+      show('hidden');
+      await vi.advanceTimersByTimeAsync(4900);
+      expect(track.mute).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(track.mute).toHaveBeenCalledTimes(1);
+      expect(track.publication?.isMuted).toBe(true);
+      expect(track.stop).not.toHaveBeenCalled();
+      expect(session.snapshot.cameraOn).toBe(true);
+    });
+
+    it('resumes the camera on return, without a new capture', async () => {
+      const { session, track } = await cameraOn();
+      show('hidden');
+      await vi.advanceTimersByTimeAsync(5000);
+
+      show('visible');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(track.unmute).toHaveBeenCalledTimes(1);
+
+      expect(track.mediaStreamTrack.enabled).toBe(true);
+      expect(track.publication?.isMuted).toBe(false);
+      expect(session.snapshot.cameraOn).toBe(true);
+      expect(fake.captureTracks).toHaveBeenCalledTimes(1);
+      expect(fake.captureCamera).not.toHaveBeenCalled();
+    });
+
+    it('does not pause for a short look at another app', async () => {
+      const { track } = await cameraOn();
+      show('hidden');
+      await vi.advanceTimersByTimeAsync(3000);
+      show('visible');
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(track.mute).not.toHaveBeenCalled();
+    });
+
+    it('does not resume a camera that was turned off or lost meanwhile, and pauses nothing after leaving', async () => {
+      const first = await cameraOn();
+      show('hidden');
+      await vi.advanceTimersByTimeAsync(5000);
+      await first.session.setCamera(false);
+      show('visible');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(first.track.unmute).not.toHaveBeenCalled();
+      expect(first.session.snapshot.cameraOn).toBe(false);
+
+      const second = await cameraOn();
+      const pending = () => (second.session as unknown as { pauseTimer?: unknown }).pauseTimer;
+      show('hidden');
+      expect(pending()).toBeDefined();
+      await second.session.leave();
+      // The pause timer goes with the session.
+      expect(pending()).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(second.track.mute).not.toHaveBeenCalled();
+    });
+  });
+
+  it('does not pause the camera on computers', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { track } = await cameraPausedInBackground();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(track.mute).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not touch a camera that was turned off or after leaving', async () => {
