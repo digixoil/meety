@@ -38,8 +38,10 @@ import { playCue, setSoundsEnabled, soundsEnabled, unlockSounds } from './sounds
 import { useAutoHide, wakeZoneAttribute } from './useAutoHide';
 import { useWindowSize } from './useWindowSize';
 import { useMeeting } from './useMeeting';
-import { FloatingMeeting, FloatingVideoSource } from './floating/FloatingMeeting';
-import { floatingTiles, floatingVideo } from './floating/primary';
+import { FloatingMeeting } from './floating/FloatingMeeting';
+import { FloatingStatusSource } from './floating/FloatingStatusSource';
+import { floatingTiles } from './floating/primary';
+import { meetingStatus } from './floating/statusPresentation';
 import { useFloatingView } from './floating/useFloatingView';
 
 interface MeetingViewProps {
@@ -98,19 +100,13 @@ export function MeetingView({
   // one is always possible, also while reconnecting, so capture never depends on the network.
   const canStart = !meeting.busy && meeting.status === 'connected';
 
-  // Floating view: the same meeting in a small window on top of other windows. This view stays
-  // the meeting's only owner; the floating view gets its snapshot and session.
+  // Floating view: a small window on top of other windows, with the other participants (where
+  // the browser offers such windows), else the browser's video player with a meeting indicator.
+  // This view stays the meeting's only owner; the floating view gets its snapshot and session.
   const otherTiles = floatingTiles(tiles);
-  const floating = useFloatingView({
-    active: inMeeting,
-    hasVideo: otherTiles.some((tile) => tile.media),
-    tiles: otherTiles.length,
-  });
+  const floating = useFloatingView({ active: inMeeting, tiles: otherTiles.length });
   const floatingOpen = floating.phase === 'open';
-  // The video in the browser's player, kept between renders (render-time update of own state).
-  const [videoKey, setVideoKey] = useState<string | null>(null);
-  const videoTile = floatingVideo(tiles, focused, videoKey);
-  if ((videoTile?.key ?? null) !== videoKey) setVideoKey(videoTile?.key ?? null);
+  const status = meetingStatus(meeting);
 
   // The page behind must not scroll while the meeting covers it.
   useEffect(() => {
@@ -288,11 +284,7 @@ export function MeetingView({
         <AudioSink key={media.id} media={media} />
       ))}
       {floating.support === 'video' && (
-        <FloatingVideoSource
-          media={videoTile?.media ?? null}
-          name={videoTile?.participant.name ?? null}
-          videoRef={floating.videoRef}
-        />
+        <FloatingStatusSource status={status} videoRef={floating.videoRef} />
       )}
       {floating.container &&
         createPortal(
@@ -383,7 +375,7 @@ export function MeetingView({
                 ? 'Close the floating view'
                 : floating.support === 'document'
                   ? 'Floating view: the meeting in a small window on top of other windows'
-                  : "Floating view: another participant's video in a small window on top"
+                  : 'Floating view: a small sign of the meeting on top while you use other apps'
             }
             onClick={floating.toggle}
           >

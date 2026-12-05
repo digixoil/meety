@@ -349,128 +349,290 @@ describe('Floating view (interactive window)', () => {
   });
 });
 
-describe('Floating view (video player)', () => {
+/** The browser's video player (phones, Safari) and canvas capture for the meeting indicator. */
+function installVideoPlayer() {
   let shown: HTMLVideoElement | null = null;
-  const exit = vi.fn(async () => {
-    const element = shown;
-    shown = null;
-    element?.dispatchEvent(new Event('leavepictureinpicture'));
-  });
-  const enter = (element: HTMLVideoElement) => {
-    shown = element;
-    element.dispatchEvent(new Event('enterpictureinpicture'));
-    return {} as PictureInPictureWindow;
+  const player = {
+    get shown() {
+      return shown;
+    },
+    exit: vi.fn(async () => {
+      const element = shown;
+      shown = null;
+      element?.dispatchEvent(new Event('leavepictureinpicture'));
+    }),
+    /** The browser shows `element` in its player. */
+    enter(element: HTMLVideoElement) {
+      shown = element;
+      element.dispatchEvent(new Event('enterpictureinpicture'));
+      return {} as PictureInPictureWindow;
+    },
+    request: vi.fn(async function (this: HTMLVideoElement) {
+      return player.enter(this);
+    }),
+    /** Every canvas stream made, with its track. */
+    streams: [] as {
+      track: { stop: ReturnType<typeof vi.fn>; requestFrame: ReturnType<typeof vi.fn> };
+    }[],
+    drawn: [] as string[],
   };
-  const request = vi.fn(async function (this: HTMLVideoElement) {
-    return enter(this);
+  Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: true });
+  Object.defineProperty(document, 'pictureInPictureElement', {
+    configurable: true,
+    get: () => shown,
   });
+  Object.defineProperty(document, 'exitPictureInPicture', {
+    configurable: true,
+    value: player.exit,
+  });
+  Object.defineProperty(HTMLVideoElement.prototype, 'requestPictureInPicture', {
+    configurable: true,
+    value: player.request,
+  });
+  const context = new Proxy(
+    {},
+    {
+      get: (_target, name) =>
+        name === 'measureText'
+          ? () => ({ width: 10 })
+          : name === 'fillText'
+            ? (text: string) => player.drawn.push(text)
+            : () => undefined,
+      set: () => true,
+    },
+  );
+  Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+    configurable: true,
+    value: () => context,
+  });
+  Object.defineProperty(HTMLCanvasElement.prototype, 'captureStream', {
+    configurable: true,
+    value: () => {
+      const track = { kind: 'video', stop: vi.fn(), requestFrame: vi.fn() };
+      player.streams.push({ track });
+      return { getVideoTracks: () => [track], getTracks: () => [track] };
+    },
+  });
+  return player;
+}
 
+function removeVideoPlayer() {
+  for (const name of [
+    'pictureInPictureEnabled',
+    'pictureInPictureElement',
+    'exitPictureInPicture',
+  ]) {
+    Reflect.deleteProperty(document, name);
+  }
+  Reflect.deleteProperty(HTMLVideoElement.prototype, 'requestPictureInPicture');
+  Reflect.deleteProperty(HTMLCanvasElement.prototype, 'getContext');
+  Reflect.deleteProperty(HTMLCanvasElement.prototype, 'captureStream');
+}
+
+const indicator = () => must(document.querySelector<HTMLVideoElement>('video.floating-source'));
+/** The indicator's video has its first picture (the browser's player needs one). */
+const indicatorReady = () =>
+  Object.defineProperty(indicator(), 'readyState', { configurable: true, value: 1 });
+
+describe('Floating view (video player with the meeting indicator)', () => {
+  let player: ReturnType<typeof installVideoPlayer>;
   beforeEach(() => {
-    shown = null;
-    exit.mockClear();
-    request.mockClear();
-    Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: true });
-    Object.defineProperty(document, 'pictureInPictureElement', {
-      configurable: true,
-      get: () => shown,
-    });
-    Object.defineProperty(document, 'exitPictureInPicture', { configurable: true, value: exit });
-    Object.defineProperty(HTMLVideoElement.prototype, 'requestPictureInPicture', {
-      configurable: true,
-      value: request,
-    });
+    player = installVideoPlayer();
   });
-  afterEach(() => {
-    for (const name of [
-      'pictureInPictureEnabled',
-      'pictureInPictureElement',
-      'exitPictureInPicture',
-    ]) {
-      Reflect.deleteProperty(document, name);
-    }
-    Reflect.deleteProperty(HTMLVideoElement.prototype, 'requestPictureInPicture');
-  });
+  afterEach(removeVideoPlayer);
 
-  const source = () => must(document.querySelector<HTMLVideoElement>('video.floating-source'));
-  const ready = () =>
-    Object.defineProperty(source(), 'readyState', { configurable: true, value: 1 });
-
-  it('explains that there is no video yet and asks the browser nothing', () => {
-    const { session } = renderMeeting();
-    act(() => session.emit(connected([me({ camera: media('mine') }), bob()])));
-
+  async function openPlayer() {
+    indicatorReady();
     fireEvent.click(floatingButton());
-
-    expect(screen.getByText(floatingMessages.noVideo)).toBeInTheDocument();
-    expect(request).not.toHaveBeenCalled();
-  });
-
-  it('asks the visitor to try again while the video is not ready', () => {
-    const { session } = renderMeeting();
-    act(() => session.emit(connected([me(), bob({ camera: media('bob') })])));
-
-    fireEvent.click(floatingButton());
-
-    expect(screen.getByText(floatingMessages.notReady)).toBeInTheDocument();
-    expect(request).not.toHaveBeenCalled();
-  });
-
-  it("shows a remote participant's video in the player; closing it changes nothing else", async () => {
-    const video = media('bob');
-    const { session } = renderMeeting();
-    act(() => session.emit(connected([me(), bob({ camera: video })])));
-    ready();
-
-    fireEvent.click(floatingButton());
-
     await vi.waitFor(() => expect(floatingButton()).toHaveAttribute('aria-pressed', 'true'));
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(shown).toBe(source());
-    expect(video.attach).toHaveBeenCalledWith(source());
-    // The meeting page keeps its tiles.
-    expect(screen.getByRole('list', { name: 'Participants' })).toBeInTheDocument();
+  }
 
-    act(() => shown?.dispatchEvent(new Event('leavepictureinpicture')));
-    expect(floatingButton()).toHaveAttribute('aria-pressed', 'false');
+  it('opens while alone: the indicator, not a video of anyone; no capture, no publishing', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(connected([me()])));
+
+    await openPlayer();
+
+    expect(player.request).toHaveBeenCalledTimes(1);
+    expect(player.shown).toBe(indicator());
+    expect(indicator().dataset.status).toBe('waiting');
+    expect(player.drawn).toContain('Waiting for others');
+    expect(player.streams).toHaveLength(1);
+    // The meeting page keeps its tiles; the session was only connected.
+    expect(screen.getByRole('list', { name: 'Participants' })).toBeInTheDocument();
     expect(session.calls).toEqual(['connect']);
   });
 
-  it('closes the player with a note when its video goes away and no other exists', async () => {
+  it('opens in a meeting with sound only, and never names anyone in the picture', async () => {
     const { session } = renderMeeting();
-    act(() => session.emit(connected([me(), bob({ camera: media('bob') })])));
-    ready();
-    fireEvent.click(floatingButton());
-    await vi.waitFor(() => expect(floatingButton()).toHaveAttribute('aria-pressed', 'true'));
+    act(() => session.emit(connected([me(), bob({ audio: [media('bob-audio')] })])));
+
+    await openPlayer();
+
+    expect(indicator().dataset.status).toBe('ongoing');
+    expect(player.drawn).toContain('With 1 other person');
+    expect(player.drawn.join(' ')).not.toMatch(/Alice|Bob/u);
+    // The meeting's own audio elements only.
+    expect(document.querySelectorAll('audio')).toHaveLength(1);
+  });
+
+  it('stays the same while cameras, screen shares and the focused tile change; never attaches a video to it', async () => {
+    const bobCamera = media('bob-camera');
+    const bobScreen = media('bob-screen');
+    const { session } = renderMeeting();
+    act(() => session.emit(connected([me(), bob({ camera: bobCamera })])));
+    const source = indicator().srcObject;
+    await openPlayer();
+    const frames = must(player.streams[0]).track.requestFrame.mock.calls.length;
 
     act(() => session.emit(connected([me(), bob()])));
+    act(() => session.emit(connected([me(), bob({ camera: bobCamera, screen: bobScreen })])));
+    fireEvent.click(screen.getByRole('button', { name: 'Focus Bob Stone' }));
+    act(() => session.emit(connected([me(), bob({ camera: bobCamera })])));
 
-    expect(exit).toHaveBeenCalled();
-    expect(await screen.findByText(floatingMessages.videoEnded)).toBeInTheDocument();
+    expect(player.shown).toBe(indicator());
+    expect(indicator().srcObject).toBe(source);
+    expect(player.streams).toHaveLength(1);
+    expect(must(player.streams[0]).track.requestFrame.mock.calls.length).toBe(frames);
+    expect(bobCamera.attach).not.toHaveBeenCalledWith(indicator());
+    expect(bobScreen.attach).not.toHaveBeenCalledWith(indicator());
+    expect(floatingButton()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows meaningful changes: someone joins or leaves, the connection is lost and back', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(connected([me()])));
+    await openPlayer();
+    const track = must(player.streams[0]).track;
+    const before = track.requestFrame.mock.calls.length;
+
+    act(() => session.emit(connected([me(), bob()])));
+    expect(indicator().dataset.status).toBe('ongoing');
+    act(() => session.emit({ status: 'reconnecting' }));
+    expect(indicator().dataset.status).toBe('reconnecting');
+    expect(player.drawn).toContain('Reconnecting…');
+    act(() => session.emit(connected([me()])));
+    expect(indicator().dataset.status).toBe('waiting');
+
+    expect(track.requestFrame.mock.calls.length - before).toBe(3);
+    expect(player.shown).toBe(indicator());
+  });
+
+  it('closing the player keeps the meeting; it can open again', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(connected()));
+    await openPlayer();
+
+    act(() => player.shown?.dispatchEvent(new Event('leavepictureinpicture')));
+    expect(floatingButton()).toHaveAttribute('aria-pressed', 'false');
+
+    await openPlayer();
+    fireEvent.click(floatingButton()); // the page's button closes it
+    expect(player.exit).toHaveBeenCalledTimes(1);
+    expect(floatingButton()).toHaveAttribute('aria-pressed', 'false');
+    expect(player.streams).toHaveLength(1);
     expect(session.calls).toEqual(['connect']);
   });
 
-  it('closes the player when leaving', async () => {
+  it('leaving closes the player and stops the indicator stream', async () => {
     const { session } = renderMeeting();
-    act(() => session.emit(connected([me(), bob({ camera: media('bob') })])));
-    ready();
-    fireEvent.click(floatingButton());
-    await vi.waitFor(() => expect(floatingButton()).toHaveAttribute('aria-pressed', 'true'));
+    act(() => session.emit(connected()));
+    await openPlayer();
 
     fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
 
-    expect(exit).toHaveBeenCalled();
+    expect(player.exit).toHaveBeenCalled();
+    expect(player.shown).toBeNull();
+    expect(must(player.streams[0]).track.stop).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('video.floating-source')).toBeNull();
   });
 
-  it('explains a refused request', async () => {
-    request.mockRejectedValueOnce(Object.assign(new Error('no'), { name: 'NotAllowedError' }));
+  it('asks the browser once while a request is pending, and closes a player that opens after leaving', async () => {
     const { session } = renderMeeting();
-    act(() => session.emit(connected([me(), bob({ camera: media('bob') })])));
-    ready();
+    act(() => session.emit(connected()));
+    const element = indicator();
+    let resolve = () => {};
+    player.request.mockImplementationOnce(
+      () =>
+        new Promise<PictureInPictureWindow>((done) => {
+          resolve = () => done(player.enter(element));
+        }),
+    );
+    indicatorReady();
+    fireEvent.click(floatingButton());
+    fireEvent.click(floatingButton());
+    expect(player.request).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    await act(async () => resolve());
+
+    // The late player is closed again at once.
+    expect(player.exit).toHaveBeenCalledTimes(1);
+    expect(player.shown).toBeNull();
+  });
+
+  it('explains a refused request and a player that is not ready; asks nothing then', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(connected()));
+
+    fireEvent.click(floatingButton());
+    expect(screen.getByText(floatingMessages.notReady)).toBeInTheDocument();
+    expect(player.request).not.toHaveBeenCalled();
+
+    player.request.mockRejectedValueOnce(
+      Object.assign(new Error('no'), { name: 'NotAllowedError' }),
+    );
+    indicatorReady();
+    fireEvent.click(floatingButton());
+    expect(await screen.findByText(floatingMessages.openFailed)).toBeInTheDocument();
+    expect(floatingButton()).toHaveAttribute('aria-pressed', 'false');
+    expect(session.calls).toEqual(['connect']);
+  });
+
+  it('stays open, and says so, when the browser refuses to close the player', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(connected()));
+    await openPlayer();
+    player.exit.mockRejectedValueOnce(new Error('busy'));
 
     fireEvent.click(floatingButton());
 
-    expect(await screen.findByText(floatingMessages.openFailed)).toBeInTheDocument();
+    await vi.waitFor(() => expect(floatingButton()).toHaveAttribute('aria-pressed', 'true'));
+    expect(player.shown).toBe(indicator());
+    // Closing again works, and the browser's own close is followed as before.
+    fireEvent.click(floatingButton());
     expect(floatingButton()).toHaveAttribute('aria-pressed', 'false');
+    expect(player.shown).toBeNull();
+  });
+
+  it('is not offered without canvas capture (no indicator possible)', () => {
+    Reflect.deleteProperty(HTMLCanvasElement.prototype, 'captureStream');
+    const { session } = renderMeeting();
+    act(() => session.emit(connected()));
+    expect(screen.queryByRole('button', { name: 'Floating view' })).not.toBeInTheDocument();
+    expect(document.querySelector('video.floating-source')).toBeNull();
+  });
+
+  it('explains when the indicator could not be made (no 2D drawing), and asks nothing', () => {
+    Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+      configurable: true,
+      value: () => null,
+    });
+    const { session } = renderMeeting();
+    act(() => session.emit(connected()));
+    indicatorReady();
+    fireEvent.click(floatingButton());
+    expect(screen.getByText(floatingMessages.setupFailed)).toBeInTheDocument();
+    expect(player.request).not.toHaveBeenCalled();
+  });
+
+  it('makes one live indicator under StrictMode, with one connection and no leave', async () => {
+    const { session } = renderMeeting(new FakeSession(), true);
+    act(() => session.emit(connected()));
+    await openPlayer();
+    const live = player.streams.filter((each) => each.track.stop.mock.calls.length === 0);
+    expect(live).toHaveLength(1);
+    expect(session.calls).toEqual(['connect']);
   });
 });
 
@@ -508,6 +670,22 @@ describe('Floating view, automatic (Media Session)', () => {
     expect(pip.api.requestWindow).toHaveBeenCalledTimes(1);
     expect(pip.windows[0]?.close).not.toHaveBeenCalled();
     expect(session.calls).toEqual(['connect']);
+  });
+
+  it('opens the video player with the indicator when the browser asks', async () => {
+    const player = installVideoPlayer();
+    try {
+      const { session } = renderMeeting();
+      act(() => session.emit(connected([me()])));
+      indicatorReady();
+
+      act(() => systemRequest());
+
+      await vi.waitFor(() => expect(player.shown).toBe(indicator()));
+      expect(session.calls).toEqual(['connect']);
+    } finally {
+      removeVideoPlayer();
+    }
   });
 
   it('stops answering when the meeting ends and when the view goes away', () => {

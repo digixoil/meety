@@ -5,10 +5,15 @@ import {
   watchWindowClosed,
 } from './platform';
 
+class Canvas {
+  captureStream() {}
+}
+
 function fakeWindow(extra: Record<string, unknown> = {}, pictureInPictureEnabled = false) {
   return {
     document: { pictureInPictureEnabled },
     HTMLVideoElement: { prototype: {} },
+    HTMLCanvasElement: Canvas,
     ...extra,
   } as unknown as Window;
 }
@@ -23,6 +28,12 @@ describe('floatingSupport', () => {
       requestPictureInPicture() {}
     }
     expect(floatingSupport(fakeWindow({ HTMLVideoElement: Video }, true))).toBe('video');
+    // The video player, but no canvas capture for the meeting indicator: none.
+    expect(
+      floatingSupport(
+        fakeWindow({ HTMLVideoElement: Video, HTMLCanvasElement: { prototype: {} } }, true),
+      ),
+    ).toBe('none');
     // The video API present but disabled (permissions policy, settings): none.
     expect(floatingSupport(fakeWindow({ HTMLVideoElement: Video }, false))).toBe('none');
     expect(floatingSupport(fakeWindow())).toBe('none');

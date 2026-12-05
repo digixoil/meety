@@ -11,10 +11,7 @@ import {
 export const floatingMessages = {
   openFailed: 'The browser did not open the floating view. You are still in the meeting.',
   setupFailed: 'The floating view could not be shown. You are still in the meeting.',
-  noVideo:
-    'There is no video to show in the floating view yet: it shows the video of another participant.',
-  notReady: 'The video is not ready yet. Try again in a moment.',
-  videoEnded: 'The floating view closed: there is no video to show.',
+  notReady: 'The floating view is not ready yet. Try again in a moment.',
 } as const;
 
 type Phase = 'idle' | 'opening' | 'open';
@@ -33,7 +30,8 @@ export interface FloatingView {
   phase: Phase;
   container: HTMLElement | null;
   message: string | null;
-  /** The element the browser's video player shows (video floating view only). */
+  /** The element the browser's video player shows: the meeting indicator (video floating view
+   * only). */
   videoRef: RefObject<HTMLVideoElement | null>;
   /** Opens (from a click: browsers require one), or closes when open; ignored while opening. */
   toggle(): void;
@@ -49,15 +47,13 @@ export interface FloatingView {
  * floating view at a time; every request has a number, and a result that arrives after a newer
  * request, a close, the end of the meeting or the view's unmount is closed again, never shown.
  *
- * `active`: the meeting is running (false once it ended). `hasVideo`: a remote video exists for
- * the browser's video player. `tiles`: how many tiles the floating window shows (its size). */
+ * `active`: the meeting is running (false once it ended). `tiles`: how many tiles the floating
+ * window shows (its size). */
 export function useFloatingView({
   active,
-  hasVideo,
   tiles,
 }: {
   active: boolean;
-  hasVideo: boolean;
   tiles: number;
 }): FloatingView {
   const [support] = useState(() => floatingSupport());
@@ -66,9 +62,11 @@ export function useFloatingView({
   const generation = useRef(0);
   /** Closes what the current request opened (window or video player). */
   const handle = useRef<(() => void) | null>(null);
-  const hasVideoNow = useRef(hasVideo);
-  /** Set when the video player is closed because its video went away. */
-  const videoGone = useRef(false);
+  /** The meeting runs (for callbacks that arrive after a render). */
+  const running = useRef(active);
+  useEffect(() => {
+    running.current = active;
+  }, [active]);
 
   /** Makes every pending request stale and closes what is open; no state change. */
   const release = useCallback(() => {
@@ -85,17 +83,6 @@ export function useFloatingView({
     return release;
   }, [active, release]);
 
-  useEffect(() => {
-    hasVideoNow.current = hasVideo;
-    if (support !== 'video' || hasVideo) return;
-    // The video shown in the browser's player went away and there is no other: close it.
-    const element = videoRef.current;
-    if (element && element.ownerDocument.pictureInPictureElement === element) {
-      videoGone.current = true;
-      exitVideo(element);
-    }
-  }, [support, hasVideo]);
-
   // Automatic floating view: browsers that support it (Chrome on computers; Chrome on Android
   // is preparing it) call this Media Session action when the visitor switches to another tab or
   // app during the call, and allow opening without a click. Registered only while the meeting
@@ -103,7 +90,7 @@ export function useFloatingView({
   const onSystemRequest = useEffectEvent(() => {
     if (!active || state.phase !== 'idle') return;
     if (support === 'document') openDocument();
-    else if (support === 'video' && hasVideo) openVideo();
+    else if (support === 'video') openVideo();
   });
   useEffect(() => {
     if (!active || support === 'none') return;
@@ -182,8 +169,8 @@ export function useFloatingView({
 
   function openVideo() {
     const element = videoRef.current;
-    if (!element || !hasVideo) {
-      setState({ ...idle, message: floatingMessages.noVideo });
+    if (!element?.srcObject) {
+      setState({ ...idle, message: floatingMessages.setupFailed });
       return;
     }
     if (element.readyState < HTMLMediaElement.HAVE_METADATA) {
@@ -191,8 +178,8 @@ export function useFloatingView({
       return;
     }
     const current = ++generation.current;
-    videoGone.current = false;
     setState({ phase: 'opening', container: null, message: null });
+    // Called at once, inside the click: the browser requires the click for the request.
     let request: Promise<unknown>;
     try {
       request = element.requestPictureInPicture();
@@ -201,27 +188,12 @@ export function useFloatingView({
     }
     request.then(
       () => {
-        if (current !== generation.current || !hasVideoNow.current) {
-          const gone = current === generation.current;
-          exitVideo(element);
-          if (gone) {
-            generation.current += 1;
-            setState({ ...idle, message: floatingMessages.videoEnded });
-          }
+        if (current !== generation.current) {
+          // Closed, ended or replaced meanwhile: the late player goes again.
+          exitVideo(element, () => adoptVideo(element));
           return;
         }
-        const onLeave = () => {
-          if (current !== generation.current) return;
-          handle.current = null;
-          generation.current += 1;
-          setState({ ...idle, message: videoGone.current ? floatingMessages.videoEnded : null });
-        };
-        element.addEventListener('leavepictureinpicture', onLeave, { once: true });
-        handle.current = () => {
-          element.removeEventListener('leavepictureinpicture', onLeave);
-          exitVideo(element);
-        };
-        setState({ phase: 'open', container: null, message: null });
+        adoptVideo(element, current);
       },
       () => {
         if (current === generation.current) {
@@ -229,6 +201,28 @@ export function useFloatingView({
         }
       },
     );
+  }
+
+  /** The player shows the element: follow it until it closes (by the browser, the visitor, or a
+   * close from here). A close the browser refuses leaves the player open, and the state says so
+   * again (`exitVideo` reports it). */
+  function adoptVideo(element: HTMLVideoElement, current = ++generation.current) {
+    if (!running.current || element.ownerDocument.pictureInPictureElement !== element) {
+      if (current === generation.current) setState(idle);
+      return;
+    }
+    const onLeave = () => {
+      if (current !== generation.current) return;
+      handle.current = null;
+      generation.current += 1;
+      setState(idle);
+    };
+    element.addEventListener('leavepictureinpicture', onLeave, { once: true });
+    handle.current = () => {
+      element.removeEventListener('leavepictureinpicture', onLeave);
+      exitVideo(element, () => adoptVideo(element));
+    };
+    setState({ phase: 'open', container: null, message: null });
   }
 
   const close = () => {
@@ -266,9 +260,18 @@ export function useFloatingView({
   };
 }
 
-function exitVideo(element: HTMLVideoElement) {
+/** Asks the browser to close its player when it shows `element`; `stillOpen` runs when the
+ * browser refused and the player still shows it. */
+function exitVideo(element: HTMLVideoElement, stillOpen: () => void) {
   const owner = element.ownerDocument;
-  if (owner.pictureInPictureElement === element) {
-    owner.exitPictureInPicture().catch(() => undefined);
+  if (owner.pictureInPictureElement !== element) return;
+  let request: Promise<void>;
+  try {
+    request = owner.exitPictureInPicture();
+  } catch (error) {
+    request = Promise.reject(error);
   }
+  request.catch(() => {
+    if (owner.pictureInPictureElement === element) stillOpen();
+  });
 }

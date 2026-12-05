@@ -2,11 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { enterMeeting, expectRemoteAudio, joinFromLink, media, newVisitor, startMeeting } from './helpers';
 
 /** Two people in a meeting; the second has camera and microphone on. */
-async function meetingWithBob(browser: import('@playwright/test').Browser, aliceInit?: () => void, bobInit?: () => void) {
+async function meetingWithBob(browser: import('@playwright/test').Browser, aliceInit?: () => void) {
   const alice = await newVisitor(browser);
   if (aliceInit) await alice.context.addInitScript(aliceInit);
   const bob = await newVisitor(browser);
-  if (bobInit) await bob.context.addInitScript(bobInit);
   const url = await startMeeting(alice.page, 'Alice');
   await enterMeeting(alice.page);
   await joinFromLink(bob.page, url, 'Bob');
@@ -32,36 +31,6 @@ async function openFloatingWindow(page: Page): Promise<Page> {
   const floating = await opened;
   await expect(floating.getByRole('toolbar', { name: 'Floating view' })).toBeAttached();
   return floating;
-}
-
-/** A phone's camera held upright: a drawn 360x640 picture; the microphone stays the simulated one. */
-const portraitCamera = () => {
-  const devices = navigator.mediaDevices;
-  const getUserMedia = devices.getUserMedia.bind(devices);
-  Object.defineProperty(devices, 'getUserMedia', {
-    configurable: true,
-    value: async (constraints?: MediaStreamConstraints) => {
-      if (!constraints?.video) return getUserMedia(constraints);
-      const canvas = document.createElement('canvas');
-      canvas.width = 360;
-      canvas.height = 640;
-      const context = canvas.getContext('2d') as CanvasRenderingContext2D;
-      setInterval(() => {
-        context.fillStyle = '#1d4ed8';
-        context.fillRect(0, 0, 360, 640);
-        context.fillStyle = '#fff';
-        context.fillText(String(performance.now()), 20, 40);
-      }, 100);
-      return canvas.captureStream(10);
-    },
-  });
-};
-
-/** The size of the browser's video player picture: always 960x540, whatever it shows. */
-async function expectPlayerPicture(player: import('@playwright/test').Locator) {
-  await expect
-    .poll(() => player.evaluate((element: HTMLVideoElement) => `${element.videoWidth}x${element.videoHeight}`))
-    .toBe('960x540');
 }
 
 test('Floating view: the other participants in a window on top; closing it does not leave', async ({ browser }) => {
@@ -139,41 +108,117 @@ test('Floating view: the window closes when the meeting page goes back to the st
   await bob.context.close();
 });
 
-test("Floating view without the window API: the browser's video player shows Bob; it closes when his video ends", async ({ browser }) => {
-  // As in browsers with only the video player (Safari, Chrome on Android); Bob's camera is
-  // portrait, as a phone held upright.
-  const { alice, bob } = await meetingWithBob(
-    browser,
-    () => {
-      Reflect.deleteProperty(window, 'documentPictureInPicture');
-    },
-    portraitCamera,
-  );
+/** As in browsers with only the video player (Safari, Chrome on Android). */
+const withoutWindowApi = () => {
+  Reflect.deleteProperty(window, 'documentPictureInPicture');
+};
+
+/** The indicator element's state: in the player, its picture size, its status, frames shown. */
+function indicatorState(page: Page) {
+  return page.evaluate(() => {
+    const element = document.querySelector('video.floating-source') as HTMLVideoElement | null;
+    return {
+      inPlayer: !!element && document.pictureInPictureElement === element,
+      size: element ? `${element.videoWidth}x${element.videoHeight}` : '',
+      status: element?.dataset.status ?? '',
+      frames: element?.getVideoPlaybackQuality().totalVideoFrames ?? 0,
+      resizes: (window as unknown as { indicatorResizes?: number }).indicatorResizes ?? 0,
+    };
+  });
+}
+
+async function openIndicator(page: Page) {
+  await page.getByRole('toolbar', { name: 'Meeting controls' }).hover();
+  await page.getByRole('button', { name: 'Floating view' }).click();
+  await expect(page.getByRole('button', { name: 'Floating view' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await indicatorState(page)).inPlayer).toBe(true);
+  await expect.poll(async () => (await indicatorState(page)).size).toBe('480x270');
+  // From now on its picture must not change size (the browser would resize its player).
+  await page.evaluate(() => {
+    const element = document.querySelector('video.floating-source') as HTMLVideoElement;
+    (window as unknown as { indicatorResizes: number }).indicatorResizes = 0;
+    element.addEventListener('resize', () => (window as unknown as { indicatorResizes: number }).indicatorResizes++);
+  });
+}
+
+test("Floating view without the window API: the browser's player shows the meeting indicator, also alone and with sound only", async ({ browser }) => {
+  const alice = await newVisitor(browser);
+  await alice.context.addInitScript(withoutWindowApi);
+  const bob = await newVisitor(browser);
+  const url = await startMeeting(alice.page, 'Alice');
+  await enterMeeting(alice.page);
   const pages = alice.context.pages().length;
 
-  await alice.page.getByRole('toolbar', { name: 'Meeting controls' }).hover();
-  await alice.page.getByRole('button', { name: 'Floating view' }).click();
-
-  await expect(alice.page.getByRole('button', { name: 'Floating view' })).toHaveAttribute('aria-pressed', 'true');
-  const shown = () =>
-    alice.page.evaluate(() => {
-      const element = document.pictureInPictureElement;
-      return element instanceof HTMLVideoElement && element.classList.contains('floating-source');
-    });
-  expect(await shown()).toBe(true);
-  const player = alice.page.locator('video.floating-source');
-  await frames(player);
-  // One fixed 16:9 picture, cut from Bob's portrait camera (not stretched).
-  await expectPlayerPicture(player);
-  // The page keeps its tiles; no extra window.
+  // Alone, waiting: the indicator opens in the player, from a local canvas.
+  await openIndicator(alice.page);
+  expect((await indicatorState(alice.page)).status).toBe('waiting');
   await expect(alice.page.getByRole('list', { name: 'Participants' })).toBeVisible();
   expect(alice.context.pages().length).toBe(pages);
 
-  await bob.page.getByRole('button', { name: 'Camera: on' }).click();
+  // Bob joins with his microphone only: the indicator changes its words, not its size.
+  await joinFromLink(bob.page, url, 'Bob');
+  await enterMeeting(bob.page);
+  await bob.page.getByRole('button', { name: 'Microphone: off' }).click();
+  await expect.poll(async () => (await indicatorState(alice.page)).status).toBe('ongoing');
+  await expectRemoteAudio(alice.page);
 
-  await expect(alice.page.getByText('The floating view closed: there is no video to show.')).toBeVisible();
-  expect(await shown()).toBe(false);
+  // Nothing was captured or published for it: no device request on Alice's side, and Bob sees
+  // no video from her.
+  expect((await media(alice.page)).calls).toEqual([]);
+  await expect(bob.page.getByLabel('Video of Alice', { exact: true })).toHaveCount(0);
+
+  // Closing the player (the browser's own close) keeps the meeting.
+  await alice.page.evaluate(() => document.exitPictureInPicture());
   await expect(alice.page.getByRole('button', { name: 'Floating view' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(alice.page.getByRole('button', { name: 'Leave' })).toBeVisible();
+  await expectRemoteAudio(alice.page);
+  expect((await indicatorState(alice.page)).resizes).toBe(0);
+
+  await alice.context.close();
+  await bob.context.close();
+});
+
+test('Floating view without the window API: videos and focus never change the indicator; idle it sends no frames; leaving releases it', async ({ browser }) => {
+  const { alice, bob } = await meetingWithBob(browser, withoutWindowApi);
+  await openIndicator(alice.page);
+  const stream = await alice.page.evaluate(() => {
+    const element = document.querySelector('video.floating-source') as HTMLVideoElement;
+    const track = (element.srcObject as MediaStream).getVideoTracks()[0] as MediaStreamTrack;
+    (window as unknown as { indicatorTrack: MediaStreamTrack }).indicatorTrack = track;
+    return { id: track.id, label: track.label };
+  });
+
+  // Idle: no frames while nothing changes (no drawing loop).
+  const idleStart = (await indicatorState(alice.page)).frames;
+  await alice.page.waitForTimeout(2000);
+  expect((await indicatorState(alice.page)).frames - idleStart).toBe(0);
+
+  // Bob's camera off and on again, Bob focused, back to all: same player, same stream, same size.
+  await bob.page.getByRole('button', { name: 'Camera: on' }).click();
+  await expect(alice.page.getByLabel('Video of Bob', { exact: true })).toHaveCount(0);
+  await bob.page.getByRole('button', { name: 'Camera: off' }).click();
+  await expect(alice.page.getByLabel('Video of Bob', { exact: true })).toBeVisible();
+  await alice.page.getByRole('button', { name: 'Focus Bob' }).click();
+  await alice.page.getByRole('button', { name: 'Show all' }).click();
+  const state = await indicatorState(alice.page);
+  expect(state).toMatchObject({ inPlayer: true, size: '480x270', status: 'ongoing', resizes: 0 });
+  expect(
+    await alice.page.evaluate(
+      () => ((document.querySelector('video.floating-source') as HTMLVideoElement).srcObject as MediaStream).getVideoTracks()[0]?.id,
+    ),
+  ).toBe(stream.id);
+
+  // Bob leaves: the indicator says so.
+  await bob.page.getByRole('toolbar', { name: 'Meeting controls' }).hover();
+  await bob.page.getByRole('button', { name: 'Leave' }).click();
+  await expect.poll(async () => (await indicatorState(alice.page)).status).toBe('waiting');
+
+  // Leaving: the player closes and the indicator's stream is stopped.
+  await alice.page.getByRole('toolbar', { name: 'Meeting controls' }).hover();
+  await alice.page.getByRole('button', { name: 'Leave' }).click();
+  await expect(alice.page.getByRole('heading', { name: 'You left the meeting' })).toBeVisible();
+  await expect.poll(() => alice.page.evaluate(() => document.pictureInPictureElement === null)).toBe(true);
+  expect(await alice.page.evaluate(() => (window as unknown as { indicatorTrack: MediaStreamTrack }).indicatorTrack.readyState)).toBe('ended');
   await alice.context.close();
   await bob.context.close();
 });
@@ -196,6 +241,47 @@ test('Phone-width window: the eight controls keep one row across the whole width
     expect(box.width).toBeGreaterThanOrEqual(42);
     expect(box.height).toBeGreaterThanOrEqual(46);
   }
+  await context.close();
+});
+
+test('Phone-width window: the controls stay usable with large text and on a small phone', async ({ browser }) => {
+  const { context, page } = await newVisitor(browser);
+  await startMeeting(page, 'Alice');
+  await enterMeeting(page);
+  const toolbar = page.getByRole('toolbar', { name: 'Meeting controls' });
+  const layout = () =>
+    toolbar.evaluate((bar) => {
+      const box = bar.getBoundingClientRect();
+      const buttons = [...bar.querySelectorAll(':scope > button')].map((button) => {
+        const own = button.getBoundingClientRect();
+        const icon = (button.querySelector('svg') as SVGElement).getBoundingClientRect();
+        return { top: Math.round(own.top), left: own.left, right: own.right, width: own.width, height: own.height, iconFits: icon.left >= own.left - 0.5 && icon.right <= own.right + 0.5 && icon.bottom <= own.bottom + 0.5 };
+      });
+      return { left: box.left, right: box.right, buttons, overflow: document.documentElement.scrollWidth > window.innerWidth };
+    });
+  const check = async () => {
+    const { left, right, buttons, overflow } = await layout();
+    expect(buttons).toHaveLength(8);
+    expect(new Set(buttons.map((button) => button.top)).size).toBe(1);
+    expect(overflow).toBe(false);
+    for (const button of buttons) {
+      expect(button.left).toBeGreaterThanOrEqual(left);
+      expect(button.right).toBeLessThanOrEqual(right);
+      expect(button.width).toBeGreaterThanOrEqual(24); // WCAG 2.2 target size (minimum)
+      expect(button.height).toBeGreaterThanOrEqual(44);
+      expect(button.height).toBeLessThanOrEqual(64);
+      expect(button.iconFits).toBe(true);
+    }
+  };
+
+  // Text at 200% (browser or system text size) on a 390 px phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await check();
+  // A small phone (320 px) at the normal text size.
+  await page.addStyleTag({ content: 'html { font-size: 100% !important; }' });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await check();
   await context.close();
 });
 
@@ -238,48 +324,4 @@ test('Phone in the background: after 5 s the others see the initials instead of 
 
   await alice.context.close();
   await bob.context.close();
-});
-
-test("Floating view without the window API: the video player follows the participant maximized in the page", async ({ browser }) => {
-  const { alice, bob } = await meetingWithBob(browser, () => {
-    Reflect.deleteProperty(window, 'documentPictureInPicture');
-  });
-  // Bob's camera is landscape, Cid's portrait (a phone held upright).
-  const cid = await newVisitor(browser);
-  await cid.context.addInitScript(portraitCamera);
-  await joinFromLink(cid.page, alice.page.url(), 'Cid');
-  await enterMeeting(cid.page);
-  await cid.page.getByRole('button', { name: 'Camera: off' }).click();
-  await expect(alice.page.getByLabel('Video of Cid', { exact: true })).toBeVisible();
-
-  // The player is open with Bob's video (the first).
-  await alice.page.getByRole('toolbar', { name: 'Meeting controls' }).hover();
-  await alice.page.getByRole('button', { name: 'Floating view' }).click();
-  const player = alice.page.locator('video.floating-source');
-  await frames(player);
-  const shownTrack = () => player.getAttribute('data-shows');
-  await expect.poll(shownTrack).toBe('Bob');
-  await expectPlayerPicture(player);
-  // From now on the player's picture must never change size (the browser would resize the
-  // floating window).
-  await player.evaluate((element: HTMLVideoElement) => {
-    (window as unknown as { resizes: number }).resizes = 0;
-    element.addEventListener('resize', () => (window as unknown as { resizes: number }).resizes++);
-  });
-
-  // Maximizing Cid in the page moves the open player to Cid, without closing it.
-  await alice.page.getByRole('button', { name: 'Focus Cid' }).click();
-  await expect.poll(shownTrack).toBe('Cid');
-  expect(await alice.page.evaluate(() => document.pictureInPictureElement?.classList.contains('floating-source'))).toBe(true);
-  await frames(player);
-  // Same picture size for Cid's portrait video, and back to Bob: no resize at any point.
-  await expectPlayerPicture(player);
-  await alice.page.getByRole('button', { name: 'Focus Bob' }).click();
-  await expect.poll(shownTrack).toBe('Bob');
-  await frames(player);
-  expect(await alice.page.evaluate(() => (window as unknown as { resizes: number }).resizes)).toBe(0);
-
-  await alice.context.close();
-  await bob.context.close();
-  await cid.context.close();
 });

@@ -814,8 +814,16 @@ html.meety-full-view body {
     min-width: 0;
     max-width: 4.5rem;
     width: auto;
-    height: 3rem;
+    /* Larger text settings grow rem sizes; the height stays a practical touch target. */
+    height: clamp(44px, 3rem, 64px);
     border-radius: 0.875rem;
+  }
+
+  /* Icons never wider than their button (narrow buttons with large text settings). */
+  .controls > .icon-button .icon {
+    width: min(1.5rem, 70%);
+    height: auto;
+    aspect-ratio: 1;
   }
 
   .full-view .controls {
@@ -854,8 +862,8 @@ html.meety-full-view body {
 
   /* The control bar spans most of a phone's width: keep the caption above it. */
   .full-view .stage-main .tile-name {
-    /* bar: 3rem buttons + 2 x 0.375rem padding + 0.375rem offset (+ safe area) */
-    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    /* bar: buttons (44-64 px) + 2 x 0.375rem padding + 0.375rem offset (+ safe area) */
+    bottom: calc(max(44px, min(3rem, 64px)) + 1.75rem + env(safe-area-inset-bottom, 0px));
   }
 }
 

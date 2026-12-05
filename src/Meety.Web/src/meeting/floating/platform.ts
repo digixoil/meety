@@ -1,6 +1,9 @@
-/** Browser parts of the floating view: Document Picture-in-Picture (an always-on-top window with
- * the meeting's own controls) and video Picture-in-Picture (one video in the browser's floating
- * player). Both are detected at run time; neither changes the meeting session. */
+import { canShowStatus } from './statusFeed';
+
+/** Browser parts of the floating view: Document Picture-in-Picture (an always-on-top window
+ * with the other participants' tiles) and video Picture-in-Picture (the browser's floating
+ * player, showing a meeting indicator Meety draws). Both are detected at run time; neither
+ * changes the meeting session. */
 
 /** The Document Picture-in-Picture API (Chromium browsers; not in TypeScript's DOM types). */
 export interface DocumentPictureInPicture {
@@ -16,14 +19,16 @@ export function documentPictureInPicture(win: Window = window): DocumentPictureI
   return api && typeof api.requestWindow === 'function' ? api : null;
 }
 
-/** The floating view this browser offers: the interactive window where it exists, else the
- * browser's video player (Safari, Chrome on Android), else none (the button is not shown). */
+/** The floating view this browser offers: the window where it exists, else the browser's video
+ * player with the meeting indicator (Safari, Chrome on Android; needs canvas capture for the
+ * indicator), else none (the button is not shown). */
 export function floatingSupport(win: Window = window): FloatingSupport {
   if (documentPictureInPicture(win)) return 'document';
   const video = (win as Window & { HTMLVideoElement?: typeof HTMLVideoElement }).HTMLVideoElement;
   if (
     win.document.pictureInPictureEnabled === true &&
-    typeof video?.prototype.requestPictureInPicture === 'function'
+    typeof video?.prototype.requestPictureInPicture === 'function' &&
+    canShowStatus(win)
   ) {
     return 'video';
   }

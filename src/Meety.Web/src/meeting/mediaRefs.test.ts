@@ -42,21 +42,3 @@ describe('stableMediaRef', () => {
     expect(stableMediaRef(track).id).toBe('x-media');
   });
 });
-
-describe('stableMediaRef video source', () => {
-  it('offers the raw track and view reporting only for tracks with adaptive stream views', () => {
-    expect(stableMediaRef(fakeTrack('TR_2')).source).toBeUndefined();
-
-    const observeElementInfo = vi.fn();
-    const stopObservingElementInfo = vi.fn();
-    const track = { ...fakeTrack('TR_3'), observeElementInfo, stopObservingElementInfo };
-    const source = stableMediaRef(track).source;
-    expect(source?.track()).toBe(track.mediaStreamTrack);
-
-    const view = {} as Parameters<NonNullable<typeof source>['observe']>[0];
-    const stop = source?.observe(view);
-    expect(observeElementInfo).toHaveBeenCalledWith(view);
-    stop?.();
-    expect(stopObservingElementInfo).toHaveBeenCalledWith(view);
-  });
-});
