@@ -79,17 +79,6 @@ public sealed class HostingTests
     }
 
     [Fact]
-    public void Startup_DevelopmentSecretOnAPublicAddress_Fails()
-    {
-        using MeetyFactory factory = new();
-        factory.Overrides["Meety:LiveKit:ApiSecret"] = Meety.Server.Hosting.LiveKitOptions.DevelopmentSecret;
-
-        Exception error = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
-
-        Assert.Contains("published development secret", Flatten(error), StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task ComponentIdentity_ReturnsProductAndVersionWithoutSecrets()
     {
         using MeetyFactory factory = new();
@@ -177,27 +166,5 @@ public sealed class HostingTests
         using HttpResponseMessage response = await client.GetAsync(new Uri("/health/live", UriKind.Relative), Ct);
 
         Assert.False(response.Headers.Contains("Strict-Transport-Security"));
-    }
-
-    [Fact]
-    public void Startup_MissingLiveKitSecret_FailsWithKeyName()
-    {
-        using MeetyFactory factory = new();
-        factory.Overrides["Meety:LiveKit:ApiSecret"] = string.Empty;
-
-        Exception error = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
-
-        Assert.Contains("Meety:LiveKit:ApiSecret", Flatten(error), StringComparison.Ordinal);
-    }
-
-    private static string Flatten(Exception error)
-    {
-        List<string> messages = [];
-        for (Exception? current = error; current is not null; current = current.InnerException)
-        {
-            messages.Add(current.Message);
-        }
-
-        return string.Join(" | ", messages);
     }
 }

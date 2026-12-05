@@ -9,6 +9,10 @@ internal static partial class HostingLog
     [LoggerMessage(EventId = 1000, Level = LogLevel.Information, Message = "{Identity} starting")]
     public static partial void Starting(this ILogger logger, ComponentIdentity identity);
 
+    // Validator messages name settings only, never values.
+    [LoggerMessage(EventId = 1002, Level = LogLevel.Critical, Message = "Settings refused, not starting: {Failures}")]
+    public static partial void SettingsRefused(this ILogger logger, string failures);
+
     // Repeated by the conference events below; the key and the link are never logged.
     [LoggerMessage(EventId = 1001, Level = LogLevel.Warning, Message = "Test meeting enabled: its link keeps working and needs no creation code. Remove Meety:TestMeeting:Key when testing is done")]
     public static partial void TestMeetingEnabled(this ILogger logger);

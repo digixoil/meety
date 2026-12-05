@@ -84,8 +84,22 @@ WebApplication app = builder.Build();
 
 app.Logger.Starting(ComponentIdentity.Current);
 
-// Validates now, before anything uses the settings (the same check ValidateOnStart runs).
-MeetyOptions settings = app.Services.GetRequiredService<IOptions<MeetyOptions>>().Value;
+// Validates now, before anything uses the settings (the same check ValidateOnStart runs). Refused
+// settings end the process with a defined exit code and one log line naming the settings (never
+// their values), instead of an unhandled exception that aborts the runtime.
+MeetyOptions settings;
+try
+{
+    settings = app.Services.GetRequiredService<IOptions<MeetyOptions>>().Value;
+}
+catch (OptionsValidationException refused)
+{
+    string failures = string.Join(" ", refused.Failures);
+    app.Logger.SettingsRefused(failures);
+    await app.DisposeAsync().ConfigureAwait(false); // flushes the console logger
+    return StartupExitCodes.SettingsRefused;
+}
+
 if (TestMeeting.Normalize(settings.TestMeeting.Key).Length > 0)
 {
     app.Logger.TestMeetingEnabled();

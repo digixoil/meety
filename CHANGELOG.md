@@ -16,6 +16,12 @@ All notable changes are recorded here. The format follows
 - `verify.sh` (Kubernetes) notes when the host names resolve to different
   addresses.
 
+### Fixed
+
+- Refused settings now stop the server with exit code 2 and one log line
+  naming the settings (event 1002), instead of an unhandled exception that
+  crashed the runtime (exit code 139 in the container).
+
 ## [0.1.6] - 2026-12-05
 
 Server hardening: bounded work, stricter checks of LiveKit's answers and of

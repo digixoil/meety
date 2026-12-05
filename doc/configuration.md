@@ -5,8 +5,9 @@
 The server reads the `Meety` section of its configuration: `appsettings.json`,
 `appsettings.{Environment}.json`, then environment variables, where `__`
 separates levels (`Meety__LiveKit__ApiKey`). All settings are validated at
-startup; a missing or invalid value stops the server with a message that names
-the key.
+startup; a missing or invalid value stops the server with exit code 2 and one
+log line (event 1002, "Settings refused") that names the keys, never their
+values.
 
 | Key | Required | Example | Meaning |
 | --- | --- | --- | --- |

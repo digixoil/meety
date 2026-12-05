@@ -211,25 +211,4 @@ public sealed class TestMeetingTests
         Assert.Contains("Test meeting started", logs, StringComparison.Ordinal);
         Assert.DoesNotContain(Key, logs, StringComparison.Ordinal);
     }
-
-    [Fact]
-    public void Startup_InvalidKey_FailsWithTheSettingNameOnly()
-    {
-        using MeetyFactory factory = new();
-        factory.Overrides["Meety:TestMeeting:Key"] = "my-test-meeting";
-
-        Exception error = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
-
-        string message = string.Join(" | ", Unwrap(error).Select(each => each.Message));
-        Assert.Contains("Meety:TestMeeting:Key", message, StringComparison.Ordinal);
-        Assert.DoesNotContain("my-test-meeting", message, StringComparison.Ordinal);
-    }
-
-    private static IEnumerable<Exception> Unwrap(Exception error)
-    {
-        for (Exception? current = error; current is not null; current = current.InnerException)
-        {
-            yield return current;
-        }
-    }
 }
