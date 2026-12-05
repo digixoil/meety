@@ -117,7 +117,7 @@ describe('ConferencePage', () => {
     render(<ConferencePage conferenceKey={key} createSession={createSession} />);
     await userEvent.click(await screen.findByRole('switch', { name: 'Camera' }));
     expect(screen.getByRole('switch', { name: 'Camera' })).toBeChecked();
-    expect(screen.getByText(/asks for permission when you enter/u)).toBeInTheDocument();
+    expect(screen.getByText(/asks for permission when you join/u)).toBeInTheDocument();
     expectNoMediaAccess(media);
     await userEvent.click(screen.getByRole('button', { name: 'Join meeting' }));
 
@@ -287,5 +287,13 @@ describe('ConferencePage', () => {
 
     expect(writeText).toHaveBeenCalledWith(url);
     expect(await screen.findByText(/Link copied/)).toBeInTheDocument();
+    // After a moment the note about who can join is back.
+    expect(
+      await screen.findByText(
+        'Anyone with this link can join while the meeting exists.',
+        {},
+        { timeout: 3000 },
+      ),
+    ).toBeInTheDocument();
   });
 });

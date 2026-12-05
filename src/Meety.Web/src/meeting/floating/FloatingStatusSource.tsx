@@ -7,6 +7,9 @@ import type { MeetingStatus } from './statusPresentation';
  * shows a running meeting, so the player can open at once from a click (browsers require the
  * click, and a video with a first picture). Its stream is made here and stopped when the element
  * goes; it shows no participant's video and plays no sound. */
+/** How often the open player gets the picture again. */
+const refreshWhileOpenMs = 1000;
+
 export function FloatingStatusSource({
   status,
   videoRef,
@@ -34,6 +37,38 @@ export function FloatingStatusSource({
   useEffect(() => {
     feed.current?.show(status);
   }, [status]);
+
+  // While the browser's player shows it: the picture again at once and every second (some
+  // players show black after opening when no new frame arrives), and when the player resizes.
+  // Nothing runs while the player is closed.
+  useEffect(() => {
+    const element = videoRef.current;
+    if (!element) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let player: EventTarget | null = null;
+    const refresh = () => feed.current?.refresh();
+    const onLeave = () => {
+      clearInterval(timer);
+      timer = undefined;
+      player?.removeEventListener('resize', refresh);
+      player = null;
+    };
+    const onEnter = (event: Event) => {
+      onLeave();
+      refresh();
+      timer = setInterval(refresh, refreshWhileOpenMs);
+      player =
+        (event as Event & { pictureInPictureWindow?: EventTarget }).pictureInPictureWindow ?? null;
+      player?.addEventListener('resize', refresh);
+    };
+    element.addEventListener('enterpictureinpicture', onEnter);
+    element.addEventListener('leavepictureinpicture', onLeave);
+    return () => {
+      element.removeEventListener('enterpictureinpicture', onEnter);
+      element.removeEventListener('leavepictureinpicture', onLeave);
+      onLeave();
+    };
+  }, [videoRef]);
 
   return (
     <video

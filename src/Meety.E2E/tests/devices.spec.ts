@@ -22,7 +22,7 @@ test('Pre-join switches: off on every visit; chosen devices start after entering
   const record = await media(page);
   expect(record.calls.filter((call) => call === 'getUserMedia')).toHaveLength(1);
   expect(record.liveTracks.map((track) => track.kind).sort()).toEqual(['audio', 'video']);
-  await expect(page.getByText('You are muted. Others cannot hear you.')).toHaveCount(0);
+  await expect(page.getByText('You are muted')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Leave' }).click();
   await page.getByRole('button', { name: 'Rejoin' }).click();

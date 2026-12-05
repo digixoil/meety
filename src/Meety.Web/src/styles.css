@@ -888,20 +888,29 @@ html.meety-full-view body {
 
 .floating {
   position: relative;
-  min-height: 100vh;
+  height: 100vh;
 }
 
-/* The other participants, one below the other, all as wide as the window (16:9); the window
-   scrolls when they do not fit. */
+/* The other participants, one below the other, all as wide as the window: 16:9 while they fit,
+   else sharing the window's height (cropped around the middle) down to a readable size; only
+   then does the list scroll. */
 .floating-tiles {
   list-style: none;
   margin: 0;
   padding: 0.25rem;
-  display: grid;
+  box-sizing: border-box;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
   gap: 0.25rem;
+  overflow-y: auto;
 }
 
 .floating-tiles .tile {
+  flex: 1 1 0;
+  aspect-ratio: auto;
+  min-height: 5rem;
+  max-height: calc((100vw - 0.5rem) * 9 / 16);
   border-radius: 0.375rem;
 }
 
@@ -909,10 +918,27 @@ html.meety-full-view body {
   font-size: 0.8125rem;
 }
 
+/* Alone in the meeting: the Meety symbol and a short note, centred in the window. */
 .floating-empty {
-  margin: 0;
-  padding: 2rem 1rem;
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  box-sizing: border-box;
   text-align: center;
+}
+
+.floating-empty .meety-symbol {
+  width: min(4.5rem, 30vh);
+  height: auto;
+}
+
+.floating-empty p {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
   color: #cfe3e6;
 }
 
@@ -991,8 +1017,8 @@ html.meety-full-view body {
   }
 }
 
-/* The video element of the browser's own floating player: out of sight in the page, and 1×1
-   while the player is closed (its size decides the video quality the meeting receives). */
+/* The meeting indicator's video element for the browser's own floating player: out of sight
+   in the page (the player shows it at its own size). */
 .floating-source {
   position: fixed;
   left: -10000px;

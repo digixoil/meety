@@ -79,6 +79,12 @@ export function MeetingView({
   const mutedHint = useMutedHint(meeting, microphoneOnJoin);
   const [sounds, setSounds] = useState(soundsEnabled);
   const [copied, setCopied] = useState(false);
+  // The check mark shows briefly, then the button is the link button again.
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), copiedMilliseconds);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const [focusChoice, setFocusChoice] = useState<FocusChoice>(noFocusChoice);
   const tiles = tileList(meeting.participants);
   // A choice about a tile that is gone is forgotten (render-time update of own state).
@@ -199,7 +205,7 @@ export function MeetingView({
         </div>
         {!meeting.canPlayAudio && (
           <div className="notice" role="alert">
-            <p>Your browser blocked sound from the meeting.</p>
+            <p>Sound is blocked.</p>
             <button type="button" onClick={() => void session.startAudio()}>
               Turn on sound
             </button>
@@ -226,9 +232,9 @@ export function MeetingView({
         // No second set of videos while the meeting shows in the floating window.
         <div className="floating-placeholder" role="group" aria-label="Floating view">
           <FloatingIcon />
-          <p>The meeting is shown in the floating window.</p>
+          <p>Shown in the floating window</p>
           <button type="button" onClick={floating.toggle}>
-            Show the meeting here
+            Show here
           </button>
         </div>
       ) : focused === null ? (
@@ -308,7 +314,7 @@ export function MeetingView({
           {mutedHint && (
             <p className="muted-hint">
               <MicrophoneIcon off />
-              You are muted. Others cannot hear you.
+              You are muted
             </p>
           )}
         </div>
@@ -348,7 +354,7 @@ export function MeetingView({
           type="button"
           className="icon-button"
           aria-label={copied ? 'Link copied' : 'Copy link'}
-          title={copied ? 'Link copied' : 'Copy the invitation link'}
+          title={copied ? 'Link copied' : 'Copy link'}
           onClick={() => void copyLink()}
         >
           {copied ? <CheckIcon /> : <LinkIcon />}
@@ -358,7 +364,7 @@ export function MeetingView({
           className={fullView ? 'icon-button toggle on' : 'icon-button'}
           aria-label="Full view"
           aria-pressed={fullView}
-          title={fullView ? 'Exit full view (Esc)' : 'Full view: use the whole window'}
+          title={fullView ? 'Exit full view (Esc)' : 'Full view'}
           onClick={() => setFullView((on) => !on)}
         >
           {fullView ? <CollapseIcon /> : <ExpandIcon />}
@@ -370,13 +376,7 @@ export function MeetingView({
             aria-label="Floating view"
             aria-pressed={floatingOpen}
             aria-disabled={floating.phase === 'opening'}
-            title={
-              floatingOpen
-                ? 'Close the floating view'
-                : floating.support === 'document'
-                  ? 'Floating view: the meeting in a small window on top of other windows'
-                  : 'Floating view: a small sign of the meeting on top while you use other apps'
-            }
+            title={floatingOpen ? 'Close the floating view' : 'Floating view'}
             onClick={floating.toggle}
           >
             <FloatingIcon />
@@ -386,7 +386,7 @@ export function MeetingView({
           type="button"
           className="icon-button danger"
           aria-label="Leave"
-          title="Leave the meeting"
+          title="Leave"
           onClick={() => void session.leave()}
         >
           <LeaveIcon />
@@ -539,6 +539,7 @@ function useMutedHint(meeting: MeetingSnapshot, microphoneOnJoin: boolean): bool
 }
 
 const mutedHintMilliseconds = 6000;
+const copiedMilliseconds = 2000;
 
 function gridStyle(shape: { columns: number; rows: number }): CSSProperties {
   return { '--columns': shape.columns, '--rows': shape.rows } as CSSProperties;

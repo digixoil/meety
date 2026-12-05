@@ -9,9 +9,9 @@ import {
 } from './platform';
 
 export const floatingMessages = {
-  openFailed: 'The browser did not open the floating view. You are still in the meeting.',
-  setupFailed: 'The floating view could not be shown. You are still in the meeting.',
-  notReady: 'The floating view is not ready yet. Try again in a moment.',
+  openFailed: 'The floating view did not open.',
+  setupFailed: 'The floating view could not be shown.',
+  notReady: 'The floating view is not ready. Try again.',
 } as const;
 
 type Phase = 'idle' | 'opening' | 'open';
@@ -62,6 +62,8 @@ export function useFloatingView({
   const generation = useRef(0);
   /** Closes what the current request opened (window or video player). */
   const handle = useRef<(() => void) | null>(null);
+  /** The tile count the open floating window was last sized for. */
+  const sizedFor = useRef(tiles);
   /** The meeting runs (for callbacks that arrive after a render). */
   const running = useRef(active);
   useEffect(() => {
@@ -82,6 +84,22 @@ export function useFloatingView({
     if (!active) return;
     return release;
   }, [active, release]);
+
+  // Someone joined or left while the floating window is open: its height follows (at the width
+  // the visitor left it), where the browser allows it. Browsers allow resizing only shortly after
+  // a click; otherwise the tiles share the window's height (styles) and nothing is lost.
+  const container = state.container;
+  useEffect(() => {
+    const win = container?.ownerDocument.defaultView;
+    if (!win || sizedFor.current === tiles) return;
+    sizedFor.current = tiles;
+    const wanted = floatingWindowSize(tiles, win.innerWidth).height;
+    try {
+      win.resizeBy(0, wanted - win.innerHeight);
+    } catch {
+      // No recent click: the window keeps its size.
+    }
+  }, [container, tiles]);
 
   // Automatic floating view: browsers that support it (Chrome on computers; Chrome on Android
   // is preparing it) call this Media Session action when the visitor switches to another tab or
@@ -119,6 +137,7 @@ export function useFloatingView({
     }
     const current = ++generation.current;
     setState({ phase: 'opening', container: null, message: null });
+    sizedFor.current = tiles;
     // Called at once, inside the click: the browser requires the click for the request.
     let request: Promise<Window>;
     try {

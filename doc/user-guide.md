@@ -119,11 +119,15 @@ of your other windows, so you can work in another program and still see the
 others. The button is there only in browsers that offer it.
 
 - In Chrome and Edge on a computer, the small window shows the other
-  participants one below the other (it scrolls when there are many). Point at
+  participants one below the other. When someone joins, the window grows to
+  fit them where the browser allows it (browsers allow this only shortly
+  after you clicked something); otherwise the pictures share the window's
+  height, and it scrolls only when there are too many to see. While you are
+  alone it shows the Meety symbol and "Waiting for others". Point at
   it to see two buttons: **Back to the meeting** and **Close floating view**.
   Your microphone, camera and the other controls stay in the meeting window.
   While the floating window is open, the meeting page shows a note instead of
-  the videos; **Show the meeting here** brings them back.
+  the videos; **Show here** brings them back.
 - Chrome on a computer also opens the floating view by itself when you switch
   to another tab or program during a call (the browser may ask once whether
   to allow this). It closes again when you come back.
@@ -183,7 +187,7 @@ You can stay in the meeting without the device and turn it on once allowed.
 | "No camera was found." | No device of that kind is connected or enabled. |
 | "Your camera is in use by another application" | Close the other app (another meeting, the camera app) and try again. |
 | "Your camera stopped: it was disconnected, or access to it was withdrawn." | The camera (or microphone) went away during the meeting; Meety turned it off. Turn it on again when it is back. |
-| "That camera could not be started. You are still on the previous one." | The camera you switched to is busy or gone; your picture stays on the camera you had. |
+| "That camera could not be started." | The camera you switched to is busy or gone; your picture stays on the camera you had. |
 | "Turn on sound" button | The browser blocked sound until you click; click it. |
 | "Connection lost. Reconnecting…" | The network dropped; Meety reconnects by itself. |
 | "The meeting is full. Try again later." | The meeting has reached its participant limit (10 by default). |

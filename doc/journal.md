@@ -3,6 +3,30 @@
 Problems met while building and running Meety, newest first: symptom, cause,
 fix, evidence. Read it before debugging something similar.
 
+## 2026-12-05 — Black floating player on a Samsung phone; desktop window did not grow
+
+- **Symptom (owner):** on one Samsung phone the player showed the old page
+  for a second, then black; on two other Android phones (14, 17) the meeting
+  sign showed. On computers, a participant joining with video was visible
+  only by scrolling the floating window.
+- **Cause (player, suspected, not confirmed on the device):** the sign was
+  sent as a single frame (zero-rate canvas stream); a player that builds its
+  surface after opening and gets no new frame shows the system's snapshot,
+  then black. Not caching: `index.html` is `no-cache`, the bundle is
+  content-hashed, there is no service worker (only a tab left open from
+  before an update runs an old version).
+- **Cause (window):** tiles kept 16:9 at the window's width; the window keeps
+  its size, and browsers allow `resizeBy`/`resizeTo` on it only with recent
+  user activation.
+- **Fix:** while the player is open the picture is sent again at once, every
+  second and on player resize (nothing while closed). The window's tiles share
+  its height before it scrolls, and a resize to fit is attempted when the
+  number of tiles changes (it works only shortly after a click).
+- **Evidence:** unit tests (refresh timing, resize call and refusal); E2E:
+  a joining participant is visible without scrolling (fails with the previous
+  styles), frames: none in 2 s while closed, 1-3 in 2 s while open. The
+  Samsung device: owner re-test.
+
 ## 2026-12-05 — Phone floating view: a meeting sign instead of a participant's video
 
 - **Symptom (owner, phones incl. older Android):** after the fixed-size

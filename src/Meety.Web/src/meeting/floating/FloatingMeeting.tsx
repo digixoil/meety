@@ -1,4 +1,4 @@
-import { CloseIcon, ReturnIcon } from '../Icons';
+import { CloseIcon, MeetySymbol, ReturnIcon } from '../Icons';
 import type { TileView } from '../layout';
 import { Tile } from '../MeetingParts';
 import type { MeetingSession, MeetingSnapshot } from '../session';
@@ -43,7 +43,7 @@ export function FloatingMeeting({
         </p>
         {!meeting.canPlayAudio && (
           <div className="floating-notice" role="alert">
-            <p>Sound from the meeting is blocked.</p>
+            <p>Sound is blocked.</p>
             <button type="button" onClick={() => void session.startAudio()}>
               Turn on sound
             </button>
@@ -57,7 +57,10 @@ export function FloatingMeeting({
           ))}
         </ul>
       ) : (
-        <p className="floating-empty">No one else is here yet.</p>
+        <div className="floating-empty">
+          <MeetySymbol />
+          <p>Waiting for others</p>
+        </div>
       )}
       <div className="floating-actions" role="toolbar" aria-label="Floating view">
         <button

@@ -52,7 +52,7 @@ test('Floating view: the other participants in a window on top; closing it does 
   await expect(floating.getByText('Alice (you)')).toHaveCount(0);
   expect(await floating.locator('audio').count()).toBe(0);
   await expect(floating.getByRole('toolbar', { name: 'Meeting controls' })).toHaveCount(0);
-  await expect(alice.page.getByText('The meeting is shown in the floating window.')).toBeVisible();
+  await expect(alice.page.getByText('Shown in the floating window')).toBeVisible();
   await expect(alice.page.getByRole('list', { name: 'Participants' })).toHaveCount(0);
   await expectRemoteAudio(alice.page);
 
@@ -93,6 +93,54 @@ test('Floating view: the other participants in a window on top; closing it does 
 
   await alice.context.close();
   await bob.context.close();
+});
+
+test('Floating view: a participant joining with video is visible in the window without scrolling', async ({ browser }) => {
+  const { alice, bob } = await meetingWithBob(browser);
+  const floating = await openFloatingWindow(alice.page);
+  await frames(floating.getByLabel('Video of Bob', { exact: true }));
+
+  const cid = await newVisitor(browser);
+  await joinFromLink(cid.page, alice.page.url(), 'Cid');
+  await enterMeeting(cid.page);
+  await cid.page.getByRole('button', { name: 'Camera: off' }).click();
+  await frames(floating.getByLabel('Video of Cid', { exact: true }));
+
+  // Both tiles inside the window (it was sized for one); the list does not need scrolling.
+  const fit = await floating.evaluate(() => {
+    const list = document.querySelector('.floating-tiles') as HTMLElement;
+    const tiles = [...list.querySelectorAll('.tile')].map((tile) => tile.getBoundingClientRect());
+    return {
+      count: tiles.length,
+      inside: tiles.every((tile) => tile.top >= 0 && tile.bottom <= window.innerHeight + 0.5),
+      scrolls: list.scrollHeight > list.clientHeight + 1,
+      heights: tiles.map((tile) => Math.round(tile.height)),
+    };
+  });
+  expect(fit.count).toBe(2);
+  expect(fit.inside).toBe(true);
+  expect(fit.scrolls).toBe(false);
+  for (const height of fit.heights) expect(height).toBeGreaterThanOrEqual(80);
+
+  await alice.context.close();
+  await bob.context.close();
+  await cid.context.close();
+});
+
+test('Floating view: alone, the window shows the Meety symbol and "Waiting for others", centred', async ({ browser }) => {
+  const { context, page } = await newVisitor(browser);
+  await startMeeting(page, 'Alice');
+  await enterMeeting(page);
+  const floating = await openFloatingWindow(page);
+
+  await expect(floating.getByText('Waiting for others', { exact: true })).toBeVisible();
+  const layout = await floating.evaluate(() => {
+    const symbol = (document.querySelector('.floating-empty svg') as SVGElement).getBoundingClientRect();
+    return { width: symbol.width, middle: symbol.left + symbol.width / 2, window: window.innerWidth };
+  });
+  expect(layout.width).toBeGreaterThan(30);
+  expect(Math.abs(layout.middle - layout.window / 2)).toBeLessThan(4);
+  await context.close();
 });
 
 test('Floating view: the window closes when the meeting page goes back to the start', async ({ browser }) => {
@@ -178,8 +226,14 @@ test("Floating view without the window API: the browser's player shows the meeti
   await bob.context.close();
 });
 
-test('Floating view without the window API: videos and focus never change the indicator; idle it sends no frames; leaving releases it', async ({ browser }) => {
+test('Floating view without the window API: videos and focus never change the indicator; no frames while closed, one a second while open; leaving releases it', async ({ browser }) => {
   const { alice, bob } = await meetingWithBob(browser, withoutWindowApi);
+  // Player closed: no frames while nothing changes (no drawing loop).
+  await expect.poll(async () => (await indicatorState(alice.page)).frames).toBeGreaterThan(0);
+  const closedStart = (await indicatorState(alice.page)).frames;
+  await alice.page.waitForTimeout(2000);
+  expect((await indicatorState(alice.page)).frames - closedStart).toBe(0);
+
   await openIndicator(alice.page);
   const stream = await alice.page.evaluate(() => {
     const element = document.querySelector('video.floating-source') as HTMLVideoElement;
@@ -188,10 +242,12 @@ test('Floating view without the window API: videos and focus never change the in
     return { id: track.id, label: track.label };
   });
 
-  // Idle: no frames while nothing changes (no drawing loop).
-  const idleStart = (await indicatorState(alice.page)).frames;
+  // Player open: the picture again about once a second (some players need fresh frames).
+  const openStart = (await indicatorState(alice.page)).frames;
   await alice.page.waitForTimeout(2000);
-  expect((await indicatorState(alice.page)).frames - idleStart).toBe(0);
+  const sent = (await indicatorState(alice.page)).frames - openStart;
+  expect(sent).toBeGreaterThanOrEqual(1);
+  expect(sent).toBeLessThanOrEqual(3);
 
   // Bob's camera off and on again, Bob focused, back to all: same player, same stream, same size.
   await bob.page.getByRole('button', { name: 'Camera: on' }).click();

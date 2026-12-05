@@ -1,9 +1,15 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 /** Shows the invitation link with a copy button (falls back to selecting the text). */
 export function CopyLink({ url }: { url: string }) {
   const inputId = useId();
   const [status, setStatus] = useState<'idle' | 'copied' | 'manual'>('idle');
+  // "Link copied." shows briefly; then the note about who can join is back.
+  useEffect(() => {
+    if (status !== 'copied') return;
+    const timer = window.setTimeout(() => setStatus('idle'), 2000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
 
   async function copy() {
     try {
@@ -30,8 +36,7 @@ export function CopyLink({ url }: { url: string }) {
         </button>
       </div>
       <p className="hint" aria-live="polite">
-        {status === 'copied' &&
-          'Link copied. Anyone with the link can join while the meeting exists.'}
+        {status === 'copied' && 'Link copied.'}
         {status === 'manual' && 'Press Ctrl+C (or ⌘C) to copy the selected link.'}
         {status === 'idle' && 'Anyone with this link can join while the meeting exists.'}
       </p>

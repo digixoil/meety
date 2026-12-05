@@ -1,13 +1,17 @@
 import { drawStatus, statusPicture, type MeetingStatus } from './statusPresentation';
 
 /** The video the browser's player shows in place of the meeting (video Picture-in-Picture):
- * a small canvas with the meeting indicator, as a local video stream. It is drawn only when the
- * status changes, and a frame is sent only then (no loop, no timer). The stream never leaves the
- * page: it is not published, has no sound, and needs no camera, microphone or screen. */
+ * a small canvas with the meeting indicator, as a local video stream. While the player is closed
+ * a frame is sent only when the status changes; while it is open the owner also re-sends the
+ * picture (`refresh`), because some players show black when they get no frame after opening.
+ * The stream never leaves the page: it is not published, has no sound, and needs no camera,
+ * microphone or screen. */
 export interface StatusFeed {
   readonly stream: MediaStream;
   /** Draws the status, and sends it as the next frame when it differs from the one shown. */
   show(status: MeetingStatus): void;
+  /** Sends the picture shown again, as a new frame. */
+  refresh(): void;
   /** Stops the stream; the feed is unusable afterwards. */
   stop(): void;
 }
@@ -47,15 +51,24 @@ export function createStatusFeed(doc: Document = document): StatusFeed | null {
   if (!track) return null;
   const draw = context;
   let shown = '';
+  let current: MeetingStatus | null = null;
   let stopped = false;
+  const send = (status: MeetingStatus) => {
+    drawStatus(draw, status);
+    track.requestFrame?.();
+  };
   return {
     stream,
     show(status) {
       const key = `${status.kind}|${status.title}|${status.detail}`;
       if (stopped || key === shown) return;
       shown = key;
-      drawStatus(draw, status);
-      track.requestFrame?.();
+      current = status;
+      send(status);
+    },
+    refresh() {
+      // Drawn again: also a change for browsers that send frames on canvas changes.
+      if (!stopped && current) send(current);
     },
     stop() {
       stopped = true;

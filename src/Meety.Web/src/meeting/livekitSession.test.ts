@@ -1016,9 +1016,7 @@ describe('LiveKitMeetingSession camera list and switching', () => {
     expect(fake.captureCamera).toHaveBeenLastCalledWith({ deviceId: 'cam-a' });
     expect(track.replaceTrack).toHaveBeenCalledWith(previousAgain, { userProvidedTrack: true });
     expect(session.snapshot.cameraOn).toBe(true);
-    expect(session.snapshot.deviceError).toBe(
-      'That camera could not be started. You are still on the previous one.',
-    );
+    expect(session.snapshot.deviceError).toBe('That camera could not be started.');
   });
 
   it('turns the camera off when neither the next nor the previous camera starts', async () => {

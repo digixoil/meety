@@ -201,7 +201,7 @@ export class LiveKitMeetingSession implements MeetingSession {
           if (!previousId) throw error;
           await this.replaceCamera(track, { deviceId: previousId }, current);
           this.patch({
-            deviceError: 'That camera could not be started. You are still on the previous one.',
+            deviceError: 'That camera could not be started.',
           });
         } catch (restoreError) {
           await this.release(track);

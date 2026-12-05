@@ -10,8 +10,9 @@ All notable changes are recorded here. The format follows
 
 - Floating view: the meeting in a small window on top of other windows. In
   Chrome and Edge on computers it shows the other participants one below the
-  other, with Back to the meeting and Close on hover; Chrome also opens it by
-  itself when you switch away during a call. In browsers with only a video
+  other (sharing its height when someone joins, or growing to fit where the
+  browser allows), with Back to the meeting and Close on hover; Chrome also
+  opens it by itself when you switch away during a call. In browsers with only a video
   player for this (Chrome on Android, Safari) it shows a small Meety sign of
   the meeting (in progress, waiting for others, reconnecting) instead of a
   video, also when you are alone or nobody has a camera on. Closing it does
@@ -20,6 +21,10 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Shorter messages and button tips, for example "You are muted"; details
+  stay where they help (errors, who can join with a link).
+- Copy link: the check mark (and "Link copied." before joining) shows for
+  2 seconds, then the button and the note about who can join are back.
 - Phones: the meeting controls span the width of the screen, as larger
   buttons that stay within reach and on one row with large text settings.
 - The pipeline also publishes images for `feature/<name>` branches, as

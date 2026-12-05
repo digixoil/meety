@@ -35,10 +35,10 @@ export function floatingSupport(win: Window = window): FloatingSupport {
   return 'none';
 }
 
-/** Requested size of the floating window for `tiles` tiles stacked at 16:9 (up to three without
- * scrolling); the browser may choose another size and lets the visitor resize it. */
-export function floatingWindowSize(tiles: number): { width: number; height: number } {
-  const width = 320;
+/** Size of the floating window for `tiles` tiles stacked at 16:9 at `width` (up to three at
+ * full size; more share the height, see the styles); the browser may choose another size and
+ * lets the visitor resize it. */
+export function floatingWindowSize(tiles: number, width = 320): { width: number; height: number } {
   const tileHeight = (width - 8) * (9 / 16);
   const rows = Math.min(Math.max(tiles, 1), 3);
   return { width, height: Math.round(rows * tileHeight + (rows - 1) * 4 + 8) };

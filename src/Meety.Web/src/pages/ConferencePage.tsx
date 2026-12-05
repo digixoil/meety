@@ -209,8 +209,8 @@ export function ConferencePage({
       </div>
       <p className="hint">
         {devices.microphone || devices.camera
-          ? 'Your browser asks for permission when you enter the meeting.'
-          : 'You can listen and watch without sharing. Switch a device on to have it on when you enter, or turn it on later in the meeting.'}
+          ? 'Your browser asks for permission when you join.'
+          : 'You can join with both off and turn them on later.'}
       </p>
       <div className="actions">
         <button type="button" onClick={() => void join()} disabled={joining}>

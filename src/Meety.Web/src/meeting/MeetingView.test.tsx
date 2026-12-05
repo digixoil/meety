@@ -749,7 +749,7 @@ describe('MeetingView muted hint', () => {
     vi.useRealTimers();
   });
 
-  const hint = 'You are muted. Others cannot hear you.';
+  const hint = 'You are muted';
 
   it('tells a visitor entering with the microphone off, then fades', () => {
     vi.useFakeTimers();
@@ -810,5 +810,40 @@ describe('cameraSide', () => {
     ['USB Camera (046d:0825)', null],
   ] as const)('%s -> %s', (label, side) => {
     expect(cameraSide(label)).toBe(side);
+  });
+});
+
+describe('MeetingView copy link', () => {
+  it('shows the check mark for 2 s after copying, then the link button again', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const session = new FakeSession();
+      render(
+        <MeetingView
+          session={session}
+          inviteUrl="https://meet.example.test/conference/x"
+          onRejoin={vi.fn()}
+          onGone={vi.fn()}
+        />,
+      );
+      act(() => session.emit({ status: 'connected' }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(writeText).toHaveBeenCalledWith('https://meet.example.test/conference/x');
+      expect(screen.getByRole('button', { name: 'Link copied' })).toBeInTheDocument();
+
+      act(() => vi.advanceTimersByTime(1900));
+      expect(screen.getByRole('button', { name: 'Link copied' })).toBeInTheDocument();
+      act(() => vi.advanceTimersByTime(100));
+      expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      Reflect.deleteProperty(navigator, 'clipboard');
+    }
   });
 });

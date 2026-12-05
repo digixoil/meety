@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { FakeSession, participant } from '../fakeSession';
 import { MeetingView } from '../MeetingView';
 import type { MediaRef, MeetingSnapshot, ParticipantView } from '../session';
+import { floatingWindowSize } from './platform';
 import { floatingMessages } from './useFloatingView';
 
 vi.mock('../sounds', () => ({
@@ -105,7 +106,7 @@ const floatingButton = () => screen.getByRole('button', { name: 'Floating view' 
 
 async function openFloating(pip: ReturnType<typeof installDocumentPictureInPicture>) {
   fireEvent.click(floatingButton());
-  await screen.findByText('The meeting is shown in the floating window.');
+  await screen.findByText('Shown in the floating window');
   const win = must(pip.windows.at(-1));
   return { win, view: within(win.document.body) };
 }
@@ -170,12 +171,41 @@ describe('Floating view (interactive window)', () => {
     expect(view.queryByLabelText(/^Screen of Alice/u)).not.toBeInTheDocument();
   });
 
+  it('fits its height to a joining or leaving participant where the browser allows it', async () => {
+    const pip = installDocumentPictureInPicture();
+    const { session } = renderMeeting();
+    act(() => session.emit(connected()));
+    const { win } = await openFloating(pip);
+    const view = must(win.document.defaultView);
+    const resizeBy = vi.spyOn(view, 'resizeBy').mockImplementation(() => {});
+    const cid = participant({ id: 'cid', name: 'Cid' });
+
+    act(() => session.emit(connected([me(), bob(), cid])));
+    expect(resizeBy).toHaveBeenCalledWith(
+      0,
+      floatingWindowSize(2, view.innerWidth).height - view.innerHeight,
+    );
+    // Same participants again: no resize.
+    act(() => session.emit(connected([me(), bob(), cid])));
+    expect(resizeBy).toHaveBeenCalledTimes(1);
+
+    // Without a recent click the browser refuses: the window keeps its size, nothing breaks.
+    resizeBy.mockImplementation(() => {
+      throw Object.assign(new Error('no gesture'), { name: 'NotAllowedError' });
+    });
+    act(() => session.emit(connected([me(), bob()])));
+    expect(resizeBy).toHaveBeenCalledTimes(2);
+    expect(within(win.document.body).getAllByRole('listitem')).toHaveLength(1);
+    expect(session.calls).toEqual(['connect']);
+  });
+
   it('says when nobody else is there, shows the reconnecting state and offers to turn on sound', async () => {
     const pip = installDocumentPictureInPicture();
     const { session } = renderMeeting();
     act(() => session.emit(connected([me()])));
-    const { view } = await openFloating(pip);
-    expect(view.getByText('No one else is here yet.')).toBeInTheDocument();
+    const { win, view } = await openFloating(pip);
+    expect(view.getByText('Waiting for others')).toBeInTheDocument();
+    expect(win.document.querySelector('.floating-empty svg.meety-symbol')).not.toBeNull();
 
     act(() => session.emit({ status: 'reconnecting', canPlayAudio: false }));
     expect(view.getByText('Connection lost. Reconnecting…')).toBeInTheDocument();
@@ -220,7 +250,7 @@ describe('Floating view (interactive window)', () => {
     expect(first.win.close).toHaveBeenCalled();
 
     const second = await openFloating(pip);
-    fireEvent.click(screen.getByRole('button', { name: 'Show the meeting here' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show here' }));
     expect(second.win.close).toHaveBeenCalled();
 
     const focus = vi.spyOn(window, 'focus').mockImplementation(() => undefined);
@@ -534,6 +564,29 @@ describe('Floating view (video player with the meeting indicator)', () => {
     expect(session.calls).toEqual(['connect']);
   });
 
+  it('sends its picture again while the player is open (at once and every second), never while closed', async () => {
+    const { session } = renderMeeting();
+    act(() => session.emit(connected()));
+    const frames = () => must(player.streams[0]).track.requestFrame.mock.calls.length;
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const closed = frames();
+      vi.advanceTimersByTime(5000);
+      expect(frames()).toBe(closed);
+
+      await openPlayer();
+      expect(frames()).toBe(closed + 1);
+      vi.advanceTimersByTime(3000);
+      expect(frames()).toBe(closed + 4);
+
+      act(() => player.shown?.dispatchEvent(new Event('leavepictureinpicture')));
+      vi.advanceTimersByTime(5000);
+      expect(frames()).toBe(closed + 4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('leaving closes the player and stops the indicator stream', async () => {
     const { session } = renderMeeting();
     act(() => session.emit(connected()));
@@ -661,9 +714,7 @@ describe('Floating view, automatic (Media Session)', () => {
 
     act(() => systemRequest());
 
-    expect(
-      await screen.findByText('The meeting is shown in the floating window.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Shown in the floating window')).toBeInTheDocument();
     expect(pip.api.requestWindow).toHaveBeenCalledTimes(1);
     // Asked again while open: stays open, no second window.
     act(() => systemRequest());

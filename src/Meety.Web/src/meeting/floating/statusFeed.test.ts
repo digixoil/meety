@@ -132,6 +132,23 @@ describe('createStatusFeed', () => {
     expect(track.requestFrame).toHaveBeenCalledTimes(2);
   });
 
+  it('sends the shown picture again on refresh, and nothing before a first status or after stopping', () => {
+    const { doc, track, recording } = fakeCanvasDocument();
+    const feed = createStatusFeed(doc);
+    feed?.refresh();
+    expect(track.requestFrame).not.toHaveBeenCalled();
+
+    feed?.show(waiting);
+    feed?.refresh();
+    feed?.refresh();
+    expect(track.requestFrame).toHaveBeenCalledTimes(3);
+    expect(recording.texts.filter((each) => each.text === 'Waiting for others')).toHaveLength(3);
+
+    feed?.stop();
+    feed?.refresh();
+    expect(track.requestFrame).toHaveBeenCalledTimes(3);
+  });
+
   it('lets the browser send frames on change where it cannot be asked for one', () => {
     const { doc, canvas, track } = fakeCanvasDocument({ requestFrame: false });
     const feed = createStatusFeed(doc);

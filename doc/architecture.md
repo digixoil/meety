@@ -284,8 +284,13 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   into it (same origin, same security headers; shown after at most 3 s even if
   a sheet does not load), and renders `FloatingMeeting` into it through a React
   portal: the other participants' tiles stacked at the window's width (never
-  the own tiles), and two buttons shown on hover or focus (back to the meeting,
-  close). The meeting's controls stay in the page, which shows a placeholder
+  the own tiles; 16:9 while they fit, else sharing the window's height down
+  to 5rem before the list scrolls; alone: the Meety symbol as inline SVG, since
+  the window's document has no base address for images, and "Waiting for
+  others"), and two buttons shown on hover or focus
+  (back to the meeting, close). When the number of tiles changes, the window's
+  height is asked to follow (`resizeBy` at its current width); browsers allow
+  that only with recent user activation and otherwise throw, which is caught. The meeting's controls stay in the page, which shows a placeholder
   instead of its tiles, so there is one set of video elements. Elsewhere, if
   the browser offers video Picture-in-Picture and canvas capture, the player
   shows a meeting indicator, not a participant's video: `floating/statusFeed.ts`
@@ -294,7 +299,9 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   connecting, reconnecting, open; no names, no link) and captures it with
   `captureStream(0)`, asking for one frame per status change
   (`requestFrame`; where that is missing, the browser sends a frame when the
-  canvas changes). `FloatingStatusSource` keeps an out-of-sight muted video
+  canvas changes). While the player is open the picture is also sent again at
+  once, every second and when the player resizes (some players show black
+  when no frame follows their opening); nothing runs while it is closed. `FloatingStatusSource` keeps an out-of-sight muted video
   element on that stream while the meeting runs, so a click can open the
   player at once (browsers require the click and a first picture); the stream
   is stopped with the element. Nothing is cloned, decoded or processed from

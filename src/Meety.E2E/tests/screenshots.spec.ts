@@ -104,7 +104,7 @@ test('Documentation screenshots', async ({ browser, baseURL }) => {
     await expectVideoPlaying(bob.page, 'Alice');
     await settled(alice.page, 'Bob');
     // The "You are muted" note fades a few seconds after entering; the pictures show the plain view.
-    await expect(alice.page.getByText('You are muted. Others cannot hear you.')).toHaveCount(0, { timeout: 10_000 });
+    await expect(alice.page.getByText('You are muted')).toHaveCount(0, { timeout: 10_000 });
 
     // The meeting opens in full view; the page view first, full view further below. A click, not
     // Esc: a key press would leave a keyboard focus ring on the last control in the pictures.

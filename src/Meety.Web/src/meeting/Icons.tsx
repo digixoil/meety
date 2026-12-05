@@ -147,3 +147,24 @@ export function CloseIcon() {
     </Icon>
   );
 }
+
+/** The Meety symbol (two people forming an M), as in the logo; decorative. */
+export function MeetySymbol() {
+  return (
+    <svg
+      className="meety-symbol"
+      viewBox="0 0 120 120"
+      fill="none"
+      strokeWidth="18"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="35" cy="24" r="13" fill="#2dd4bf" />
+      <circle cx="85" cy="24" r="13" fill="#99f6e4" />
+      <path d="M16 98 V76 C16 57 27 48 40 48 C49 48 55 54 60 61" stroke="#2dd4bf" />
+      <path d="M104 98 V76 C104 57 93 48 80 48 C71 48 65 54 60 61" stroke="#99f6e4" />
+    </svg>
+  );
+}
