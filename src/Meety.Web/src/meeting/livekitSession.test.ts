@@ -668,6 +668,168 @@ describe('LiveKitMeetingSession page visibility', () => {
       await vi.advanceTimersByTimeAsync(5000);
       expect(second.track.mute).not.toHaveBeenCalled();
     });
+
+    describe('races between the background pause and other changes', () => {
+      /** Camera on, page hidden, 5 s passed: the pause (mute) has started. */
+      async function pausing(mute = deferred<undefined>()) {
+        const context = await cameraOn();
+        context.track.mute.mockImplementationOnce(async () => {
+          context.track.isMuted = true;
+          context.track.mediaStreamTrack.enabled = false;
+          if (context.track.publication) context.track.publication.isMuted = true;
+          await mute.promise;
+          return context.track;
+        });
+        show('hidden');
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(context.track.mute).toHaveBeenCalledTimes(1);
+        return { ...context, mute };
+      }
+      /** Paused in the background, then the page is visible again and the resume (unmute) waits. */
+      async function resuming() {
+        const context = await cameraOn();
+        show('hidden');
+        await vi.advanceTimersByTimeAsync(5000);
+        const unmute = deferred<undefined>();
+        context.track.unmute.mockImplementationOnce(async () => {
+          await unmute.promise;
+          context.track.isMuted = false;
+          context.track.mediaStreamTrack.enabled = true;
+          if (context.track.publication) context.track.publication.isMuted = false;
+          return context.track;
+        });
+        show('visible');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(context.track.unmute).toHaveBeenCalledTimes(1);
+        return { ...context, unmute };
+      }
+
+      it('back on the page while the pause is still running: resumed once it ends', async () => {
+        const { session, track, mute } = await pausing();
+
+        show('visible');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(track.unmute).not.toHaveBeenCalled(); // one step at a time
+        mute.resolve(undefined);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(track.unmute).toHaveBeenCalledTimes(1);
+        expect(track.publication?.isMuted).toBe(false);
+        expect(track.mediaStreamTrack.enabled).toBe(true);
+        expect(session.snapshot.cameraOn).toBe(true);
+        expect(fake.captureTracks).toHaveBeenCalledTimes(1);
+      });
+
+      it('hidden again while the resume is still running: resumed, then paused after another 5 s', async () => {
+        const { session, track, unmute } = await resuming();
+
+        show('hidden');
+        unmute.resolve(undefined);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(track.publication?.isMuted).toBe(false);
+        expect(track.mute).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(track.mute).toHaveBeenCalledTimes(2);
+        expect(track.publication?.isMuted).toBe(true);
+        expect(session.snapshot.cameraOn).toBe(true);
+      });
+
+      it('camera turned off while the resume is running: it stays off and nothing is captured again', async () => {
+        const { session, track, unmute } = await resuming();
+
+        await session.setCamera(false);
+        unmute.resolve(undefined);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(track.stop).toHaveBeenCalled();
+        expect(track.mediaStreamTrack.readyState).toBe('ended');
+        expect(session.snapshot.cameraOn).toBe(false);
+        expect(fake.captureTracks).toHaveBeenCalledTimes(1);
+        expect(fake.captureCamera).not.toHaveBeenCalled();
+      });
+
+      it('camera turned off while the pause is running: never resumed, stays off', async () => {
+        const { session, track, mute } = await pausing();
+
+        await session.setCamera(false);
+        mute.resolve(undefined);
+        show('visible');
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(track.unmute).not.toHaveBeenCalled();
+        expect(session.snapshot.cameraOn).toBe(false);
+        expect(fake.captureTracks).toHaveBeenCalledTimes(1);
+      });
+
+      it('camera switched while paused and the page shown meanwhile: resumed when the switch ends', async () => {
+        fake.listCameras.mockResolvedValue([
+          { id: 'cam-a', label: 'Front' },
+          { id: 'cam-b', label: 'Back' },
+        ]);
+        const { session, track } = await cameraOn();
+        show('hidden');
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(track.publication?.isMuted).toBe(true);
+        const starting = deferred<InstanceType<typeof fake.FakeMediaTrack>>();
+        fake.captureCamera.mockReturnValue(starting.promise);
+
+        const switching = session.switchCamera('cam-b');
+        show('visible');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(track.unmute).not.toHaveBeenCalled(); // not during the switch
+        starting.resolve(new fake.FakeMediaTrack({ deviceId: 'cam-b' }));
+        await switching;
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(track.unmute).toHaveBeenCalledTimes(1);
+        expect(track.publication?.isMuted).toBe(false);
+        expect(session.snapshot.cameraOn).toBe(true);
+      });
+
+      it('leaving while the pause is running: nothing resumed afterwards', async () => {
+        const { session, track, mute } = await pausing();
+
+        await session.leave();
+        mute.resolve(undefined);
+        show('visible');
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(track.unmute).not.toHaveBeenCalled();
+        expect(track.stop).toHaveBeenCalled();
+        expect((session as unknown as { pausedTrack: unknown }).pausedTrack).toBeNull();
+      });
+
+      it('camera lost while hidden: off with a message, not resumed, not captured again', async () => {
+        const { session, track } = await cameraOn();
+        show('hidden');
+        await vi.advanceTimersByTimeAsync(5000);
+
+        track.mediaStreamTrack.readyState = 'ended';
+        track.emit('ended');
+        await vi.advanceTimersByTimeAsync(0);
+        show('visible');
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(track.unmute).not.toHaveBeenCalled();
+        expect(session.snapshot.cameraOn).toBe(false);
+        expect(session.snapshot.deviceError).not.toBeNull();
+        expect(fake.captureTracks).toHaveBeenCalledTimes(1);
+        expect(fake.captureCamera).not.toHaveBeenCalled();
+      });
+
+      it('the microphone is never paused', async () => {
+        const { session, room } = await connectedSession();
+        const microphone = new fake.FakeTrack('microphone');
+        fake.captureTracks.mockResolvedValue([microphone]);
+        await session.setMicrophone(true);
+        show('hidden');
+        await vi.advanceTimersByTimeAsync(6000);
+        expect(microphone.mute).not.toHaveBeenCalled();
+        expect(session.snapshot.microphoneOn).toBe(true);
+        expect(room.localParticipant.trackPublications.size).toBe(1);
+      });
+    });
   });
 
   it('does not pause the camera on computers', async () => {

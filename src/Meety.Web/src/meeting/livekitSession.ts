@@ -62,9 +62,16 @@ export class LiveKitMeetingSession implements MeetingSession {
   };
   /** While a camera switch runs, the stopped camera still counts as on (no flicker to "off"). */
   private switching = false;
-  /** Phones: the camera is paused for the others while the page is in the background. */
-  private cameraPaused = false;
+  /** Phones: the page has been hidden long enough that the camera should be paused for the
+   * others (set by the timer, cleared when the page is visible). */
+  private backgroundPause = false;
   private pauseTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The camera track this session muted for the background; only this track is ever unmuted
+   * by the background logic. */
+  private pausedTrack: LocalTrack | null = null;
+  /** One background mute or unmute at a time; a change meanwhile is applied afterwards. */
+  private reconciling = false;
+  private reconcileAgain = false;
   /** Numbers the camera listings: only the newest one is applied (listings can overlap). */
   private listing = 0;
   private readonly join: JoinParameters;
@@ -205,6 +212,8 @@ export class LiveKitMeetingSession implements MeetingSession {
       this.switching = false;
       this.patch({ busy: false });
       this.refresh();
+      // The page may have been hidden or shown during the switch: apply that now.
+      void this.reconcileCamera();
       await this.updateCameras();
     }
   }
@@ -404,57 +413,104 @@ export class LiveKitMeetingSession implements MeetingSession {
    * (muted publication: they see the initials), and resumed when the page is visible again. It
    * stays held and on for the user throughout: nothing is captured anew. For tracks the
    * application provides, the SDK's mute and unmute neither stop nor restart the camera. The SDK
-   * resumes only tracks it captured itself, so the picture is also enabled again here. */
+   * resumes only tracks it captured itself, so the picture is also enabled again here.
+   *
+   * Pausing and resuming wait for the SDK; the page can be hidden or shown again, the camera
+   * turned off, switched or lost, and the meeting left meanwhile. So one step runs at a time,
+   * and each step decides from the state at that moment (`reconcileCamera`). */
   private readonly onVisibility = () => {
     if (this.closed) return;
     if (document.visibilityState === 'hidden') {
       if (!isMobileBrowser() || this.pauseTimer !== undefined) return;
       this.pauseTimer = setTimeout(() => {
         this.pauseTimer = undefined;
-        void this.pauseCamera();
+        this.backgroundPause = true;
+        void this.reconcileCamera();
       }, backgroundPauseMs);
       return;
     }
     clearTimeout(this.pauseTimer);
     this.pauseTimer = undefined;
-    void this.resumeCamera();
+    this.backgroundPause = false;
+    void this.reconcileCamera();
   };
 
-  private async pauseCamera() {
-    const track = this.localTrack(Track.Source.Camera);
-    if (this.closed || document.visibilityState !== 'hidden' || !track || !isLiveTrack(track)) {
+  /** Brings the camera to what the page's visibility asks for, one step at a time. */
+  private async reconcileCamera() {
+    if (this.reconciling) {
+      this.reconcileAgain = true;
       return;
     }
-    this.cameraPaused = true;
+    this.reconciling = true;
     try {
-      await track.mute();
-    } catch {
-      // The picture is disabled anyway; the others may see it black until the return.
+      do {
+        this.reconcileAgain = false;
+        await this.reconcileStep();
+      } while (this.reconcileAgain && !this.closed);
+    } finally {
+      this.reconciling = false;
     }
-    this.refresh();
   }
 
-  private async resumeCamera() {
+  /** One step: pause, resume, or (on return) enable the picture again. After each wait it checks
+   * that the session, the camera's generation (a stop or a lost device bumps it) and the track
+   * are still the same; if not, it changes nothing more and the next step looks again. */
+  private async reconcileStep() {
+    // A camera switch replaces the picture; it reconciles when it ends.
+    if (this.switching && !this.closed) return;
     const track = this.localTrack(Track.Source.Camera);
-    const paused = this.cameraPaused;
-    this.cameraPaused = false;
-    if (this.closed || !track || !isLiveTrack(track)) return;
-    if (paused && track.isMuted) {
+    const usable = !this.closed && !!track && this.owns(track) && isLiveTrack(track);
+    // The paused track is no longer the session's running camera (off, lost, left): forget it.
+    // It is never unmuted then, and nothing is captured again.
+    if (this.pausedTrack && (!usable || this.pausedTrack !== track)) {
+      this.pausedTrack = null;
+      this.refresh();
+    }
+    if (!track || !usable) return;
+    const hidden = document.visibilityState === 'hidden';
+    const wantPaused = this.backgroundPause && hidden;
+    const generation = this.generations.camera;
+    const current = () =>
+      !this.closed && this.generations.camera === generation && this.owns(track);
+
+    if (wantPaused && !this.pausedTrack) {
+      this.pausedTrack = track;
+      this.refresh();
       try {
-        await track.unmute();
+        await track.mute();
+      } catch {
+        // The picture is disabled anyway; the others may see it black until the return.
+      }
+      if (!current()) this.pausedTrack = null;
+      this.refresh();
+      this.reconcileAgain = true; // the page may be visible again by now
+      return;
+    }
+    if (!wantPaused && this.pausedTrack) {
+      try {
+        if (track.isMuted) await track.unmute();
       } catch {
         // Below: the picture is enabled locally in any case.
       }
+      if (current() && !this.closed) {
+        this.pausedTrack = null;
+        if (document.visibilityState === 'visible') enablePicture(track);
+      } else {
+        this.pausedTrack = null;
+      }
+      this.refresh();
+      this.reconcileAgain = true; // the page may be hidden again by now
+      return;
     }
-    const media = track.mediaStreamTrack;
-    if (!media.enabled) media.enabled = true;
-    this.refresh();
+    // Visible and not paused by this session: the SDK may still have disabled the picture.
+    if (!hidden && !this.pausedTrack && !track.isMuted) enablePicture(track);
   }
 
   private clearPause() {
     clearTimeout(this.pauseTimer);
     this.pauseTimer = undefined;
-    this.cameraPaused = false;
+    this.backgroundPause = false;
+    this.pausedTrack = null;
   }
 
   private localTrack(source: Track.Source): LocalTrack | undefined {
@@ -485,7 +541,7 @@ export class LiveKitMeetingSession implements MeetingSession {
    * reconnect cannot republish (and restart) it. Never throws. */
   private async stopSources(...sources: Track.Source[]) {
     for (const source of sources) this.generations[groupOf(source)]++;
-    if (sources.includes(Track.Source.Camera)) this.cameraPaused = false;
+    if (sources.includes(Track.Source.Camera)) this.pausedTrack = null;
     const tracks = [...this.room.localParticipant.trackPublications.values()]
       .filter((publication) => sources.includes(publication.source) && publication.track)
       .map((publication) => publication.track as LocalTrack);
@@ -496,6 +552,7 @@ export class LiveKitMeetingSession implements MeetingSession {
    * is attempted and the device is released even when the server cannot be told. */
   private async release(...tracks: LocalTrack[]) {
     if (tracks.length === 0) return;
+    if (this.pausedTrack && tracks.includes(this.pausedTrack)) this.pausedTrack = null;
     const unpublishing = tracks.map((track) =>
       this.room.localParticipant.unpublishTrack(track, true).catch(() => undefined),
     );
@@ -542,7 +599,7 @@ export class LiveKitMeetingSession implements MeetingSession {
     const cameraOn = hasLiveTrack(
       local.trackPublications.values(),
       Track.Source.Camera,
-      switching || this.cameraPaused,
+      switching || this.pausedTrack !== null,
     );
     this.patch({
       status: this.state.endReason ? 'disconnected' : status,
@@ -663,4 +720,10 @@ const backgroundPauseMs = 5000;
 
 function isLiveTrack(track: LocalTrack): boolean {
   return track.mediaStreamTrack?.readyState === 'live';
+}
+
+/** Enables a picture the SDK disabled in the background (never one that is stopped). */
+function enablePicture(track: LocalTrack) {
+  const media = track.mediaStreamTrack;
+  if (media.readyState === 'live' && !media.enabled) media.enabled = true;
 }
