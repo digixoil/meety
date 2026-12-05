@@ -16,6 +16,22 @@ public sealed class MeetyOptions
     public DataProtectionSettings DataProtection { get; set; } = new();
 
     public AbuseOptions Abuse { get; set; } = new();
+
+    public TestMeetingOptions TestMeeting { get; set; } = new();
+}
+
+/// <summary>A meeting with a fixed link for testing: its link keeps working after the meeting
+/// ends, and joining it never needs the creation code. Off by default.</summary>
+public sealed class TestMeetingOptions
+{
+    /// <summary>Fewest different characters a key may have: random keys have about 18, so fewer
+    /// points to a typed pattern rather than a generated key.</summary>
+    public const int MinimumDistinctCharacters = 8;
+
+    /// <summary>The test meeting's invitation key: 16 random bytes as unpadded base64url
+    /// (22 characters), for example from <c>openssl rand 16 | basenc --base64url | tr -d =</c>.
+    /// Its link is <c>{PublicBaseUrl}/conference/{Key}</c>. Empty: no test meeting.</summary>
+    public string Key { get; set; } = string.Empty;
 }
 
 /// <summary>Protection against anonymous resource use: rate limits per client address, an optional

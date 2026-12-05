@@ -20,6 +20,7 @@ the key.
 | `Meety:Abuse:MaxActiveRooms` | no (100) | `100` | Most meetings at the same time; 0 = no cap. Above it, starting answers 503 `urn:meety:capacity-reached` |
 | `Meety:Abuse:CreatePerMinute`, `JoinPerMinute`, `IdentityPerMinute` | no (10, 60, 30) | | Requests per client address per minute for starting, joining and changing the name; looking a meeting up uses `JoinPerMinute`, counted separately; above them 429 `urn:meety:rate-limited` with `Retry-After` |
 | `Meety:Abuse:FailedCodesPerQuarterHour` | no (5) | | Wrong codes per client address per 15 minutes; then starting is refused for the rest of the window |
+| `Meety:TestMeeting:Key` | no | (generated, 22 characters) | Testing only: the invitation key of a meeting whose link keeps working ([Test meeting](#test-meeting)). Empty = off. Never logged |
 | `Meety:DataProtection:KeysPath` | no (image: `/data/keys`) | `/data/keys` | Directory of the key ring that protects the display-name cookie. Must be persistent. |
 
 Standard ASP.NET Core variables also apply, for example
@@ -31,6 +32,48 @@ otherwise).
 `127.0.0.1:7880` with a development key and secret) that match the
 `local-debug` Compose preset. They are not secrets and must never be used on a
 reachable server.
+
+## Test meeting
+
+For repeated tests on several devices, a server can have one meeting whose
+link stays the same: open it once on each device and keep it (a bookmark or
+the browser's history), instead of sending a new link for every round.
+
+1. Generate a key once (16 random bytes, base64url without padding):
+
+   ```sh
+   openssl rand 16 | basenc --base64url | tr -d =
+   ```
+
+2. Set it as `Meety:TestMeeting:Key` (Compose: `MEETY_TEST_MEETING_KEY` in
+   `.env`; Kubernetes: `Meety__TestMeeting__Key` in `secrets.properties`;
+   `dotnet run`: the environment variable `Meety__TestMeeting__Key`) and
+   restart the app.
+3. The link is `{Meety:PublicBaseUrl}/conference/{key}`, for example
+   `https://meet.example.com/conference/<key>`.
+
+How it behaves:
+
+- The link always opens the pre-join screen. Joining starts the meeting when
+  it is not running, also after it ended because everyone left; while it
+  runs, everyone joins the same meeting.
+- Joining needs a display name but no creation code. The active-meeting cap,
+  the participant limit and the rate limits still apply.
+- Opening the link starts nothing by itself (link previews, reloads); only
+  Join does.
+- The pre-join screen says **Test meeting: this link stays valid.** and the
+  meeting shows a small **Test meeting** mark in its corner.
+- At startup the app logs a warning (event 1001) while the key is set, and
+  each start of the test meeting is logged (event 1305). Neither shows the
+  key or the link. `deploy/compose/verify.sh` warns while it is set.
+- Anyone with the link can join, as with any meeting, but this link does not
+  expire. Treat it like a password, keep it among the testers, and clear the
+  setting when testing is done. To change it, set a new key and restart: the
+  old link then works only until its meeting ends.
+- The key must be generated: a value that is not 22 base64url characters
+  encoding 16 bytes, or that looks typed (fewer than 8 different
+  characters), stops the server at startup with a message naming the
+  setting.
 
 ## Stack settings (Docker Compose)
 
@@ -58,6 +101,7 @@ reachable server.
 | `MEETY_EDGE_NETWORK`, `MEETY_EDGE_NETWORK_EXTERNAL` | Docker network shared with Traefik; external for an existing proxy |
 | `MEETY_TRAEFIK_ENTRYPOINT`, `MEETY_TRAEFIK_CERTRESOLVER` | Entry point and certificate resolver names used in labels |
 | `MEETY_TRUSTED_PROXY_NETWORK` | Passed to `Meety:Proxy:TrustedNetworks:0` (client addresses for rate limits come from the trusted proxy's `X-Forwarded-For`). Set it to the subnet of `MEETY_EDGE_NETWORK`; `./verify.sh` prints it and warns while it differs |
+| `MEETY_TEST_MEETING_KEY` | Testing only: `Meety:TestMeeting:Key` ([Test meeting](#test-meeting)); empty = off |
 | `MEETY_CREATION_CODE`, `MEETY_MAX_ACTIVE_ROOMS`, `MEETY_RATE_CREATE_PER_MINUTE`, `MEETY_RATE_JOIN_PER_MINUTE`, `MEETY_RATE_IDENTITY_PER_MINUTE`, `MEETY_CREATION_CODE_ATTEMPTS` | Abuse controls (`Meety:Abuse:*` above) |
 | `MEETY_TRAEFIK_HTTP_PORT`, `MEETY_TRAEFIK_HTTPS_PORT` | Bundled Traefik only: host ports (default 80/443; keep them on servers). With another HTTPS port, the public URLs must include it |
 | `MEETY_TRAEFIK_BIND` | Bundled Traefik only: host interface for 80/443 (default all, `0.0.0.0`) |

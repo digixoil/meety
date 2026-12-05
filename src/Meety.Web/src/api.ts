@@ -4,6 +4,8 @@
 export interface ConferenceInfo {
   key: string;
   url: string;
+  /** The server's test meeting: its link keeps working after the meeting ends. */
+  testMeeting?: boolean;
 }
 
 export interface JoinInfo {

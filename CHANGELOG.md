@@ -19,6 +19,13 @@ All notable changes are recorded here. The format follows
   not leave the meeting; it never turns on a device; sound stays in the
   meeting page. The button appears only where the browser offers it.
 
+- Test meeting (for testing only, off by default): with a generated key in
+  `MEETY_TEST_MEETING_KEY`, one meeting keeps the same link, and joining
+  starts it again after it ended, so test devices can keep one link. It is
+  marked on the pre-join screen and in the meeting, the app logs a warning at
+  startup while it is on, and an invalid key stops the app at startup.
+
+
 ### Changed
 
 - Shorter messages and button tips, for example "You are muted"; details

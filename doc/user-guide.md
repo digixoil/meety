@@ -160,6 +160,9 @@ meeting is kept.
 If you leave or lose the connection, the page offers **Rejoin** or **Try
 again** while the meeting still exists.
 
+A meeting marked **Test meeting** is a server's fixed meeting for testing: its
+link keeps working after the meeting ends.
+
 ## Common problems
 
 ### Camera or microphone blocked

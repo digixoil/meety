@@ -56,6 +56,42 @@ describe('ConferencePage', () => {
     expectNoMediaAccess(media);
   });
 
+  it('marks the test meeting before and during the meeting, and nothing else', async () => {
+    const joinInfo = () =>
+      json({
+        serverUrl: 'wss://rtc.example.test',
+        accessToken: 'token',
+        participantId: 'p-1',
+        displayName: 'Alice',
+      });
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: () => json({ key, url, testMeeting: true }),
+      [`POST /api/conferences/${key}/join`]: joinInfo,
+    });
+
+    const view = render(
+      <ConferencePage conferenceKey={key} createSession={() => new FakeSession()} />,
+    );
+    await screen.findByRole('heading', { name: 'Ready to join?' });
+    expect(screen.getByRole('note')).toHaveTextContent('Test meeting: this link stays valid.');
+    await userEvent.click(screen.getByRole('button', { name: 'Join meeting' }));
+    expect(await screen.findByRole('note')).toHaveTextContent(/^Test meeting$/u);
+    view.unmount();
+
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: () => json({ key, url, testMeeting: false }),
+      [`POST /api/conferences/${key}/join`]: joinInfo,
+    });
+    render(<ConferencePage conferenceKey={key} createSession={() => new FakeSession()} />);
+    await screen.findByRole('heading', { name: 'Ready to join?' });
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Join meeting' }));
+    await screen.findByRole('region', { name: 'Meeting' });
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+  });
+
   it('joins with an explicit click into the meeting with devices untouched', async () => {
     const media = watchMediaDevices();
     const sessions: FakeSession[] = [];

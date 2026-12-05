@@ -653,6 +653,30 @@ button.danger {
 }
 
 /* Over the video: readable on any picture (beats the generic secondary button style). */
+/* The server's test meeting (fixed link): a small reminder in the corner, under any banner. */
+.test-meeting-badge {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 2;
+  margin: 0;
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.25rem;
+  background: #fbbf24;
+  color: #1f1300;
+  font-size: 0.75rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.test-meeting-note {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #d97706;
+  border-radius: 0.25rem;
+  background: rgb(251 191 36 / 15%);
+}
+
 button.show-all {
   position: absolute;
   top: 0.75rem;

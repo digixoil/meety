@@ -7,7 +7,8 @@ using Microsoft.Extensions.Options;
 
 namespace Meety.Server.Conferences;
 
-public sealed record ConferenceResponse(string Key, string Url);
+/// <summary>A meeting's link. <c>TestMeeting</c>: the operator's test meeting, whose link keeps working.</summary>
+public sealed record ConferenceResponse(string Key, string Url, bool TestMeeting = false);
 
 public sealed record JoinResponse(string ServerUrl, string AccessToken, string ParticipantId, string DisplayName);
 
@@ -111,21 +112,13 @@ public static class ConferenceEndpoints
         }
 
         string key = InvitationKey.Create();
-        int cap = options.Value.Abuse.MaxActiveRooms;
         try
         {
-            // Count and create as one step, so simultaneous starts cannot pass the cap together
-            // (exact for this instance; rooms created elsewhere are counted, not serialized).
-            using IDisposable? turn = cap > 0 ? await gate.EnterAsync(cancellationToken).ConfigureAwait(false) : null;
-            if (cap > 0 && await rooms.CountRoomsAsync(cancellationToken).ConfigureAwait(false) >= cap)
+            if (await CreateRoomWithinCapAsync(RoomName.For(key), onlyIfMissing: false, rooms, gate, options.Value, logger, cancellationToken)
+                    .ConfigureAwait(false) is { } refused)
             {
-                logger.ActiveRoomCapReached(cap);
-                return TypedResults.Problem(
-                    statusCode: StatusCodes.Status503ServiceUnavailable, title: "Too many meetings",
-                    detail: "Too many meetings are running right now. Try again later.", type: "urn:meety:capacity-reached");
+                return refused;
             }
-
-            await rooms.CreateRoomAsync(RoomName.For(key), cancellationToken).ConfigureAwait(false);
         }
         catch (LiveKitUnavailableException)
         {
@@ -137,11 +130,18 @@ public static class ConferenceEndpoints
     }
 
     internal static async Task<Results<Ok<ConferenceResponse>, ProblemHttpResult>> GetAsync(
-        string key, ILiveKitRooms rooms, IOptions<MeetyOptions> options, CancellationToken cancellationToken)
+        string key, ILiveKitRooms rooms, TestMeeting testMeeting, IOptions<MeetyOptions> options, CancellationToken cancellationToken)
     {
         if (!InvitationKey.IsCanonical(key))
         {
             return NotFound();
+        }
+
+        // Always available, running or not: joining starts it again. A lookup alone (a link
+        // preview, a reload) creates nothing.
+        if (testMeeting.Is(key))
+        {
+            return TypedResults.Ok(new ConferenceResponse(key, InvitationUrl(options.Value, key), TestMeeting: true));
         }
 
         try
@@ -158,7 +158,8 @@ public static class ConferenceEndpoints
 
     internal static async Task<Results<Ok<JoinResponse>, ProblemHttpResult>> JoinAsync(
         string key, HttpContext context, VisitorIdentity identity, ILiveKitRooms rooms, LiveKitAccessTokens tokens,
-        IOptions<MeetyOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
+        TestMeeting testMeeting, RoomCreationGate gate, IOptions<MeetyOptions> options, ILoggerFactory loggers,
+        CancellationToken cancellationToken)
     {
         if (!InvitationKey.IsCanonical(key))
         {
@@ -171,10 +172,24 @@ public static class ConferenceEndpoints
             return NameRequired();
         }
 
+        ILogger logger = loggers.CreateLogger(typeof(ConferenceEndpoints));
         string room = RoomName.For(key);
         try
         {
             RoomOccupancy? occupancy = await rooms.GetOccupancyAsync(room, cancellationToken).ConfigureAwait(false);
+            if (occupancy is null && testMeeting.Is(key))
+            {
+                // The test meeting has ended (or never ran): start it again, as a new meeting
+                // would be started, but without the creation code. The cap still applies.
+                if (await CreateRoomWithinCapAsync(room, onlyIfMissing: true, rooms, gate, options.Value, logger, cancellationToken)
+                        .ConfigureAwait(false) is { } refused)
+                {
+                    return refused;
+                }
+
+                occupancy = await rooms.GetOccupancyAsync(room, cancellationToken).ConfigureAwait(false);
+            }
+
             if (occupancy is null)
             {
                 return NotFound();
@@ -197,8 +212,41 @@ public static class ConferenceEndpoints
         // A new participant id per intentional join: tabs and reloads never collide.
         string participantId = Guid.NewGuid().ToString("D");
         string token = tokens.CreateJoinToken(room, participantId, displayName);
-        loggers.CreateLogger(typeof(ConferenceEndpoints)).JoinTokenIssued();
+        logger.JoinTokenIssued();
         return TypedResults.Ok(new JoinResponse(options.Value.LiveKit.PublicUrl, token, participantId, displayName));
+    }
+
+    /// <summary>Creates a room unless the active-meeting cap is reached (the refusal is returned).
+    /// Counting and creating are one step, so simultaneous starts cannot pass the cap together
+    /// (exact for this instance; rooms created elsewhere are counted, not serialized).
+    /// <paramref name="onlyIfMissing"/>: nothing is created or counted when the room exists by the
+    /// time this request's turn comes (simultaneous joins of the test meeting).</summary>
+    private static async Task<ProblemHttpResult?> CreateRoomWithinCapAsync(
+        string room, bool onlyIfMissing, ILiveKitRooms rooms, RoomCreationGate gate, MeetyOptions options, ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        int cap = options.Abuse.MaxActiveRooms;
+        using IDisposable? turn = cap > 0 || onlyIfMissing ? await gate.EnterAsync(cancellationToken).ConfigureAwait(false) : null;
+        if (onlyIfMissing && await rooms.RoomExistsAsync(room, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        if (cap > 0 && await rooms.CountRoomsAsync(cancellationToken).ConfigureAwait(false) >= cap)
+        {
+            logger.ActiveRoomCapReached(cap);
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable, title: "Too many meetings",
+                detail: "Too many meetings are running right now. Try again later.", type: "urn:meety:capacity-reached");
+        }
+
+        await rooms.CreateRoomAsync(room, cancellationToken).ConfigureAwait(false);
+        if (onlyIfMissing)
+        {
+            logger.TestMeetingStarted();
+        }
+
+        return null;
     }
 
     /// <summary>Built from the configured public origin, never from the request Host header.</summary>

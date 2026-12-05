@@ -175,6 +175,7 @@ api() { get -c "$jar" -b "$jar" -H "Origin: $base" -H 'Content-Type: application
 status="$(api -o /dev/null -w '%{http_code}' -X PUT -d '{"displayName":"Deployment check"}' "$base/api/identity")"
 check "$status" 200 "set a display name" "set a display name: $status"
 code="$(env_value MEETY_CREATION_CODE)"
+if [ -n "$(env_value MEETY_TEST_MEETING_KEY)" ]; then warn "MEETY_TEST_MEETING_KEY is set: a test meeting with a fixed link is on; clear it when testing is done"; fi
 # Starting is limited per visitor address (10 per minute; 5 wrong codes in a quarter hour lock the
 # address out of starting), and everything on this host shares one address. The start with the
 # right code shows a limit without spending a wrong attempt; the wrong-code check runs last, only

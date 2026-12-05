@@ -9,6 +9,10 @@ internal static partial class HostingLog
     [LoggerMessage(EventId = 1000, Level = LogLevel.Information, Message = "{Identity} starting")]
     public static partial void Starting(this ILogger logger, ComponentIdentity identity);
 
+    // Repeated by the conference events below; the key and the link are never logged.
+    [LoggerMessage(EventId = 1001, Level = LogLevel.Warning, Message = "Test meeting enabled: its link keeps working and needs no creation code. Remove Meety:TestMeeting:Key when testing is done")]
+    public static partial void TestMeetingEnabled(this ILogger logger);
+
     [LoggerMessage(EventId = 1100, Level = LogLevel.Warning, Message = "Cross-origin {Method} request to the API rejected")]
     public static partial void CrossOriginRequestRejected(this ILogger logger, string method);
 
@@ -29,6 +33,9 @@ internal static partial class HostingLog
 
     [LoggerMessage(EventId = 1304, Level = LogLevel.Warning, Message = "Creation refused: {Cap} meetings already active")]
     public static partial void ActiveRoomCapReached(this ILogger logger, int cap);
+
+    [LoggerMessage(EventId = 1305, Level = LogLevel.Warning, Message = "Test meeting started")]
+    public static partial void TestMeetingStarted(this ILogger logger);
 
     [LoggerMessage(EventId = 1400, Level = LogLevel.Warning, Message = "LiveKit {Operation} failed with status {StatusCode}")]
     public static partial void LiveKitCallFailed(this ILogger logger, string operation, int statusCode);

@@ -98,6 +98,7 @@ Accepted risks (documented, not mitigated in this version):
 | Code to start meetings (`MEETY_CREATION_CODE`) | off | 403 `creation-code-required` / `creation-code-invalid`; after 5 wrong codes from one address within 15 minutes: 429 |
 | Meetings at the same time (`MEETY_MAX_ACTIVE_ROOMS`) | 100 | 503 `capacity-reached` |
 | Starting / looking up / joining / changing the name per address and minute | 10 / 60 / 60 / 30 (lookups use the join rate, counted separately) | 429 `rate-limited` with `Retry-After` |
+| Test meeting with a fixed link (`MEETY_TEST_MEETING_KEY`) | off | joining it restarts it without the creation code; the cap and the limits above still apply; startup warning in the log |
 | Participants per meeting (LiveKit `max_participants`) | 10 | 409 `conference-full` before joining; LiveKit refuses at connect time as well |
 
 Client addresses come from `X-Forwarded-For` only when the request arrives from
@@ -135,6 +136,8 @@ you are comfortable with anonymous meeting creation.
 - Use immutable image tags; update base images and LiveKit/Traefik regularly.
 - Set `MEETY_CREATION_CODE` on servers reachable from the internet, and
   share it only with people who may start meetings.
+- Leave `MEETY_TEST_MEETING_KEY` empty on servers people use; its link does
+  not expire. While it is set, share the link only with testers.
 - Run `deploy/compose/verify.sh` after each deployment or upgrade; it checks
   certificates, HSTS, the Content-Security-Policy and the cross-site refusal.
 - Configure log retention for any collector; logs contain IP addresses.

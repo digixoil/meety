@@ -94,6 +94,10 @@ stateDiagram-v2
     Ended --> [*]: link answers "not available", never revived
 ```
 
+The optional test meeting ([configuration.md](configuration.md#test-meeting))
+is the one exception: its key is configured, its lookup always succeeds, and a
+join starts it again when it has ended (within the active-meeting cap).
+
 Timeouts and the participant cap (10) are LiveKit settings
 (`MEETY_ROOM_EMPTY_TIMEOUT`, `MEETY_ROOM_DEPARTURE_TIMEOUT`,
 `MEETY_ROOM_MAX_PARTICIPANTS`).

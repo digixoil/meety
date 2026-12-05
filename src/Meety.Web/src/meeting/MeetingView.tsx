@@ -47,6 +47,8 @@ import { useFloatingView } from './floating/useFloatingView';
 interface MeetingViewProps {
   session: MeetingSession;
   inviteUrl: string;
+  /** The server's test meeting (fixed link): marked in a corner as a reminder. */
+  testMeeting?: boolean;
   /** Back to the pre-join screen (rejoin gets a new token; devices start off again). */
   onRejoin: () => void;
   /** The microphone was switched on before joining: no "muted" hint when entering. */
@@ -70,6 +72,7 @@ const endMessages: Record<EndReason, string> = {
 export function MeetingView({
   session,
   inviteUrl,
+  testMeeting = false,
   onRejoin,
   onGone,
   microphoneOnJoin = false,
@@ -194,6 +197,11 @@ export function MeetingView({
       {!floating.container && (
         <p className="visually-hidden" aria-live="polite">
           {announcement}
+        </p>
+      )}
+      {testMeeting && (
+        <p className="test-meeting-badge" role="note">
+          Test meeting
         </p>
       )}
       <div className="banners">

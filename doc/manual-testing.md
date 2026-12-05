@@ -76,6 +76,9 @@ flowchart LR
     R -- "TCP 7881 or TLS 443 only" --- S
 ```
 
+A [test meeting](configuration.md#test-meeting) on the lab server gives
+every device one link to keep for all rounds; clear it after the session.
+
 ### Devices
 
 | Device | Browsers | Notes |

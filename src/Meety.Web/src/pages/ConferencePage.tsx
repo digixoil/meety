@@ -140,6 +140,7 @@ export function ConferencePage({
       <MeetingView
         session={meeting.session}
         inviteUrl={conference.url}
+        testMeeting={conference.testMeeting === true}
         microphoneOnJoin={meeting.devices.microphone}
         onRejoin={() => {
           setDevices(noDevices);
@@ -180,6 +181,7 @@ export function ConferencePage({
       <div id="prejoin-title">
         <PageHeading>Ready to join?</PageHeading>
       </div>
+      {conference.testMeeting === true && <TestMeetingNote />}
       <p className="greeting">
         You will join as <strong>{identity.displayName}</strong>.{' '}
         <button
@@ -256,6 +258,15 @@ function DeviceSwitch({
         {on ? 'On' : 'Off'}
       </span>
     </button>
+  );
+}
+
+/** The server's test meeting: a fixed link for testing, which works until the operator removes it. */
+function TestMeetingNote() {
+  return (
+    <p className="test-meeting-note" role="note">
+      Test meeting: this link stays valid.
+    </p>
   );
 }
 

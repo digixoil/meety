@@ -72,6 +72,14 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
             }
         }
 
+        string testKey = Conferences.TestMeeting.Normalize(options.TestMeeting.Key);
+        if (testKey.Length > 0
+            && (!Conferences.InvitationKey.IsCanonical(testKey)
+                || testKey.Distinct().Count() < TestMeetingOptions.MinimumDistinctCharacters))
+        {
+            failures.Add("Meety:TestMeeting:Key must be empty or a generated invitation key: 16 random bytes as base64url without padding (22 characters).");
+        }
+
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 

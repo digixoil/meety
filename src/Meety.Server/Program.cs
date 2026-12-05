@@ -53,6 +53,7 @@ builder.Services.AddSingleton<VisitorIdentity>();
 builder.Services.AddSingleton<LiveKitAccessTokens>();
 builder.Services.AddSingleton<CreationCodeGuard>();
 builder.Services.AddSingleton<RoomCreationGate>();
+builder.Services.AddSingleton<TestMeeting>();
 builder.Services.AddMeetyRateLimits(settings.Abuse);
 builder.Services.AddHttpClient<ILiveKitRooms, LiveKitRoomClient>(LiveKitRoomClient.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(5));
 builder.Services.AddHttpClient(LiveKitHealthCheck.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(3));
@@ -62,6 +63,10 @@ builder.Services.AddHealthChecks()
 WebApplication app = builder.Build();
 
 app.Logger.Starting(ComponentIdentity.Current);
+if (TestMeeting.Normalize(settings.TestMeeting.Key).Length > 0)
+{
+    app.Logger.TestMeetingEnabled();
+}
 
 app.UseForwardedHeaders();
 app.UseExceptionHandler();

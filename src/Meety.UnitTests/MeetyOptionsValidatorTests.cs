@@ -168,4 +168,36 @@ public sealed class MeetyOptionsValidatorTests
 
         Assert.True(Validate(options).Failed);
     }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("kVppDbvqgLLKU7y93I2hMQ")]
+    [InlineData(" kVppDbvqgLLKU7y93I2hMQ\n")] // a line end from a secrets file
+    public void Validate_TestMeetingKey_OffOrGenerated_Succeeds(string key)
+    {
+        MeetyOptions options = Valid();
+        options.TestMeeting.Key = key;
+
+        Assert.True(Validate(options).Succeeded);
+    }
+
+    [Theory]
+    [InlineData("my-test-meeting")] // too short
+    [InlineData("kVppDbvqgLLKU7y93I2hMQA")] // too long
+    [InlineData("kVppDbvqgLLKU7y93I2hMR")] // not a canonical encoding
+    [InlineData("kVppDbvqgLLK+7y93I2hMQ")] // standard base64
+    [InlineData("kVppDbvqgLLKU7y93I2hM=")] // padding
+    [InlineData("AAAAAAAAAAAAAAAAAAAAAA")] // a typed pattern, not random
+    [InlineData("abcabcabcabcabcabcabcA")]
+    public void Validate_TestMeetingKey_NotAGeneratedKey_FailsWithoutShowingIt(string key)
+    {
+        MeetyOptions options = Valid();
+        options.TestMeeting.Key = key;
+
+        ValidateOptionsResult result = Validate(options);
+
+        Assert.True(result.Failed);
+        Assert.Contains("Meety:TestMeeting:Key", result.FailureMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain(key, result.FailureMessage, StringComparison.Ordinal);
+    }
 }

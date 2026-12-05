@@ -39,6 +39,8 @@ services:
       Meety__Abuse__JoinPerMinute: ${MEETY_RATE_JOIN_PER_MINUTE:-60}
       Meety__Abuse__IdentityPerMinute: ${MEETY_RATE_IDENTITY_PER_MINUTE:-30}
       Meety__Abuse__FailedCodesPerQuarterHour: ${MEETY_CREATION_CODE_ATTEMPTS:-5}
+      # Testing only: a meeting whose link keeps working (empty = off).
+      Meety__TestMeeting__Key: ${MEETY_TEST_MEETING_KEY:-}
     volumes:
       - app-keys:/data/keys
     ports:
