@@ -85,9 +85,20 @@ the server is reachable.
    `dev` and no pre-releases. Edit the overview only in the repository: each
    release overwrites the page. To correct the page between releases, start
    a manual pipeline run on `main` (it changes only the overview, no image).
-5. Deploy the release image to a test server, run `deploy/compose/verify.sh`
+5. Last, the tag pipeline creates the GitHub release of the tag
+   (`ci/github-release.py`), named `Meety X.Y.Z`, with the version's
+   changelog section as its notes, relative links pointing at the tag, and
+   the Docker Hub pull command when the image is there. Only the highest
+   released version is marked latest; pre-releases are marked as such. Edit
+   the notes only in `CHANGELOG.md`: a run updates an existing release. The
+   step needs the CI secret `meety_github_release_token` (fine-grained token for the
+   repository, "Contents: read and write"); to set a release by hand, or for
+   tags from before this step:
+   `GITHUB_TOKEN=... ci/github-release.py v0.1.0 v0.1.1` (`--dry-run` prints
+   the notes and changes nothing).
+6. Deploy the release image to a test server, run `deploy/compose/verify.sh`
    and the release checklist in [manual-testing.md](manual-testing.md).
-6. Set `VersionSuffix` back to `dev` (and bump `VersionPrefix`) for the next cycle.
+7. Set `VersionSuffix` back to `dev` (and bump `VersionPrefix`) for the next cycle.
 
 ## CI
 

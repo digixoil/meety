@@ -5,10 +5,12 @@
 #                    then the same image (same digest, no rebuild) to Docker Hub russlank/meety with
 #                    the same tags, and its overview from deploy/dockerhub/README.md. Docker Hub never
 #                    gets dev, feature-* or pre-releases.
+#                    Then the GitHub release of the tag, with its changelog section as notes.
 #   manual run    -> only the Docker Hub overview, from the commit it runs on (no image)
 # No commit-SHA tags, so the registry does not accumulate one image per commit.
 # Repository secrets: digixoil_registry_username, digixoil_registry_password,
-#   dockerhub_username, dockerhub_token (a Docker Hub access token, scope "Read, Write, Delete").
+#   dockerhub_username, dockerhub_token (a Docker Hub access token, scope "Read, Write, Delete"),
+#   meety_github_release_token (fine-grained token for russlank/meety, "Contents: read and write").
 when:
   - event: push
     branch: [main, feature/**]
@@ -89,3 +91,16 @@ steps:
         from_secret: dockerhub_token
     commands:
       - python3 ci/dockerhub-overview.py "$${CI_COMMIT_TAG:-}"
+
+  # Text only, like the overview: a failure does not fail the release; run
+  # ci/github-release.py <tag> with GITHUB_TOKEN by hand to set it again.
+  github-release:
+    image: python:3.15.2-alpine3.24
+    when:
+      - event: tag
+    failure: ignore
+    environment:
+      GITHUB_TOKEN:
+        from_secret: meety_github_release_token
+    commands:
+      - python3 ci/github-release.py "$${CI_COMMIT_TAG}"

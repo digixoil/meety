@@ -8,6 +8,11 @@
 
 # Meety
 
+[![Release](https://img.shields.io/docker/v/russlank/meety?sort=semver&style=flat-square&logo=docker&label=Release&color=0d9488)](https://hub.docker.com/r/russlank/meety/tags)
+[![Docker Pulls](https://img.shields.io/docker/pulls/russlank/meety?style=flat-square&logo=docker&label=Pulls&color=2496ED)](https://hub.docker.com/r/russlank/meety)
+[![License](https://img.shields.io/github/license/russlank/meety?style=flat-square&color=0d9488)](LICENSE)
+[![GitHub Stars](https://img.shields.io/github/stars/russlank/meety?style=flat-square&logo=github&color=0d9488)](https://github.com/russlank/meety/stargazers)
+
 > Meet, simply. Just share a link and meet.
 
 Meety is a small, self-hosted web application for temporary voice and video

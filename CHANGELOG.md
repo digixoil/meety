@@ -25,6 +25,9 @@ All notable changes are recorded here. The format follows
   marked on the pre-join screen and in the meeting, the app logs a warning at
   startup while it is on, and an invalid key stops the app at startup.
 
+- Releases on GitHub: each release tag gets a GitHub release with its
+  changelog section as notes, made by the tag pipeline.
+- README badges: release, Docker pulls, license, stars.
 
 ### Changed
 
