@@ -51,8 +51,8 @@ deploy/kubernetes/
     controller's namespace. The pod network is a trusted proxy network
     (`Meety__Proxy__TrustedNetworks__0`), so any other pod could claim a
     client address and dodge the per-address limits. The kubelet's probes
-    come from the node and are admitted by the network plugin (tested on
-    k3s v1.37 with kube-router: probes pass, no restarts). Set the
+    come from the node, which network plugins usually admit (k3s does);
+    if the app restarts with failing probes, admit the node addresses. Set the
     controller's namespace in both patches of the overlay; a controller on
     the host network arrives with node addresses and needs an `ipBlock`
     instead. Check it after installing ([Install](#install)). The rule, as
@@ -188,9 +188,9 @@ Traefik sees the pod gateway (k3s: `10.42.0.1`).
   the gateway address, so "only through the edge" cannot cover them. They
   can choose the address Meety sees, and they share one rate-limit budget.
   That is acceptable when the host is yours; it is why a deployment check
-  run on the host counts against one shared address. Tested on k3s with a
-  forged `X-Forwarded-For`: from the internet not reachable (no port
-  forwarding), from the LAN dropped, from the node itself accepted.
+  run on the host counts against one shared address. To check, send a
+  forged `X-Forwarded-For` from the internet, the LAN and the node: only
+  the node's own requests should keep it.
 
 To see what arrives, run `traefik/whoami` behind the same ingress for a
 moment. Its `X-Forwarded-For` should end with the visitor's address (scenario
@@ -222,14 +222,21 @@ kubectl -n meety rollout status deploy/meety
 ```
 
 Check the network policies: a pod in another namespace must time out
-(curl prints `000`), a pod in the ingress controller's namespace must get
-`Healthy`:
+(curl prints `000`), the ingress controller must get `Healthy`:
 
 ```sh
-kubectl run np-test -n default --rm -i --restart=Never --image=curlimages/curl -- \
+kubectl run np-test -n default --rm -i --restart=Never --image=curlimages/curl:8.17.0 -- \
   curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://meety.meety:8080/health/live
-kubectl run np-test -n kube-system --rm -i --restart=Never --image=curlimages/curl -- \
+kubectl run np-test -n kube-system --rm -i --restart=Never --image=curlimages/curl:8.17.0 -- \
   curl -s -m 5 http://meety.meety:8080/health/live    # your controller's namespace
+```
+
+If the controller's namespace enforces Pod Security `restricted`, it refuses
+the second pod; ask the controller itself instead (Traefik's image has
+`wget`):
+
+```sh
+kubectl -n kube-system exec deploy/traefik -- wget -qO- -T 5 http://meety.meety:8080/health/live
 ```
 
 The files `secrets.properties` and `livekit.yaml` are ignored by git; keep

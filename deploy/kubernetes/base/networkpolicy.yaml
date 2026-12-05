@@ -3,7 +3,7 @@
 # proxies, so any other pod could claim a visitor's address. LiveKit signaling and its management
 # API accept only the app and the ingress controller. Both namespaces are set by the overlay.
 # Media ports stay open, as browsers reach them directly. The kubelet's probes come from the node,
-# which network plugins admit (tested with k3s and kube-router).
+# which network plugins usually admit (k3s does).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
