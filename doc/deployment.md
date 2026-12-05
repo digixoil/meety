@@ -309,6 +309,9 @@ covered by [manual-testing.md](manual-testing.md).
 | Certificate error | Traefik could not get a certificate: DNS must point to the host and 443 (TLS-ALPN) must reach Traefik; see the Traefik logs for ACME errors. |
 | Page loads, "Cross-origin request rejected" | Open exactly the address in `MEETY_PUBLIC_BASE_URL`. |
 | "Media server unavailable" | LiveKit is down or unreachable from the app: `docker compose ps`, `docker compose logs livekit`. |
+| Not ready, log "rejected the credentials" | The app's `MEETY_LIVEKIT_API_KEY`/`SECRET` do not match LiveKit's keys (both come from `.env` in Compose; check the Kubernetes secret). |
+| App stops at startup naming a setting | Validation failed; the message names the key. For example the development LiveKit secret on a public address, a path in the LiveKit API URL, or `ws://` signaling with an `https` address. |
+| "The server is busy" | More meeting requests at once than the server takes (64), or LiveKit answers slowly; retry, check LiveKit's load and logs. |
 | Joining fails after a few seconds | Media ports do not reach the host, or LiveKit advertises the wrong address. `docker compose logs livekit \| grep 'removing participant without connection'` with `requestsReceived: 0` confirms it; check forwarding, firewall and `MEETY_RTC_NODE_IP`. |
 | Works from mobile data, not from the home LAN | The router does not support hairpin NAT: enable it, or use split DNS for all three names with LAN addresses (and `MEETY_RTC_NODE_IP` set to the LAN address for LAN-only use). |
 | Works at home, not from a company network | UDP is blocked there: the browser falls back to TCP 7881 or TURN over TLS on 443; check that both reach the host. |

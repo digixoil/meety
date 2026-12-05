@@ -198,6 +198,7 @@ You can stay in the meeting without the device and turn it on once allowed.
 | "Try again in N seconds." | Too many attempts from your network in a short time; wait and retry. |
 | "Too many wrong codes. Try again in 15 minutes." | The code for starting meetings was wrong too often; ask the host for it. |
 | "Too many meetings are running right now." | The server's limit of meetings at the same time is reached. |
+| "The server is busy. Try again in a moment." | Many people are starting or joining at the same moment; try again shortly. |
 | "Changes are accepted only from …" | Open Meety at exactly the address shown. |
 
 ## Privacy in short

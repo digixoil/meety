@@ -47,6 +47,12 @@ deploy/kubernetes/
 - **Network policies:**
   - LiveKit signaling and its management API accept connections only from the
     app and the ingress controller's namespace. Its media ports are open.
+  - The app's port 8080 accepts connections from anywhere in the cluster.
+    Since the pod network is a trusted proxy network
+    (`Meety__Proxy__TrustedNetworks__0`), any pod could claim a client
+    address and dodge the per-address limits. On a shared cluster, add a
+    `from:` with the ingress controller's namespace to the `meety` policy
+    and check that the kubelet's probes still pass.
   - The policies take effect only if the network plugin enforces them (k3s
     does by default).
 - **Pod Security:** the namespace enforces `privileged`, because the
@@ -259,7 +265,8 @@ real-device checks in `doc/manual-testing.md`).
 
 - One app replica and one LiveKit node. Several app replicas would need a
   shared key ring (ReadWriteMany volume or Secret) and a different approach
-  to rate limits.
+  to rate limits, the bound on requests in progress and the meeting cap,
+  which are all exact only within one instance.
 - TURN over TLS is wired for Traefik (the `IngressRouteTCP` component) and
   for an edge proxy (scenario B). Other controllers need their own TCP
   passthrough or SNI routing, or a separate IP address for TURN.

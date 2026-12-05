@@ -102,8 +102,8 @@ the server is reachable.
 
 ## CI
 
-Woodpecker runs `.woodpecker/ci.yaml` (gates for .NET and web, Compose
-validation, image dry-run build) on every push, pull request and tag, and
+Woodpecker runs `.woodpecker/ci.yaml` (gates for .NET and web, Compose and
+Kubernetes validation, image dry-run build) on every push, pull request and tag, and
 `.woodpecker/publish.yaml` after it on `main` (tag `dev`), on `feature/*`
 branches (tag `feature-<name>`: the branch name after `feature/`, lowercased,
 other characters than letters, digits, `.`, `_` and `-` replaced by `-`; for
@@ -114,8 +114,9 @@ when the branch is merged or dropped. Other branches get the gates but no
 image. The repository
 needs the secrets `digixoil_registry_username` and `digixoil_registry_password`,
 and for Docker Hub `dockerhub_username` and `dockerhub_token` (an access token
-with the "Read, Write, Delete" scope, which changing the overview needs). A
-manual run publishes only the Docker Hub overview. A failed overview update
-does not fail the release; the image copy does.
+with the "Read, Write, Delete" scope, which changing the overview needs), and
+for GitHub releases `meety_github_release_token`. A manual run publishes only
+the Docker Hub overview. A failed overview update or GitHub release does not
+fail the release; the image copy does.
 The scripts in `ci/` contain all logic, so another CI provider only needs to
 call them.

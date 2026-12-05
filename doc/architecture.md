@@ -107,12 +107,15 @@ Timeouts and the participant cap (10) are LiveKit settings
 One project organized by feature folder: `Hosting/` (settings, validation,
 security headers, container probe, log catalog), `Diagnostics/` (health,
 component identity), `Api/` (protections for every `/api` request, rate
-limits, creation code),
+limits, creation code, the bound on conference requests in progress),
 `Identity/` (display-name rules, protected cookie, endpoints),
-`Conferences/` (invitation keys, room names, endpoints) and `Media/` (the
-LiveKit boundary: room client and token issuer). Settings are bound from the `Meety` section
-(environment variables `Meety__*`) and validated at startup; the server refuses
-to start with a message naming each missing or invalid key (never its value).
+`Conferences/` (invitation keys, room names, the test meeting, the room
+creation coordinator, endpoints) and `Media/` (the LiveKit boundary: room
+client and token issuer). Endpoints only translate between HTTP and these
+parts; room creation for every path goes through the coordinator. Settings are
+bound from the `Meety` section (environment variables `Meety__*`), validated
+once at startup and used from that one copy; the server refuses to start with
+a message naming each missing or invalid key (never its value).
 
 ## Deployment shapes
 

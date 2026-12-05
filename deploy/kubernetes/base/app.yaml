@@ -76,7 +76,7 @@ spec:
             timeoutSeconds: 5
           # Readiness on /health/live, not /health/ready: with one replica, dropping the pod while
           # LiveKit is down would replace the app's own "media server unavailable" answers with a
-          # bare 503 from the ingress. Monitor /health/ready (LiveKit reachable) instead.
+          # bare 503 from the ingress. Monitor /health/ready (LiveKit accepts the credentials) instead.
           readinessProbe:
             httpGet: { path: /health/live, port: http }
             periodSeconds: 10
