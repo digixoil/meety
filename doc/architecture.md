@@ -291,12 +291,18 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   attached to one remote video (the tile focused in the page, also while the
   player is open; else the video shown before while it exists; else the first
   remote video) goes into the browser's player. Where the browser offers
-  `MediaStreamTrackProcessor`, `MediaStreamTrackGenerator` and `VideoFrame`,
-  the element plays one generated track for its whole life: frames of a clone
-  of the chosen remote track, cropped to 16:9 around the centre
-  (`floating/videoFeed.ts`), so the player never changes shape between
-  videos and portrait cameras are not stretched; switching videos swaps the
-  input only. The remote track is then observed through the SDK's element
+  `MediaStreamTrackProcessor`, `MediaStreamTrackGenerator`, `VideoFrame` and
+  `OffscreenCanvas`, the element plays one generated track for its whole
+  life: each frame of a clone of the chosen remote track is drawn into a
+  fixed 960×540 canvas, scaled to cover it around the centre
+  (`floating/videoFeed.ts`), and the canvas becomes the next frame. The
+  player's picture therefore never changes size or shape (Android resizes
+  its floating window when the video's shape changes), whichever video, at
+  whatever received quality, and portrait cameras are not stretched.
+  Drawing rather than narrowing the frame's visible area also handles
+  hardware-decoded frames (coded size larger than the picture) and frames
+  with a rotation; a frame that cannot be drawn is skipped, never shown
+  uncropped. Switching videos swaps the input only. The remote track is then observed through the SDK's element
   info interface with the player's window size (visible while in the player),
   so quality follows the player. Without those functions the remote track is
   attached directly: the element is 1×1 while closed (the SDK requests video

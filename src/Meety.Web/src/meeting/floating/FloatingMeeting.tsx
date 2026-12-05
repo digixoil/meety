@@ -3,7 +3,7 @@ import { CloseIcon, ReturnIcon } from '../Icons';
 import type { TileView } from '../layout';
 import { Tile } from '../MeetingParts';
 import type { MediaRef, MeetingSession, MeetingSnapshot, VideoPresentation } from '../session';
-import { croppedFeed, type CroppedFeed } from './videoFeed';
+import { canMakePicture, croppedFeed, type CroppedFeed } from './videoFeed';
 
 /** The meeting in the floating window (Document Picture-in-Picture, computers): the other
  * participants' tiles one below the other, all as wide as the window, and two small buttons that
@@ -190,8 +190,7 @@ function playerWindowOf(event: Event): PlayerWindow | null {
 }
 
 function canCrop(): boolean {
-  const apis = window as unknown as Record<string, unknown>;
-  return !!apis.MediaStreamTrackProcessor && !!apis.MediaStreamTrackGenerator && !!apis.VideoFrame;
+  return canMakePicture(window);
 }
 
 /** The player as a view of the remote video for the media server's quality selection: visible

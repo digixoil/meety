@@ -14,8 +14,9 @@ All notable changes are recorded here. The format follows
   itself when you switch away during a call. In browsers with only a video
   player for this (Chrome on Android, Safari) it shows one other
   participant's video: the one enlarged in the meeting, also when you enlarge
-  another while it is open (else the first), cut to the same wide shape for
-  every video, so a portrait phone camera is not stretched. Closing it does not
+  another while it is open (else the first), as one fixed wide picture for
+  every video, so a portrait phone camera is not stretched and the floating
+  window keeps its size. Closing it does not
   leave the meeting; it never turns on a device; sound stays in the meeting
   page. The button appears only where the browser offers it.
 

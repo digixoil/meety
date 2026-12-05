@@ -1,14 +1,19 @@
-/** The picture of the browser's floating player (video Picture-in-Picture): remote video cropped
- * around its middle to one shape (16:9), like the tiles of the floating window, so the player
- * keeps its shape when it moves to another participant's video or a phone turns, and a portrait
- * picture is not shown stretched. Cropping a frame only narrows its visible area (no drawing, no
- * re-encoding). One generated track for the player's whole life; switching videos changes only
- * what feeds it, so the open player is never disturbed.
+/** The picture of the browser's floating player (video Picture-in-Picture): remote video drawn
+ * into one fixed picture size (16:9), cropped around its middle, like the tiles of the floating
+ * window. The player's video never changes size or shape, whichever participant it shows, at
+ * whatever quality the video arrives, portrait or landscape, so the browser keeps the floating
+ * window's size (Android resizes the window when the video's shape changes) and a portrait
+ * picture is not stretched. One generated track for the player's whole life; switching videos
+ * changes only what feeds it, so the open player is never disturbed.
  *
- * Needs the Chromium frame APIs (MediaStreamTrackProcessor and MediaStreamTrackGenerator, also on
- * Android); elsewhere `croppedFeed` returns null and the player shows the video as it is. */
+ * Drawing (not narrowing the frame's visible area) also covers frames from hardware decoders,
+ * whose coded size is larger than the picture, and frames carrying a rotation, which drawing
+ * applies. Needs the Chromium frame APIs (MediaStreamTrackProcessor and
+ * MediaStreamTrackGenerator, also on Android) and OffscreenCanvas; elsewhere `croppedFeed`
+ * returns null and the player shows the video as it is. */
 
-export const floatingAspect = 16 / 9;
+/** The player's picture: 16:9, sharp enough for a floating window on a phone's screen. */
+export const floatingPicture = { width: 960, height: 540 } as const;
 
 export interface Rect {
   x: number;
@@ -17,16 +22,22 @@ export interface Rect {
   height: number;
 }
 
-/** The middle part of a `width`×`height` picture with the given aspect, on even pixel
- * positions and sizes (required for the usual 4:2:0 frames). */
-export function cropRect(width: number, height: number, aspect = floatingAspect): Rect {
-  const even = (value: number) => Math.floor(value / 2) * 2;
-  if (width / height > aspect) {
-    const cropWidth = Math.max(2, even(height * aspect));
-    return { x: even((width - cropWidth) / 2), y: 0, width: cropWidth, height: even(height) };
-  }
-  const cropHeight = Math.max(2, even(width / aspect));
-  return { x: 0, y: even((height - cropHeight) / 2), width: even(width), height: cropHeight };
+/** Where to draw a `width`×`height` picture so it covers the target with its middle, keeping
+ * its shape (the parts outside the target are cut off). */
+export function coverRect(
+  width: number,
+  height: number,
+  target: { width: number; height: number } = floatingPicture,
+): Rect {
+  const scale = Math.max(target.width / width, target.height / height);
+  const drawnWidth = width * scale;
+  const drawnHeight = height * scale;
+  return {
+    x: (target.width - drawnWidth) / 2,
+    y: (target.height - drawnHeight) / 2,
+    width: drawnWidth,
+    height: drawnHeight,
+  };
 }
 
 interface FrameReader {
@@ -42,6 +53,18 @@ interface FrameApis {
     writable: WritableStream<VideoFrame>;
   };
   VideoFrame: typeof VideoFrame;
+  OffscreenCanvas: typeof OffscreenCanvas;
+}
+
+/** Whether the browser can make the player's picture. */
+export function canMakePicture(win: Window = window): boolean {
+  const apis = win as unknown as Partial<FrameApis>;
+  return !!(
+    apis.MediaStreamTrackProcessor &&
+    apis.MediaStreamTrackGenerator &&
+    apis.VideoFrame &&
+    apis.OffscreenCanvas
+  );
 }
 
 export interface CroppedFeed {
@@ -53,16 +76,31 @@ export interface CroppedFeed {
 }
 
 export function croppedFeed(win: Window = window): CroppedFeed | null {
-  const apis = win as unknown as Partial<FrameApis>;
-  if (!apis.MediaStreamTrackProcessor || !apis.MediaStreamTrackGenerator || !apis.VideoFrame) {
-    return null;
-  }
-  const { MediaStreamTrackProcessor, VideoFrame: Frame } = apis as FrameApis;
+  if (!canMakePicture(win)) return null;
+  const apis = win as unknown as FrameApis;
+  const canvas = new apis.OffscreenCanvas(floatingPicture.width, floatingPicture.height);
+  const context = canvas.getContext('2d', { alpha: false });
+  if (!context) return null;
   const generator = new apis.MediaStreamTrackGenerator({ kind: 'video' });
   const writer = generator.writable.getWriter();
   let feeding = 0;
   let stopped = false;
   let input: { clone: MediaStreamTrack; reader: FrameReader } | null = null;
+  let last = 0;
+
+  /** The canvas as the next frame (the generator takes and closes it). Time stamps keep rising
+   * across switched videos. */
+  const send = async () => {
+    last = Math.max(last + 1, Math.round(performance.now() * 1000));
+    const output = new apis.VideoFrame(canvas, { timestamp: last });
+    try {
+      await writer.write(output);
+      return true;
+    } catch {
+      output.close();
+      return false;
+    }
+  };
 
   const release = () => {
     if (!input) return;
@@ -82,30 +120,25 @@ export function croppedFeed(win: Window = window): CroppedFeed | null {
       }
       const frame = result.value;
       if (result.done || !frame) return;
-      if (id !== feeding) {
-        frame.close();
-        return;
+      let drawn = false;
+      if (id === feeding && frame.displayWidth > 0 && frame.displayHeight > 0) {
+        try {
+          const area = coverRect(frame.displayWidth, frame.displayHeight);
+          context?.drawImage(frame, area.x, area.y, area.width, area.height);
+          drawn = true;
+        } catch {
+          // A frame that cannot be drawn is skipped: the last picture stays.
+        }
       }
-      let output: VideoFrame;
-      try {
-        const area = cropRect(frame.displayWidth, frame.displayHeight);
-        output = new Frame(frame, {
-          visibleRect: area,
-          displayWidth: area.width,
-          displayHeight: area.height,
-        });
-        frame.close();
-      } catch {
-        output = frame; // A frame that cannot be cropped is shown whole.
-      }
-      try {
-        await writer.write(output); // The generator takes and closes the frame.
-      } catch {
-        output.close();
-        return;
-      }
+      frame.close();
+      if (drawn && !(await send())) return;
     }
   }
+
+  // A dark first picture: the player has its size before the first frame of the video arrives.
+  context.fillStyle = '#14161c';
+  context.fillRect(0, 0, floatingPicture.width, floatingPicture.height);
+  void send();
 
   return {
     track: generator,
@@ -114,7 +147,7 @@ export function croppedFeed(win: Window = window): CroppedFeed | null {
       release();
       if (stopped || !source || source.readyState !== 'live') return;
       const clone = source.clone();
-      const reader = new MediaStreamTrackProcessor({ track: clone }).readable.getReader();
+      const reader = new apis.MediaStreamTrackProcessor({ track: clone }).readable.getReader();
       input = { clone, reader };
       void pump(feeding, reader);
     },

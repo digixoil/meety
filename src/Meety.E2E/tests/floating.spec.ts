@@ -34,6 +34,36 @@ async function openFloatingWindow(page: Page): Promise<Page> {
   return floating;
 }
 
+/** A phone's camera held upright: a drawn 360x640 picture; the microphone stays the simulated one. */
+const portraitCamera = () => {
+  const devices = navigator.mediaDevices;
+  const getUserMedia = devices.getUserMedia.bind(devices);
+  Object.defineProperty(devices, 'getUserMedia', {
+    configurable: true,
+    value: async (constraints?: MediaStreamConstraints) => {
+      if (!constraints?.video) return getUserMedia(constraints);
+      const canvas = document.createElement('canvas');
+      canvas.width = 360;
+      canvas.height = 640;
+      const context = canvas.getContext('2d') as CanvasRenderingContext2D;
+      setInterval(() => {
+        context.fillStyle = '#1d4ed8';
+        context.fillRect(0, 0, 360, 640);
+        context.fillStyle = '#fff';
+        context.fillText(String(performance.now()), 20, 40);
+      }, 100);
+      return canvas.captureStream(10);
+    },
+  });
+};
+
+/** The size of the browser's video player picture: always 960x540, whatever it shows. */
+async function expectPlayerPicture(player: import('@playwright/test').Locator) {
+  await expect
+    .poll(() => player.evaluate((element: HTMLVideoElement) => `${element.videoWidth}x${element.videoHeight}`))
+    .toBe('960x540');
+}
+
 test('Floating view: the other participants in a window on top; closing it does not leave', async ({ browser }) => {
   const { alice, bob } = await meetingWithBob(browser);
   const joinRequests: string[] = [];
@@ -117,28 +147,7 @@ test("Floating view without the window API: the browser's video player shows Bob
     () => {
       Reflect.deleteProperty(window, 'documentPictureInPicture');
     },
-    () => {
-      // A drawn 360x640 camera; the microphone stays the simulated one.
-      const devices = navigator.mediaDevices;
-      const getUserMedia = devices.getUserMedia.bind(devices);
-      Object.defineProperty(devices, 'getUserMedia', {
-        configurable: true,
-        value: async (constraints?: MediaStreamConstraints) => {
-          if (!constraints?.video) return getUserMedia(constraints);
-          const canvas = document.createElement('canvas');
-          canvas.width = 360;
-          canvas.height = 640;
-          const context = canvas.getContext('2d') as CanvasRenderingContext2D;
-          setInterval(() => {
-            context.fillStyle = '#1d4ed8';
-            context.fillRect(0, 0, 360, 640);
-            context.fillStyle = '#fff';
-            context.fillText(String(performance.now()), 20, 40);
-          }, 100);
-          return canvas.captureStream(10);
-        },
-      });
-    },
+    portraitCamera,
   );
   const pages = alice.context.pages().length;
 
@@ -154,10 +163,8 @@ test("Floating view without the window API: the browser's video player shows Bob
   expect(await shown()).toBe(true);
   const player = alice.page.locator('video.floating-source');
   await frames(player);
-  // Cropped to 16:9 from Bob's portrait camera (not stretched), so every video fills the player
-  // the same way.
-  const aspect = () => player.evaluate((element: HTMLVideoElement) => element.videoWidth / element.videoHeight);
-  await expect.poll(aspect).toBeCloseTo(16 / 9, 1);
+  // One fixed 16:9 picture, cut from Bob's portrait camera (not stretched).
+  await expectPlayerPicture(player);
   // The page keeps its tiles; no extra window.
   await expect(alice.page.getByRole('list', { name: 'Participants' })).toBeVisible();
   expect(alice.context.pages().length).toBe(pages);
@@ -237,7 +244,9 @@ test("Floating view without the window API: the video player follows the partici
   const { alice, bob } = await meetingWithBob(browser, () => {
     Reflect.deleteProperty(window, 'documentPictureInPicture');
   });
+  // Bob's camera is landscape, Cid's portrait (a phone held upright).
   const cid = await newVisitor(browser);
+  await cid.context.addInitScript(portraitCamera);
   await joinFromLink(cid.page, alice.page.url(), 'Cid');
   await enterMeeting(cid.page);
   await cid.page.getByRole('button', { name: 'Camera: off' }).click();
@@ -248,15 +257,27 @@ test("Floating view without the window API: the video player follows the partici
   await alice.page.getByRole('button', { name: 'Floating view' }).click();
   const player = alice.page.locator('video.floating-source');
   await frames(player);
-  const shownTrack = () =>
-    player.getAttribute('data-shows');
+  const shownTrack = () => player.getAttribute('data-shows');
   await expect.poll(shownTrack).toBe('Bob');
+  await expectPlayerPicture(player);
+  // From now on the player's picture must never change size (the browser would resize the
+  // floating window).
+  await player.evaluate((element: HTMLVideoElement) => {
+    (window as unknown as { resizes: number }).resizes = 0;
+    element.addEventListener('resize', () => (window as unknown as { resizes: number }).resizes++);
+  });
 
   // Maximizing Cid in the page moves the open player to Cid, without closing it.
   await alice.page.getByRole('button', { name: 'Focus Cid' }).click();
   await expect.poll(shownTrack).toBe('Cid');
   expect(await alice.page.evaluate(() => document.pictureInPictureElement?.classList.contains('floating-source'))).toBe(true);
   await frames(player);
+  // Same picture size for Cid's portrait video, and back to Bob: no resize at any point.
+  await expectPlayerPicture(player);
+  await alice.page.getByRole('button', { name: 'Focus Bob' }).click();
+  await expect.poll(shownTrack).toBe('Bob');
+  await frames(player);
+  expect(await alice.page.evaluate(() => (window as unknown as { resizes: number }).resizes)).toBe(0);
 
   await alice.context.close();
   await bob.context.close();

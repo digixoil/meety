@@ -3,6 +3,27 @@
 Problems met while building and running Meety, newest first: symptom, cause,
 fix, evidence. Read it before debugging something similar.
 
+## 2026-12-05 — Phone floating window changed size
+
+- **Symptom (owner, Android):** after the 16:9 crop, the floating player's
+  size and shape still varied; at times it grew to about 80% of the screen
+  width. On computers the window stayed consistent.
+- **Cause:** Android sizes the floating window from the video's shape and,
+  when that shape changes, recomputes it keeping about the same area (a
+  window that was tall becomes a wide one about 1.8 times as wide). The
+  cropped frames still changed: their size followed the received quality and
+  source (seen in the test: 360x202, then 640x360), and a frame that could
+  not be cropped was shown whole, in its own shape. Cropping by narrowing the
+  visible area is fragile on phones: hardware decoders deliver frames whose
+  coded size is larger than the picture, and frames may carry a rotation.
+- **Fix:** every frame is drawn into one fixed 960x540 canvas (cover, centred)
+  and the canvas is sent on; a frame that cannot be drawn is skipped; a first
+  dark picture gives the player its size at once.
+- **Evidence:** end-to-end tests: the player's picture is exactly 960x540 for
+  a portrait and a landscape camera and never fires `resize` across switches;
+  with the previous feed they fail (360x202, 640x360). The Android window
+  itself: owner check on the device (M10).
+
 ## 2026-12-05 — Phone floating player: stretched portrait video, enlarged tile ignored
 
 - **Symptom (owner, Android):** the video player showed a portrait camera
