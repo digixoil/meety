@@ -108,7 +108,8 @@ Kubernetes validation, image dry-run build) on every push, pull request and tag,
 `.woodpecker/publish.yaml` after it on `main` (tag `dev`), on `feature/*`
 branches (tag `feature-<name>`: the branch name after `feature/`, lowercased,
 other characters than letters, digits, `.`, `_` and `-` replaced by `-`; for
-example `feature/pip` publishes `feature-pip`) and on `v*` tags (release
+example `feature/pip` publishes `feature-pip`), on `fix/*` branches the same
+way (`fix/turn-relay-scope` publishes `fix-turn-relay-scope`) and on `v*` tags (release
 tags). Branch images go to the project registry only, never to Docker Hub;
 each push moves its branch's tag. Delete a branch's tag from the registry
 when the branch is merged or dropped. Other branches get the gates but no

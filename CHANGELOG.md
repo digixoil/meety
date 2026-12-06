@@ -33,6 +33,8 @@ All notable changes are recorded here. The format follows
   fails on a left-over placeholder.
 - `verify.sh` (Kubernetes) notes when the host names resolve to different
   addresses.
+- CI publishes `fix/*` branches as `fix-<name>` images (project registry
+  only), like `feature/*` branches.
 
 ### Fixed
 
