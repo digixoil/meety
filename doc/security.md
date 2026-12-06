@@ -40,6 +40,7 @@ Threats and mitigations:
 | Name spoofing or markup injection | names normalized, invisible and direction-override characters rejected, rendered as text | name tests |
 | Silent camera or microphone use | no media API before an explicit action; tracks stopped when off or leaving; turning a device off works at once, also while reconnecting; a device that finishes starting after leaving is released, never published; no automatic move to another device when one stops; the "muted" note does not listen to the microphone | end-to-end tests with call instrumentation; session unit tests |
 | Flooding: meetings, lookups, joins, name changes | per-address rate limits, active-meeting cap (exact for simultaneous starts), optional code to start meetings | abuse tests |
+| Using the TURN relay to reach other hosts | TURN relays only to LiveKit's media ports on the server's own address (`set-turn-scope.sh`); without that scope it relays nothing; no TCP relays; 12 relays per participant | relay-scope check with a control that detects an open relay; media over TURN/UDP and TURN/TLS in real browsers (`ci/turn-check.sh`) |
 | Eavesdropping on the network | HTTPS/WSS (HSTS; the server refuses to start with plain HTTP/WS public addresses other than this computer), WebRTC DTLS-SRTP, TURN over TLS | validation tests, deployment checks |
 | Secrets, names or links in logs | no request scopes in logs, no response bodies from LiveKit, log-safety tests; LiveKit sees only hashed room names | log-safety tests, stack log scans |
 | Clickjacking, injected scripts | CSP without third-party origins, `frame-ancestors 'none'`, no inline scripts | header tests |
@@ -57,6 +58,10 @@ Accepted risks (documented, not mitigated in this version):
 - **Display names are not identities**: two people can use the same name.
 - **The LiveKit secret is in the containers' environment**, and the cookie key
   ring is unencrypted on its volume: protect the host, `.env` and backups.
+- **TURN credentials outlive a meeting**: LiveKit checks their 5-minute
+  validity only when a relay is opened, and an open relay keeps working after
+  the participant leaves. Within the scope this reaches only LiveKit's media
+  ports, which still need a valid join.
 - **Metadata**: the server, proxy and LiveKit see IP addresses and meeting
   timing.
 

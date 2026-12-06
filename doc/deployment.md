@@ -219,6 +219,7 @@ share a Docker network with the stack (default `frontend`). Adjust
 ```sh
 cp presets/server-edge.env.example .env && chmod 600 .env
 # edit .env: domains, MEETY_VERSION, MEETY_LIVEKIT_API_KEY / _SECRET, MEETY_CREATION_CODE
+./set-turn-scope.sh <public IPv4 address>   # TURN relays only to LiveKit
 docker compose pull
 docker compose up -d --wait
 ./verify.sh
@@ -244,10 +245,30 @@ rate limits.
 ```sh
 cp presets/server-standalone.env.example .env && chmod 600 .env
 # edit .env: domains, MEETY_ACME_EMAIL, MEETY_VERSION, LiveKit credentials, MEETY_CREATION_CODE
+./set-turn-scope.sh <public IPv4 address>   # TURN relays only to LiveKit
 docker compose pull
 docker compose up -d --wait
 ./verify.sh
 ```
+
+### TURN relay scope
+
+The presets enable LiveKit's embedded TURN, which helps browsers on networks
+that block direct media. Everyone in a meeting gets TURN credentials, so TURN
+must not relay anywhere else: `./set-turn-scope.sh <address>` limits relays to
+LiveKit's media ports at the server's public IPv4 address (in `.env`, applied
+by `docker compose up -d --wait`). Until it has run, TURN relays nothing;
+direct media still works.
+
+- The address must be fixed. When it changes, run the script again; with a
+  dynamic address and no way to rerun it, set `MEETY_TURN_ENABLED=false`.
+- Relays reach LiveKit through that address from inside the server, so the
+  host (or the router, when the address is the router's) must hairpin it, as
+  for LAN devices.
+- Kubernetes: put the output of `./set-turn-scope.sh --print <address>` into
+  the `turn:` section of `livekit.yaml`.
+- Check: `ci/turn-check.sh` in the repository tests the relay scope and media
+  over TURN on a local machine.
 
 ### Before sharing the address
 

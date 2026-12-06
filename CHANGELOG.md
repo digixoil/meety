@@ -6,6 +6,24 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- LiveKit's embedded TURN relayed to any public address: anyone in a meeting
+  receives TURN credentials and could use the server as a relay (the relay
+  also kept working after the credentials expired). TURN now relays only to
+  LiveKit's media ports at the server's own address. **Servers with TURN
+  enabled must set the scope**, or TURN relays nothing after the upgrade
+  (direct media is not affected):
+  - Compose: `./set-turn-scope.sh <public IPv4 address>`, then
+    `docker compose up -d --wait`.
+  - Kubernetes: add the lines from
+    `deploy/compose/set-turn-scope.sh --print <address>` to the `turn:` section
+    of `livekit.yaml`.
+
+  The address must be fixed; with a changing address, disable TURN.
+  `ci/turn-check.sh` tests the scope (with a control that must detect an open
+  relay) and real media over TURN/UDP and TURN/TLS.
+
 ### Changed
 
 - Kubernetes example: the app's port 8080 now accepts connections only from

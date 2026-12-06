@@ -27,6 +27,14 @@ for example in "$compose_dir/.env.example" "$compose_dir"/presets/*.env.example;
   fi
 done
 
+# TURN is scoped to LiveKit: without set-turn-scope.sh, every peer is denied.
+if (cd "$compose_dir" && docker compose --env-file "$work/server-edge.env.example" config) | grep -q 'deny_peer_cidrs: \["0.0.0.0/0", "::/0"\]'; then
+  echo "ok    TURN denies every peer until its scope is set"
+else
+  echo "FAIL  TURN peer scope missing from the rendered LiveKit configuration"
+  failed=1
+fi
+
 # A missing secret must stop compose with a clear error.
 sed -e 's/^MEETY_LIVEKIT_API_SECRET=.*$/MEETY_LIVEKIT_API_SECRET=/' "$compose_dir/presets/local-full.env.example" > "$work/missing.env"
 if (cd "$compose_dir" && docker compose --env-file "$work/missing.env" config -q 2>/dev/null); then

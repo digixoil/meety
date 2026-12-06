@@ -29,3 +29,9 @@ turn:
   udp_port: 3478
   tls_port: 5349
   external_tls: true
+  # Relay only to LiveKit itself: anyone in a meeting gets TURN credentials, and without these
+  # lists they could relay to any public address. Replace both lines with the output of
+  #   deploy/compose/set-turn-scope.sh --print <the node's public IPv4 address>
+  # As written, every peer is denied and TURN relays nothing.
+  deny_peer_cidrs: ["0.0.0.0/0", "::/0"]
+  allow_restricted_peer_cidrs: []

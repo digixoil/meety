@@ -36,6 +36,7 @@ the server is reachable.
 | Fix formatting | `cd src && dotnet format Meety.slnx`; `cd src/Meety.Web && npm run format` |
 | Validate Compose files | `sh ci/compose-check.sh` |
 | Validate the Kubernetes example | `sh ci/kubernetes-check.sh` (needs kubectl and kubeconform, or the `alpine/k8s` image) |
+| TURN relay scope and media over TURN | `ci/turn-check.sh` (Docker; the browser part needs host port 443 free) |
 | Build the image | `docker build -t meety:local .` |
 | Full stack from source | see [deployment.md](deployment.md#local-full-stack) |
 

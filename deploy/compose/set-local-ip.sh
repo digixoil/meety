@@ -9,11 +9,17 @@
 # Usage (from deploy/compose, after copying a local preset to .env):
 #   ./set-local-ip.sh              detect the address
 #   ./set-local-ip.sh 192.168.1.20 use this address
+#   ./set-local-ip.sh --print      only print the detected address
 # Then: docker compose up -d --wait   (restarts LiveKit with the new address)
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
-[ -f .env ] || { echo "no .env here: copy a preset first (cp presets/local-full.env.example .env)" >&2; exit 1; }
+print_only=false
+if [ "${1:-}" = "--print" ]; then
+  print_only=true
+  shift
+fi
+[ "$print_only" = true ] || [ -f .env ] || { echo "no .env here: copy a preset first (cp presets/local-full.env.example .env)" >&2; exit 1; }
 
 detect() {
   # WSL with Docker Desktop: ports are published on Windows, so use the Windows LAN address.
@@ -38,6 +44,10 @@ address="${1:-$(detect)}"
 if [[ ! "$address" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || [[ "$address" == 127.* ]]; then
   echo "could not determine a LAN IPv4 address (got '${address}'); pass it explicitly: ./set-local-ip.sh <address>" >&2
   exit 1
+fi
+if [ "$print_only" = true ]; then
+  echo "$address"
+  exit 0
 fi
 
 set_value() {
