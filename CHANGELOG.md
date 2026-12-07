@@ -6,6 +6,20 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-07
+
+TURN security documented, with optional hardened TURN; a clean stop on
+refused settings; a narrower network policy in the Kubernetes example.
+
+Upgrading: set `MEETY_VERSION=0.1.7` (Kubernetes: `newTag` in the overlay);
+also on Docker Hub as `docker.io/russlank/meety:0.1.7`. No new required
+settings, and TURN behaves as before: the image does not change LiveKit's
+configuration. Choose the TURN level once (standard, hardened or off,
+[deployment.md](doc/deployment.md#turn-security)); copy the new
+`set-turn-scope.sh` and `verify.sh` from `deploy/compose/` for hardened TURN
+and its check. Kubernetes overlays must set the ingress controller's namespace
+in the new `meety` network policy patch (see Changed).
+
 ### Security
 
 - TURN security is documented and can be hardened. LiveKit's embedded TURN
@@ -43,6 +57,38 @@ All notable changes are recorded here. The format follows
 - Refused settings now stop the server with exit code 2 and one log line
   naming the settings (event 1002), instead of an unhandled exception that
   crashed the runtime (exit code 139 in the container).
+
+### Known limitations
+
+- Anyone with a link can join while the meeting exists: no host, waiting room
+  or removal of participants. The test meeting's link does not expire while
+  it is set.
+- No end-to-end encryption: the media server can read the media it forwards.
+- One app instance per deployment: rate limits, the bound on requests in
+  progress and the meeting cap are exact only within one instance.
+- Readiness proves that LiveKit's room API accepts the credentials, not that
+  media or TURN reach visitors; `verify.sh` and real calls check those.
+- A meeting whose creation answer was lost and that LiveKit creates later
+  stays empty and counts against the meeting cap until LiveKit removes it
+  (empty timeout, 5 minutes by default).
+- Standard TURN (the default) lets anyone in a meeting relay UDP from the
+  server to any public address; hardened TURN needs the server's address
+  (renewed by a schedule when it changes) and has no automation on Kubernetes
+  ([security.md](doc/security.md#turn)). TURN is verified in isolated tests
+  and on one real server, not yet across NAT types, mobile networks, Firefox
+  and Safari.
+- Floating view: the window with the participants needs Chrome or Edge on a
+  computer; elsewhere the browser's video player shows only the Meety sign.
+  On one Samsung phone the player showed black (a fix is included; not yet
+  confirmed on that phone). Not yet tested on iOS Safari.
+- Not yet checked on real devices: a device that stops by itself and the
+  pre-join prompts on Safari and Firefox ([manual-testing.md](doc/manual-testing.md),
+  M7, M9). Not yet tested: iOS Safari in the release checklist, and a network
+  that blocks UDP.
+- Bandwidth figures in the documentation are estimates; no load test yet.
+- Two people joining the last free place within about 3 seconds can both
+  pass the "meeting full" check; the second is then refused by LiveKit with a
+  general message.
 
 ## [0.1.6] - 2026-12-05
 
