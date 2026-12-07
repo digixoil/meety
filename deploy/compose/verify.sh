@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks a running Meety stack from the host it runs on: containers, DNS, certificates, readiness,
-# version, security headers, signaling, the media address LiveKit advertises, media ports and an
+# version, security headers, signaling, the media address LiveKit advertises, media ports, TURN
+# security (off, standard or hardened, and whether hardened matches the address) and an
 # API flow (name, start, join, cross-site refusal). Reads the addresses from .env; never prints
 # secrets. Prints PASS/FAIL/WARN/SKIP per check; exit code 0 only without FAIL.
 #
@@ -167,6 +168,43 @@ else
   skip "media ports (no ss on this host; with Docker Desktop the ports live in its VM)"
 fi
 echo "      (router forwarding cannot be seen from here: doc/manual-testing.md)"
+
+echo "== TURN security (doc/security.md, TURN)"
+# The configuration LiveKit runs with, not .env (which may have changed since).
+running="$(docker inspect "$(docker compose ps -q livekit 2>/dev/null)" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null)"
+turn_running="$(printf '%s\n' "$running" | awk '/^turn:/ {t = 1; next} /^[^ ]/ {t = 0} t')"
+running_value() { printf '%s\n' "$1" | sed -n "s/^ *$2: *//p" | head -1; }
+deny="$(running_value "$turn_running" deny_peer_cidrs)"
+allow="$(running_value "$turn_running" allow_restricted_peer_cidrs)"
+external="$(printf '%s\n' "$running" | awk '/^rtc:/ {t = 1; next} /^[^ ]/ {t = 0} t' | sed -n 's/^ *use_external_ip: *//p' | head -1)"
+if [ -z "$running" ]; then
+  skip "TURN security (LiveKit container not found)"
+elif [ "$(running_value "$turn_running" enabled)" != true ]; then
+  pass "TURN off"
+elif { [ -z "$deny" ] || [ "$deny" = "[]" ]; } && [[ "$node_ip" =~ $private ]]; then
+  warn "standard TURN cannot reach LiveKit at the private address $node_ip: use hardened TURN (./set-turn-scope.sh $node_ip) or turn TURN off"
+elif [ -z "$deny" ] || [ "$deny" = "[]" ]; then
+  warn "standard TURN: anyone in a meeting can relay UDP from this server to any public address (optional: hardened TURN with ./set-turn-scope.sh)"
+elif [ "$deny" = '["0.0.0.0/0", "::/0"]' ]; then
+  warn "TURN relays nothing (every peer denied)"
+elif [ -n "$node_ip" ] && [ -x ./set-turn-scope.sh ] && expected="$(./set-turn-scope.sh --print "$node_ip" 2>/dev/null)" \
+  && [ "$deny" = "$(running_value "$expected" deny_peer_cidrs)" ] && [ "$allow" = "$(running_value "$expected" allow_restricted_peer_cidrs)" ] \
+  && [ "$external" = false ]; then
+  pass "hardened TURN: relays only to LiveKit at $node_ip"
+  # A public media address can change (dynamic address): compare it with what STUN reports now.
+  if ! [[ "$node_ip" =~ $private ]] && current="$(./set-turn-scope.sh --print --discover 2>/dev/null)"; then
+    current="$(running_value "$current" node_ip)"
+    if [ "$current" != "$node_ip" ]; then
+      warn "this host's public address is now $current, LiveKit still uses $node_ip: ./set-turn-scope.sh --discover --apply"
+    fi
+  fi
+else
+  fail "hardened TURN does not match the advertised address ${node_ip:-?}: ./set-turn-scope.sh <address> (or --discover) --apply"
+fi
+env_deny="$(env_value MEETY_TURN_DENY_PEER_CIDRS | sed -E "s/^'(.*)'$/\1/")"
+if [ -n "$running" ] && [ "${env_deny:-[]}" != "${deny:-[]}" ]; then
+  warn "TURN peer lists in .env differ from the running LiveKit: docker compose up -d --wait"
+fi
 
 echo "== API flow (start and join a short-lived meeting)"
 jar="$(mktemp)"

@@ -40,7 +40,7 @@ Threats and mitigations:
 | Name spoofing or markup injection | names normalized, invisible and direction-override characters rejected, rendered as text | name tests |
 | Silent camera or microphone use | no media API before an explicit action; tracks stopped when off or leaving; turning a device off works at once, also while reconnecting; a device that finishes starting after leaving is released, never published; no automatic move to another device when one stops; the "muted" note does not listen to the microphone | end-to-end tests with call instrumentation; session unit tests |
 | Flooding: meetings, lookups, joins, name changes | per-address rate limits, active-meeting cap (exact for simultaneous starts), optional code to start meetings | abuse tests |
-| Using the TURN relay to reach other hosts | TURN relays only to LiveKit's media ports on the server's own address (`set-turn-scope.sh`); without that scope it relays nothing; no TCP relays; 12 relays per participant | relay-scope check with a control that detects an open relay; media over TURN/UDP and TURN/TLS in real browsers (`ci/turn-check.sh`) |
+| Using the TURN relay to reach other hosts | standard TURN (default): LiveKit's built-in rules (no private addresses, LiveKit's own address only on its media ports, no TCP relays, 12 relays per participant), but other public addresses are reachable; hardened TURN (`set-turn-scope.sh`): only LiveKit's media ports at the server's address; TURN can be turned off ([TURN](#turn)) | relay checks for both levels, with standard as the control that shows the exposure; media over TURN/UDP and TURN/TLS in real browsers (`ci/turn-check.sh`) |
 | Eavesdropping on the network | HTTPS/WSS (HSTS; the server refuses to start with plain HTTP/WS public addresses other than this computer), WebRTC DTLS-SRTP, TURN over TLS | validation tests, deployment checks |
 | Secrets, names or links in logs | no request scopes in logs, no response bodies from LiveKit, log-safety tests; LiveKit sees only hashed room names | log-safety tests, stack log scans |
 | Clickjacking, injected scripts | CSP without third-party origins, `frame-ancestors 'none'`, no inline scripts | header tests |
@@ -58,9 +58,11 @@ Accepted risks (documented, not mitigated in this version):
 - **Display names are not identities**: two people can use the same name.
 - **The LiveKit secret is in the containers' environment**, and the cookie key
   ring is unencrypted on its volume: protect the host, `.env` and backups.
+- **Standard TURN relays to the internet** for anyone who can join a meeting
+  ([TURN](#turn)); hardened TURN or TURN off avoids it.
 - **TURN credentials outlive a meeting**: LiveKit checks their 5-minute
   validity only when a relay is opened, and an open relay keeps working after
-  the participant leaves. Within the scope this reaches only LiveKit's media
+  the participant leaves. With hardened TURN this reaches only LiveKit's media
   ports, which still need a valid join.
 - **Metadata**: the server, proxy and LiveKit see IP addresses and meeting
   timing.
@@ -126,6 +128,43 @@ are in memory and per app instance; the active-meeting cap counts every room
 in LiveKit and serializes the starts of this instance. The code is compared in constant time and
 never logged. **Set a code on any server reachable from the internet** until
 you are comfortable with anonymous meeting creation.
+
+## TURN
+
+LiveKit's embedded TURN relays media for browsers that cannot reach the media
+ports directly. Every participant receives TURN credentials, so anyone with a
+meeting link can open relays. What a relay may reach depends on the level
+chosen for the deployment ([deployment.md](deployment.md#turn-security)):
+
+| | Standard (default) | Hardened | Off |
+| --- | --- | --- | --- |
+| Third-party public addresses | **reachable** (UDP, any port) | refused | no relays |
+| Private addresses | refused | refused (the server's own LAN address allowed when it is the media address) | no relays |
+| LiveKit itself | its media ports only (at a public address; not at a private one) | its media ports only | no relays |
+| After the credentials expire | existing relays continue and can add destinations | the same, within the scope | - |
+| Needs | nothing | the server's address in `.env` (fixed, or discovered and renewed by `set-turn-scope.sh --discover --apply`) | - |
+
+Standard TURN lets a participant use the server to send UDP traffic to other
+hosts, from the server's address, during and after the meeting. Starting a
+meeting can be limited with a creation code; joining cannot. Prefer hardened
+TURN where the server's address can be managed, or turn TURN off when no
+participant needs it.
+
+Hardened TURN, verified in isolated tests (`ci/turn-check.sh`): relays to other
+public and private addresses are refused, LiveKit's other ports receive
+nothing, and audio and video work over TURN/UDP and TURN/TLS. Limits:
+
+- After the server's address changes and before the scope is renewed, TURN
+  refuses the new address and can still reach the old one, on LiveKit's media
+  ports only. Renewing (`--discover --apply`) closes this; a schedule bounds
+  the time.
+- Discovery trusts the answer of public STUN servers (the same ones LiveKit
+  uses); it refuses to write when they disagree or report a private address.
+- One IPv4 media address per server; IPv6 relays are denied.
+- Relays are limited per participant (12), not in total: many participants can
+  hold many relay ports (30000-40000).
+- It is configuration of the official LiveKit server, not a change to it;
+  real networks (other NATs, browsers, mobile) are verified by manual tests.
 
 ## Containers
 

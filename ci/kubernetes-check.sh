@@ -80,12 +80,4 @@ for key in tcp_port udp_port; do
   fi
 done
 
-# TURN must stay scoped to LiveKit (an unscoped embedded TURN relays to any public address).
-if grep -q '^  deny_peer_cidrs: ' "$overlay/livekit.yaml.example"; then
-  echo "ok    TURN peer scope present in livekit.yaml.example"
-else
-  echo "FAIL  livekit.yaml.example has no turn.deny_peer_cidrs"
-  failed=1
-fi
-
 exit "$failed"

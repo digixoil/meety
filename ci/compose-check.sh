@@ -27,11 +27,11 @@ for example in "$compose_dir/.env.example" "$compose_dir"/presets/*.env.example;
   fi
 done
 
-# TURN is scoped to LiveKit: without set-turn-scope.sh, every peer is denied.
-if (cd "$compose_dir" && docker compose --env-file "$work/server-edge.env.example" config) | grep -q 'deny_peer_cidrs: \["0.0.0.0/0", "::/0"\]'; then
-  echo "ok    TURN denies every peer until its scope is set"
+# Standard TURN by default: no peer lists, LiveKit's built-in rules (hardened TURN: set-turn-scope.sh).
+if (cd "$compose_dir" && docker compose --env-file "$work/server-edge.env.example" config) | grep -q 'deny_peer_cidrs: \[\]'; then
+  echo "ok    TURN standard by default (no peer lists)"
 else
-  echo "FAIL  TURN peer scope missing from the rendered LiveKit configuration"
+  echo "FAIL  the rendered LiveKit configuration does not default to standard TURN"
   failed=1
 fi
 

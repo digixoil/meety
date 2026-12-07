@@ -47,6 +47,15 @@ steps:
     commands:
       - sh ci/compose-check.sh
 
+  # Hardened TURN generator (no Docker); the relay and browser parts of ci/turn-check.sh need a
+  # Docker daemon and run on a developer machine before releases.
+  turn-scope:
+    image: python:3.15.2-alpine3.24
+    depends_on: []
+    commands:
+      - apk add --no-cache bash >/dev/null
+      - bash ci/turn-check.sh generator
+
   kubernetes:
     image: alpine/k8s:1.35.0
     depends_on: []
@@ -55,7 +64,7 @@ steps:
 
   image-build:
     image: woodpeckerci/plugin-docker-buildx:6.1.2
-    depends_on: [dotnet, web, compose, kubernetes]
+    depends_on: [dotnet, web, compose, turn-scope, kubernetes]
     settings:
       dry_run: true
       repo: registry.digixoil.se/meety

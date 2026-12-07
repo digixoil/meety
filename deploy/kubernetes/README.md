@@ -147,6 +147,16 @@ Then let the `livekit` network policy admit that traffic on port 5349: add an
 `ipBlock` for the address it arrives from (through a NodePort usually a node
 address, not the edge's) to the policy's first rule.
 
+TURN in `livekit.yaml` is off in the example; enabled as written it is
+standard TURN, with LiveKit's built-in rules, which let anyone in a meeting
+relay to any public address. Hardened TURN (relays only to LiveKit) takes the
+lines printed by `deploy/compose/set-turn-scope.sh --print <node address>`
+(or `--print --discover`): `rtc.node_ip`, `rtc.use_external_ip: false` and
+the TURN peer lists. Apply the Secret and recreate the LiveKit pod; when the
+address changes, do it again. See
+[security.md](../../doc/security.md#turn) and
+[deployment.md](../../doc/deployment.md#turn-security).
+
 ## Client addresses
 
 Meety counts its rate limits and failed creation codes per visitor address,

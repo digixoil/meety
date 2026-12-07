@@ -219,7 +219,6 @@ share a Docker network with the stack (default `frontend`). Adjust
 ```sh
 cp presets/server-edge.env.example .env && chmod 600 .env
 # edit .env: domains, MEETY_VERSION, MEETY_LIVEKIT_API_KEY / _SECRET, MEETY_CREATION_CODE
-./set-turn-scope.sh <public IPv4 address>   # TURN relays only to LiveKit
 docker compose pull
 docker compose up -d --wait
 ./verify.sh
@@ -245,33 +244,72 @@ rate limits.
 ```sh
 cp presets/server-standalone.env.example .env && chmod 600 .env
 # edit .env: domains, MEETY_ACME_EMAIL, MEETY_VERSION, LiveKit credentials, MEETY_CREATION_CODE
-./set-turn-scope.sh <public IPv4 address>   # TURN relays only to LiveKit
 docker compose pull
 docker compose up -d --wait
 ./verify.sh
 ```
 
-### TURN relay scope
+### TURN security
 
-The presets enable LiveKit's embedded TURN, which helps browsers on networks
-that block direct media. Everyone in a meeting gets TURN credentials, so TURN
-must not relay anywhere else: `./set-turn-scope.sh <address>` limits relays to
-LiveKit's media ports at the server's public IPv4 address (in `.env`, applied
-by `docker compose up -d --wait`). Until it has run, TURN relays nothing;
-direct media still works.
+The server presets enable LiveKit's embedded TURN, which helps browsers on
+networks that block direct media (UDP 3478, and TLS on `turn.<domain>:443`).
+Everyone in a meeting receives TURN credentials. Choose one of three levels:
 
-- The address must be fixed. When it changes, run the script again; with a
-  dynamic address and no way to rerun it, set `MEETY_TURN_ENABLED=false`.
-- Relays reach LiveKit through that address from inside the server, so the
-  host (or the router, when the address is the router's) must hairpin it, as
-  for LAN devices.
-- Kubernetes: put the output of `./set-turn-scope.sh --print <address>` into
-  the `turn:` section of `livekit.yaml`.
-- Check: `ci/turn-check.sh` in the repository tests the relay scope and media
-  over TURN on a local machine.
+| Level | Setting | What TURN can reach |
+| --- | --- | --- |
+| Off | `MEETY_TURN_ENABLED=false` | nothing; a few restrictive networks cannot connect |
+| Standard (default) | nothing to set | LiveKit's built-in rules: no private addresses, LiveKit's own address only on its media ports, but **any other public address**, also after the meeting |
+| Hardened | `./set-turn-scope.sh` | only LiveKit's media ports at this server's address |
+
+With standard TURN, anyone who can join a meeting (anyone with a link) can
+use the server to send UDP traffic to other hosts on the internet, from the
+server's address ([security.md](security.md#turn)). Hardened TURN removes
+that; it needs the server's media address, which the script writes to `.env`
+together with the peer lists, so what LiveKit advertises and what TURN allows
+cannot drift apart:
+
+```sh
+./set-turn-scope.sh 203.0.113.10        # fixed public address (or the LAN address of a LAN-only server)
+./set-turn-scope.sh --discover          # the public address, found the way LiveKit finds it (STUN)
+docker compose up -d --wait             # applies it (recreates LiveKit; ends active meetings)
+./verify.sh                             # "hardened TURN: relays only to LiveKit at ..."
+```
+
+- **Changing public address** (home connection, router restart): run
+  `./set-turn-scope.sh --discover --apply` on a schedule, for example every
+  5 minutes from cron:
+  `*/5 * * * * cd /path/to/deploy/compose && ./set-turn-scope.sh --discover --apply >>turn-scope.log 2>&1`.
+  It does nothing while the address is unchanged; after a change it updates
+  `.env` and recreates LiveKit (meetings on the old address had stopped
+  working anyway). When discovery fails or reports no public address of its
+  own (carrier-grade NAT), it changes nothing and exits with 3. Until it
+  runs after a change, TURN refuses the new address and can still reach the
+  old one, but only on LiveKit's media ports.
+- **LAN-only server:** standard TURN cannot reach LiveKit at a private
+  address (LiveKit refuses private peers), so TURN only helps there in
+  hardened mode: `./set-turn-scope.sh <LAN address>`.
+- **Relays reach LiveKit through its advertised address** from inside the
+  server, so the host or the router must hairpin that address (as for LAN
+  devices).
+- **Back to standard:** remove the two `MEETY_TURN_*_PEER_CIDRS` lines from
+  `.env`, restore the preset's media address settings (public server:
+  `MEETY_RTC_USE_EXTERNAL_IP=true` and an empty `MEETY_RTC_NODE_IP`), then
+  `docker compose up -d --wait`.
+- **Kubernetes:** `./set-turn-scope.sh --print <address>` (or
+  `--print --discover`) prints `rtc.node_ip`, `rtc.use_external_ip: false`
+  and the peer lists for `livekit.yaml`; apply the Secret and recreate the
+  LiveKit pod. A changing address needs the same steps again; there is no
+  automation for it.
+- **Upgrading Meety does not change TURN.** The TURN level is part of
+  LiveKit's configuration (`.env` and `compose.yaml`, or `livekit.yaml`), not
+  of the Meety image: pulling a new image leaves it as it was.
+- `ci/turn-check.sh` in the repository tests both levels: what TURN relays
+  to, and audio and video over TURN/UDP and TURN/TLS in real browsers.
 
 ### Before sharing the address
 
+- Choose the TURN level ([TURN security](#turn-security)): standard
+  (default), hardened or off.
 - Set `MEETY_CREATION_CODE` (8 or more characters): starting a meeting then
   needs the code; joining with a link does not. Without it, anyone who finds
   the address can start meetings
@@ -296,6 +334,7 @@ its output can be shared.
 | web app and signaling | ready (LiveKit accepts the app's credentials), version, HSTS, Content-Security-Policy, signaling answers `OK`, the LiveKit management API is not reachable through the signaling address (HTTPS setups) |
 | proxy trust | `MEETY_TRUSTED_PROXY_NETWORK` is the subnet of the proxy network (with Traefik); otherwise a warning with the value to set |
 | LiveKit media address and ports | the address LiveKit gives browsers is reachable (public for servers), the media ports listen |
+| TURN security | the TURN level LiveKit runs with: off or hardened matching the advertised address pass; standard warns (relays to any public address); hardened for another address fails; a public address that STUN now reports differently warns |
 | API flow | set a name, a wrong creation code is refused, start a meeting, join it, a request from another site is refused |
 
 With a creation code set, each run uses one of the host's 5 wrong-code
@@ -335,6 +374,7 @@ covered by [manual-testing.md](manual-testing.md).
 | "The server is busy" | More meeting requests at once than the server takes (64), or LiveKit answers slowly; retry, check LiveKit's load and logs. |
 | Joining fails after a few seconds | Media ports do not reach the host, or LiveKit advertises the wrong address. `docker compose logs livekit \| grep 'removing participant without connection'` with `requestsReceived: 0` confirms it; check forwarding, firewall and `MEETY_RTC_NODE_IP`. |
 | Works from mobile data, not from the home LAN | The router does not support hairpin NAT: enable it, or use split DNS for all three names with LAN addresses (and `MEETY_RTC_NODE_IP` set to the LAN address for LAN-only use). |
+| Hardened TURN: media fails after the public address changed | `./verify.sh` warns "this host's public address is now ...": `./set-turn-scope.sh --discover --apply` (or the new fixed address), and schedule it. |
 | Works at home, not from a company network | UDP is blocked there: the browser falls back to TCP 7881 or TURN over TLS on 443; check that both reach the host. |
 | "Access to your camera was blocked" | The browser or the phone's system settings deny the site; see the [user guide](user-guide.md#camera-or-microphone-blocked). |
 | No sound until clicked | The browser blocked autoplay: use "Turn on sound". |
