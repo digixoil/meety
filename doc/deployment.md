@@ -298,8 +298,10 @@ docker compose up -d --wait             # applies it (recreates LiveKit; ends ac
 - **Kubernetes:** `./set-turn-scope.sh --print <address>` (or
   `--print --discover`) prints `rtc.node_ip`, `rtc.use_external_ip: false`
   and the peer lists for `livekit.yaml`; apply the Secret and recreate the
-  LiveKit pod. A changing address needs the same steps again; there is no
-  automation for it.
+  LiveKit pod (`kubectl apply -k .` does both with the example's generators;
+  with a secrets tool, restart it yourself). LiveKit's log no longer says
+  "found external IP via STUN" once the lines are in use. A changing address
+  needs the same steps again; there is no automation for it.
 - **Upgrading Meety does not change TURN.** The TURN level is part of
   LiveKit's configuration (`.env` and `compose.yaml`, or `livekit.yaml`), not
   of the Meety image: pulling a new image leaves it as it was.
@@ -398,7 +400,10 @@ How it differs from Compose:
   Pod Security profile.
 - Readiness uses `/health/live`, so the app stays reachable and reports
   "Media server unavailable" itself while LiveKit is down.
-- Secrets are generated from git-ignored files in the overlay.
+- Secrets are generated from git-ignored files in the overlay; a changed
+  value renames the Secret, which restarts the pods that use it. With a
+  secrets tool instead (External Secrets, Sealed Secrets, SOPS) restart
+  them yourself after a change.
 - The cluster must provide a few things the overlay cannot: `hostPort`
   support, admission for it, NetworkPolicy, a visitor address that survives
   the ingress controller, and raised UDP buffers on the media node. The

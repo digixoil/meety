@@ -11,7 +11,7 @@ deploy/kubernetes/
   overlays/example/           one instance: copy this folder and edit it
     kustomization.yaml        image tag, ingress class, TLS issuer, ingress controller namespace
     config.properties         public URLs (ingress hosts are taken from them), proxy network, limits
-    secrets.properties.example  LiveKit API key and secret, optional creation code
+    secrets.properties.example  LiveKit API key and secret; optional creation code, signing secret, API keys
     livekit.yaml.example      LiveKit configuration (stored as a Secret)
   components/traefik-turn-tls/  optional TURN over TLS on 443 through Traefik
   cluster/k3s-traefik-config.yaml  cluster-side Traefik settings for k3s (applied by the cluster admin)
@@ -222,7 +222,7 @@ kubectl delete namespace whoami
 cp -r deploy/kubernetes/overlays/example my-meety     # keep it next to base/ or fix the ../../ paths
 cd my-meety
 docker run --rm livekit/livekit-server:v1.13.11 generate-keys
-cp secrets.properties.example secrets.properties      # the key pair; optional creation code
+cp secrets.properties.example secrets.properties      # the key pair; optional code, signing secret, API keys
 cp livekit.yaml.example livekit.yaml                  # the same key pair under keys:
 $EDITOR config.properties kustomization.yaml          # host names, proxy network, ingress settings
 kubectl kustomize . | less                            # review what will be applied
@@ -251,7 +251,12 @@ kubectl -n kube-system exec deploy/traefik -- wget -qO- -T 5 http://meety.meety:
 
 The files `secrets.properties` and `livekit.yaml` are ignored by git; keep
 them out of version control, or replace the generators with a secrets tool
-(Sealed Secrets, External Secrets, SOPS).
+(Sealed Secrets, External Secrets, SOPS). With such a tool the Secret keeps
+its name when a value changes, so nothing restarts on its own: the app and
+LiveKit read their settings only at start. After changing a secret or
+LiveKit's configuration, restart what uses it
+(`kubectl -n meety rollout restart deploy/livekit deploy/meety`; a LiveKit
+restart ends the active meetings).
 
 Settings to check:
 
@@ -262,13 +267,17 @@ Settings to check:
 | Image | `kustomization.yaml` `images:` | the release tag; `newName` for another registry |
 | Ingress class, TLS issuer | `kustomization.yaml` patches | your controller and cert-manager issuer (scenario B: no TLS in the cluster) |
 | Ingress controller namespace | `kustomization.yaml`, both network policy patches | where its pods run (k3s: `kube-system`) |
-| Public media address | `livekit.yaml` | `use_external_ip: true` finds it with STUN; on a LAN-only cluster set `node_ip` |
+| Public media address | `livekit.yaml` | `use_external_ip: true` finds it with STUN; on a LAN-only cluster set `node_ip`; hardened TURN sets `node_ip` and `use_external_ip: false` with the peer lists (see above) |
 | Creation code | `secrets.properties` | at least 8 characters before the address is shared |
+| Plan for later | `secrets.properties` | `Meety__Scheduling__SigningSecret` (`openssl rand -base64 32`); empty = off. Changing it invalidates every planned link sent so far |
+| Integration API | `secrets.properties`, `config.properties` | `Meety__Integration__ApiKeys__0` (32–512 visible ASCII characters, no spaces); empty = off. Optional `Meety__Integration__ReferencePage` and `LaunchMinutes`. Consider limiting `/integration` at the ingress to the calling servers' addresses |
 
 Every variable is described in `doc/configuration.md`, and the LiveKit settings
-mirror `LIVEKIT_CONFIG` in `../compose/compose.yaml`. Changing a value in the
-generated ConfigMap or Secrets changes their name hash, so `kubectl apply -k .`
-restarts exactly the pods that use them.
+mirror `LIVEKIT_CONFIG` in `../compose/compose.yaml`. An invalid value stops
+the app at start (its log names the setting); with one replica that is an
+outage until it is fixed. Changing a value in the generated ConfigMap or
+Secrets changes their name hash, so `kubectl apply -k .` restarts exactly the
+pods that use them (not so with a secrets tool, see above).
 
 ## Check the deployment
 
@@ -293,6 +302,7 @@ In the cluster:
 ```sh
 kubectl -n meety get pods                                            # both Running, 1/1
 kubectl -n meety logs deploy/livekit | grep -o '"nodeIP":"[^"]*"'    # the public address, not a private one
+kubectl -n meety logs deploy/livekit | grep -c 'found external IP via STUN'   # hardened TURN: 0 (node_ip is used)
 kubectl -n meety logs deploy/livekit | grep -c 'UDP receive buffer'  # 0 once the node's buffers are raised
 ```
 

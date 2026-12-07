@@ -6,6 +6,14 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Documentation
+
+- Kubernetes example: the new secrets (signing secret, integration API keys)
+  in the file list, the install steps and the settings table; a restart is
+  needed after changing a secret when a secrets tool replaces the generators;
+  how to see in LiveKit's log that hardened TURN is in use. The 0.2.0
+  upgrade note names the Kubernetes variables.
+
 ## [0.2.0] - 2026-12-07
 
 Planned meetings with one signed link, and an optional integration API for
@@ -27,8 +35,10 @@ set in `.env`:
   `MEETY_INTEGRATION_LAUNCH_MINUTES`. Consider limiting `/integration` to
   the calling servers' addresses at your proxy.
 
-Kubernetes: the same keys in the overlay's `config.properties` and secret
-(see the example overlay).
+Kubernetes: `Meety__Scheduling__SigningSecret` and
+`Meety__Integration__ApiKeys__0` in the overlay's `secrets.properties`,
+`Meety__Integration__ReferencePage` and `Meety__Integration__LaunchMinutes`
+in its `config.properties` (see the example overlay).
 
 ### Added
 

@@ -1,6 +1,7 @@
 # Example instance. Copy this folder, then edit:
 #   config.properties          host names (public URLs), trusted proxy network, abuse limits
-#   secrets.properties         from secrets.properties.example (LiveKit API key and secret)
+#   secrets.properties         from secrets.properties.example (LiveKit API key and secret;
+#                              optional creation code, signing secret, integration API keys)
 #   livekit.yaml               from livekit.yaml.example (the same key and secret, TURN host name)
 #   the patches below          ingress class, TLS issuer, ingress controller namespace
 # Render: kubectl kustomize .      Apply: kubectl apply -k .
