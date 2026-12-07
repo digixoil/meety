@@ -8,10 +8,13 @@
 
 # Meety
 
-[![Release](https://img.shields.io/docker/v/russlank/meety?sort=semver&style=flat-square&logo=docker&label=Release&color=0d9488)](https://hub.docker.com/r/russlank/meety/tags)
+[![Docker Hub](https://img.shields.io/docker/v/russlank/meety?sort=semver&style=flat-square&logo=docker&label=Docker%20Hub&color=0d9488)](https://hub.docker.com/r/russlank/meety/tags)
+[![GitHub Release](https://img.shields.io/github/v/release/russlank/meety?sort=semver&style=flat-square&logo=github&label=GitHub%20release&color=0d9488)](https://github.com/russlank/meety/releases/latest)
 [![Docker Pulls](https://img.shields.io/docker/pulls/russlank/meety?style=flat-square&logo=docker&label=Pulls&color=2496ED)](https://hub.docker.com/r/russlank/meety)
 [![License](https://img.shields.io/github/license/russlank/meety?style=flat-square&color=0d9488)](LICENSE)
 [![GitHub Stars](https://img.shields.io/github/stars/russlank/meety?style=flat-square&logo=github&color=0d9488)](https://github.com/russlank/meety/stargazers)
+[![GitHub Sponsors](https://img.shields.io/badge/Sponsor-%E2%9D%A4-db61a2?style=flat-square&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/russlank)
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-%23FFDD00.svg?style=flat-square&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/russlank)
 
 > Meet, simply. Just share a link and meet.
 
