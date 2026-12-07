@@ -127,8 +127,9 @@ Traefik, standalone server with Let's Encrypt) are in
 
 ## Status
 
-Version 0.1.7 is the current release: meetings for small groups on one server
-(Docker Compose, or the Kubernetes example).
+Version 0.2.0 is the current release: meetings for small groups on one server
+(Docker Compose, or the Kubernetes example), planned meetings, and an
+optional integration API for other applications.
 Changes are listed in [CHANGELOG.md](CHANGELOG.md), with known limitations.
 Release images are on Docker Hub as
 [`russlank/meety`](https://hub.docker.com/r/russlank/meety).

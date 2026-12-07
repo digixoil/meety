@@ -57,6 +57,12 @@ the server is reachable.
   updated lock files.
 - Frontend: exact dependency versions (`save-exact`), TypeScript strict mode,
   no runtime requests to third-party origins.
+- UI texts: the shortest wording that still says what to know or do. Labels
+  name the thing, buttons the action, choices the option. No explaining what
+  the screen shows, no reassurances. More detail only for errors (cause and
+  what to do), privacy and access (who can join, what is kept or switched
+  on) and non-obvious effects (a short hint under the field). Screen reader
+  texts may be fuller; the user guide explains the rest.
 - C#: nullable enabled, analyzers with warnings as errors, `Async` suffix and
   `CancellationToken` last.
 

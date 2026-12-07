@@ -22,7 +22,7 @@ resources:
 # add newName to pull it from another registry. LiveKit: name livekit/livekit-server.
 images:
   - name: registry.digixoil.se/meety
-    newTag: 0.1.7
+    newTag: 0.2.0
 
 configMapGenerator:
   - name: meety-config

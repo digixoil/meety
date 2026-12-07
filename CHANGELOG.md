@@ -6,37 +6,61 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
+Planned meetings with one signed link, and an optional integration API for
+other applications (a booking system, a calling app).
+
+Upgrading: set `MEETY_VERSION=0.2.0` (Kubernetes: `newTag` in the overlay);
+also on Docker Hub as `docker.io/russlank/meety:0.2.0`. No new required
+settings: everything new is off until you set it, and an upgrade without
+new settings behaves as 0.1.7. To use the new features, take the new
+`deploy/compose/compose.yaml` (it passes the new settings to the app) and
+set in `.env`:
+
+- `MEETY_SCHEDULING_SIGNING_SECRET` for **Plan for later** and scheduled
+  links ([configuration.md](doc/configuration.md#scheduled-meetings)).
+  Changing the secret makes every planned link invalid.
+- `MEETY_INTEGRATION_API_KEY` (32–512 visible ASCII characters, for example
+  `openssl rand -base64 32`) for the integration API; optionally
+  `MEETY_INTEGRATION_REFERENCE_PAGE=true` and
+  `MEETY_INTEGRATION_LAUNCH_MINUTES`. Consider limiting `/integration` to
+  the calling servers' addresses at your proxy.
+
+Kubernetes: the same keys in the overlay's `config.properties` and secret
+(see the example overlay).
+
 ### Added
 
-- **Plan for later** on the start page (when the operator sets
-  `MEETY_SCHEDULING_SIGNING_SECRET`): choose a date, times and when the
-  meeting can be opened (15 minutes early, at the start, 1 hour early, any
-  time before) and get one link to copy or share. Nothing is stored. The link
-  starts the meeting when someone joins in the planned period, keeps working
-  while the meeting runs, and says when it can be opened or that it has
-  ended. Planning follows the creation code rule of starting.
+- **Plan for later** on the start page: choose a date, times and when the
+  meeting can be opened (at the start, 15 minutes early, 1 hour early, any
+  time before) and get one link to copy or share. Nothing is stored. The
+  link starts the meeting when someone joins in the planned period, keeps
+  working while the meeting runs, and says when it can be opened or that it
+  has ended. Planning follows the creation code rule of starting. Times that
+  a clock change skips or repeats are refused.
 - Planned times use the visitor's time zone: the device's by default, or
   another one chosen with **Change** (kept in the browser only; **Forget
   me** removes it). Planning in another zone, and links opened in any zone,
   need no mental conversion. The API stays in UTC.
-- Optional integration API for other applications (`/integration/v1`, keys in
-  `MEETY_INTEGRATION_API_KEY`): get a scheduled meeting's link, or start an
-  ordinary meeting now (for example after an answered call). See
-  `doc/integration-api.md`.
-- The integration API is described by an OpenAPI 3.1 document at
-  `/integration/openapi/v1.json`. An optional reference page at
-  `/integration/reference` (`MEETY_INTEGRATION_REFERENCE_PAGE=true`) shows
-  it and lets developers try requests with a key. Both show the server's
-  version and commit. A copy of the document is kept in
-  `doc/api/integration-openapi-v1.json`, checked against the server by the
-  tests.
+- Optional integration API for other applications (`/integration/v1`, keys
+  in `MEETY_INTEGRATION_API_KEY`): get a scheduled meeting's link, or start
+  an ordinary meeting now (for example after an answered call). Keys must be
+  32 to 512 visible ASCII characters without spaces; the server refuses to
+  start with others. See [integration-api.md](doc/integration-api.md).
 - Instant meetings from the integration API can open with camera and
   microphone on and join without the pre-join screen
   (`{"camera":true,"microphone":true,"joinDirectly":true}`). The options are
   signed into the link for that meeting only, apply to its first opening
   and expire after `MEETY_INTEGRATION_LAUNCH_MINUTES` (default 15). After
   such a join a notice says which devices are on.
-
+- The integration API is described by an OpenAPI 3.1 document at
+  `/integration/openapi/v1.json`, also kept in the repository
+  ([doc/api/integration-openapi-v1.json](doc/api/integration-openapi-v1.json),
+  checked against the server by the tests). An optional reference page at
+  `/integration/reference` (`MEETY_INTEGRATION_REFERENCE_PAGE=true`) shows
+  it and lets developers try requests with a key. Both show the server's
+  version and commit.
 - A **Feedback** link at the bottom of every page opens a short page (in a new
   tab, so a meeting keeps running) with links to ask questions, share ideas,
   report bugs and report security problems privately on GitHub. Problems with
@@ -47,11 +71,40 @@ All notable changes are recorded here. The format follows
 - Funding links: GitHub Sponsors and Buy Me a Coffee (README badges and the
   repository's Sponsor button), and a badge for the latest GitHub release.
 
-### Changed
+### Known limitations
 
-- Integration API keys must be 32 to 512 visible ASCII characters without
-  spaces, the keys a request can present; the server refuses to start with
-  others (keys from `openssl rand -base64 32` are fine).
+- Anyone with a link can join while the meeting exists: no host, waiting room
+  or removal of participants. A planned link cannot be withdrawn on its own
+  (only all of them, by changing the signing secret); the test meeting's link
+  does not expire while it is set.
+- Integration API keys give full access to both operations; there are no
+  per-application rights. Requests are not deduplicated: a repeated instant
+  request may start a second meeting (it ends unused after the empty
+  timeout).
+- Launch options switch devices on without a click in Meety, after the
+  calling application's own choice; the browser still asks for permission.
+  Not yet tested on real phones beyond Android Chrome.
+- No end-to-end encryption: the media server can read the media it forwards.
+- One app instance per deployment: rate limits, the bound on requests in
+  progress and the meeting cap are exact only within one instance.
+- Readiness proves that LiveKit's room API accepts the credentials, not that
+  media or TURN reach visitors; `verify.sh` and real calls check those.
+- A meeting whose creation answer was lost and that LiveKit creates later
+  stays empty and counts against the meeting cap until LiveKit removes it
+  (empty timeout, 5 minutes by default).
+- Standard TURN (the default) lets anyone in a meeting relay UDP from the
+  server to any public address; hardened TURN needs the server's address
+  (renewed by a schedule when it changes) and has no automation on Kubernetes
+  ([security.md](doc/security.md#turn)). TURN is verified in isolated tests
+  and on one real server, not yet across NAT types, mobile networks, Firefox
+  and Safari.
+- Floating view: the window with the participants needs Chrome or Edge on a
+  computer; elsewhere the browser's video player shows only the Meety sign.
+  Not yet tested on iOS Safari.
+- Not yet checked on real devices: a device that stops by itself and the
+  pre-join prompts on Safari and Firefox ([manual-testing.md](doc/manual-testing.md),
+  M7, M9). Not yet tested: iOS Safari in the release checklist, and a network
+  that blocks UDP.
 
 ## [0.1.7] - 2026-12-07
 
@@ -589,7 +642,9 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/russlank/meety/compare/v0.1.7...v0.2.0
+[0.1.7]: https://github.com/russlank/meety/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/russlank/meety/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/russlank/meety/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/russlank/meety/compare/v0.1.3...v0.1.4
