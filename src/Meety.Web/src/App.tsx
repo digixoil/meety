@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchComponentIdentity, formatVersion, type ComponentIdentity } from './componentIdentity';
 import { useRoute } from './navigation';
 import { ConferencePage } from './pages/ConferencePage';
+import { FeedbackPage } from './pages/FeedbackPage';
 import { HomePage } from './pages/HomePage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { PrivacyPage } from './pages/PrivacyPage';
@@ -33,12 +34,20 @@ export function App() {
           <ConferencePage key={route.key} conferenceKey={route.key} />
         )}
         {route.name === 'privacy' && <PrivacyPage />}
+        {route.name === 'feedback' && (
+          <FeedbackPage version={identity ? formatVersion(identity) : null} />
+        )}
         {route.name === 'notFound' && <NotFoundPage />}
       </main>
       <footer className="footer">
         <span>{identity ? `Meety ${formatVersion(identity)}` : 'Meety'}</span>
         <span>
           No accounts. No recording. No tracking. <a href="/privacy">Privacy</a>
+          <span aria-hidden="true"> · </span>
+          {/* A new tab, so that a running meeting is not left. */}
+          <a href="/feedback" target="_blank" rel="noopener">
+            Feedback <span className="visually-hidden">(opens in a new tab)</span>
+          </a>
         </span>
       </footer>
     </div>

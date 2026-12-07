@@ -7,11 +7,25 @@ upgrade to the latest release (`MEETY_VERSION`, [doc/deployment.md](doc/deployme
 
 ## Reporting a vulnerability
 
-Please do not open a public issue for a vulnerability. Report it privately to
-the maintainers through the repository host's private vulnerability reporting
-(or the contact listed on the repository page), with steps to reproduce and the
-affected version (`/system/component-identity` shows it). You will get an
-answer within a week.
+Please do not report a vulnerability in a public issue, discussion or pull
+request. Report it privately instead:
+
+1. Open [Report a vulnerability](https://github.com/russlank/meety/security/advisories/new)
+   (repository tab *Security*; needs a GitHub account). Only the maintainers
+   see the report.
+2. Describe the problem, how to reproduce it, and the affected version (shown
+   at the bottom of every Meety page, or at `/system/component-identity`).
+3. Leave out real meeting links, keys, secrets and other people's data; a
+   test setup is enough.
+
+You will get an answer within a week. We agree on a fix and on when to
+publish it together, and credit you in the advisory if you wish.
+
+If you cannot use private reporting, open an issue that only asks for a
+private contact, without any details.
+
+Problems in LiveKit, Traefik or .NET themselves belong to those projects;
+report how Meety's configuration of them is affected here.
 
 ## Security model in short
 

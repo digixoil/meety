@@ -1,0 +1,44 @@
+name: Bug report
+description: Something in Meety does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Short is fine.
+
+        Please leave out meeting links, display names, `.env` contents, keys and passwords.
+        A security problem? Report it [privately](https://github.com/russlank/meety/security/advisories/new) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: And what did you expect instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it?
+      description: The steps that lead to it, if you know them.
+      placeholder: |
+        1. Start a meeting
+        2. Turn on the camera
+        3. ...
+  - type: input
+    id: version
+    attributes:
+      label: Meety version
+      description: Shown at the bottom of every Meety page, for example v0.1.7.
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Chrome 140 on Windows 11, Safari on iPhone 15, ...
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Screenshots, console messages or log lines help (without names or links).

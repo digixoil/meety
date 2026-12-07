@@ -2,6 +2,7 @@
 export type Route =
   | { name: 'home' }
   | { name: 'privacy' }
+  | { name: 'feedback' }
   | { name: 'conference'; key: string }
   | { name: 'notFound' };
 
@@ -15,6 +16,9 @@ export function parseRoute(pathname: string): Route {
   }
   if (pathname === '/privacy' || pathname === '/privacy/') {
     return { name: 'privacy' };
+  }
+  if (pathname === '/feedback' || pathname === '/feedback/') {
+    return { name: 'feedback' };
   }
   const match = /^\/conference\/([^/]+)\/?$/.exec(pathname);
   if (match?.[1] && conferenceKeyPattern.test(match[1])) {

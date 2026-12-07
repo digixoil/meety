@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question
+    url: https://github.com/russlank/meety/discussions/categories/q-a
+    about: Help with using or hosting Meety. Others may have the same question.
+  - name: Share an idea or feedback
+    url: https://github.com/russlank/meety/discussions/categories/ideas-feedback
+    about: Thoughts, wishes and experiences. Good ideas become feature requests.
+  - name: Report a security problem privately
+    url: https://github.com/russlank/meety/security/advisories/new
+    about: Please never report vulnerabilities in a public issue.

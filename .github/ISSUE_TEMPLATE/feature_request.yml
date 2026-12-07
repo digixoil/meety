@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest something Meety could do better or differently.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Not sure yet, or want to talk it through first?
+        [Ideas & Feedback](https://github.com/russlank/meety/discussions/categories/ideas-feedback) is a good place for that.
+
+        Meety stays small, private and simple to host, so not every idea will fit, but every one is read.
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do?
+      description: The situation or need, in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Meety help?
+      description: Your idea for a solution, if you have one.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Alternatives you tried, examples from elsewhere, sketches.

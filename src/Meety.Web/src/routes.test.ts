@@ -5,6 +5,10 @@ describe('parseRoute', () => {
     expect(parseRoute('/')).toEqual({ name: 'home' });
   });
 
+  it.each(['/feedback', '/feedback/'])('maps %s to the feedback page', (path) => {
+    expect(parseRoute(path)).toEqual({ name: 'feedback' });
+  });
+
   it.each(['/privacy', '/privacy/'])('maps %s to the privacy page', (path) => {
     expect(parseRoute(path)).toEqual({ name: 'privacy' });
   });

@@ -60,6 +60,8 @@ for (const [viewport, colorScheme] of [
 
     await page.goto('/privacy');
     await expectAccessible(page, 'privacy');
+    await page.goto('/feedback');
+    await expectAccessible(page, 'feedback');
     await page.goto('/conference/AAAAAAAAAAAAAAAAAAAAAA');
     await expect(page.getByRole('heading', { name: 'This meeting is not available' })).toBeVisible();
     await expectAccessible(page, 'meeting not available');

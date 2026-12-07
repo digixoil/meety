@@ -120,6 +120,7 @@ Traefik, standalone server with Let's Encrypt) are in
 | `deploy/dockerhub/` | Overview page of the Docker Hub repository `russlank/meety` |
 | `ci/` | Gate, end-to-end and release scripts used locally and by CI |
 | `.woodpecker/` | Woodpecker CI workflows |
+| `.github/` | Issue forms, links to Discussions and private security reports, funding links |
 | `doc/` | User guide, deployment, configuration, security, testing, architecture |
 | `doc/branding/` | Logo, symbol, icons, banners and palette (SVG masters with PNG exports) |
 
@@ -131,9 +132,17 @@ Changes are listed in [CHANGELOG.md](CHANGELOG.md), with known limitations.
 Release images are on Docker Hub as
 [`russlank/meety`](https://hub.docker.com/r/russlank/meety).
 
-## Contributing and security
+## Feedback and contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+Questions, ideas and experiences are welcome in
+[Discussions](https://github.com/russlank/meety/discussions); bugs, feature
+requests and deployment problems go to
+[issues](https://github.com/russlank/meety/issues/new/choose). Every Meety
+page links here (*Feedback* at the bottom); nothing is sent automatically.
+Report security problems privately ([SECURITY.md](SECURITY.md)). To contribute
+code or documentation, see [CONTRIBUTING.md](CONTRIBUTING.md). If Meety is
+useful to you, you can also
+[sponsor](https://github.com/sponsors/russlank) its development.
 
 ## License
 

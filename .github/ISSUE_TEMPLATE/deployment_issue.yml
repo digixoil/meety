@@ -1,0 +1,49 @@
+name: Deployment problem
+description: Trouble installing, upgrading or running your own Meety server.
+labels: [deployment]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Sorry it is not working yet. The [troubleshooting table](https://github.com/russlank/meety/blob/main/doc/deployment.md#troubleshooting)
+        covers the most common causes, and `./verify.sh` (in `deploy/compose/`) points at many of them.
+
+        Please never paste `.env`, API keys, secrets or creation codes. `verify.sh` never prints secrets,
+        but you may replace your domain names and IP addresses with placeholders.
+  - type: dropdown
+    id: setup
+    attributes:
+      label: How do you run Meety?
+      options:
+        - Docker Compose with the bundled Traefik (server-standalone)
+        - Docker Compose behind my own Traefik (server-edge)
+        - Docker Compose on this computer (local presets)
+        - Kubernetes
+        - Something else
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Meety version
+      description: "`MEETY_VERSION`, or the version at the bottom of the page."
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is going wrong?
+      description: What you did, what you expected, and what happened.
+    validations:
+      required: true
+  - type: textarea
+    id: verify
+    attributes:
+      label: Output of ./verify.sh
+      description: The FAIL and WARN lines are the most useful.
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Host and network (VPS, home router, NAT), log lines without names or links.

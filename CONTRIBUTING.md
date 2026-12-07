@@ -1,7 +1,24 @@
 # Contributing
 
-Thanks for your interest. Please open an issue before larger work so we can
-agree on the approach.
+Thanks for your interest in Meety! There are many ways to help, and code is
+only one of them.
+
+## Questions, ideas and feedback
+
+- **Questions** about using or hosting Meety:
+  [Q&A](https://github.com/russlank/meety/discussions/categories/q-a).
+- **Ideas, wishes and experiences**:
+  [Ideas & Feedback](https://github.com/russlank/meety/discussions/categories/ideas-feedback).
+- **Something broken**: [open an issue](https://github.com/russlank/meety/issues/new/choose)
+  (bug report, feature request or deployment problem). A short report is fine.
+- **Security problems**: privately, never in public ([SECURITY.md](SECURITY.md)).
+
+Please leave meeting links, display names, `.env` contents and secrets out of
+anything you post. Be kind and patient: Meety is maintained in spare time.
+
+## Code and documentation
+
+Please open an issue before larger work so we can agree on the approach.
 
 1. Read [doc/development.md](doc/development.md) and
    [doc/architecture.md](doc/architecture.md).

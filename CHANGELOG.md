@@ -6,6 +6,18 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A **Feedback** link at the bottom of every page opens a short page (in a new
+  tab, so a meeting keeps running) with links to ask questions, share ideas,
+  report bugs and report security problems privately on GitHub. Problems with
+  a particular server go to whoever runs it. Only links: Meety sends nothing.
+- GitHub issue forms for bug reports, feature requests and deployment
+  problems; questions and ideas go to GitHub Discussions. CONTRIBUTING and
+  SECURITY explain where to go, including private vulnerability reports.
+- Funding links: GitHub Sponsors and Buy Me a Coffee (README badges and the
+  repository's Sponsor button), and a badge for the latest GitHub release.
+
 ## [0.1.7] - 2026-12-07
 
 TURN security documented, with optional hardened TURN; a clean stop on

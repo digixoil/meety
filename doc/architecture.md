@@ -50,6 +50,7 @@ joined) and `departure_timeout` (after the last participant left);
 | `/health/live`, `/health/ready` | Liveness (process) and readiness (LiveKit's room API accepts Meety's credentials within 3 s; result reused for 5 s) |
 | `/system/component-identity` | Version, commit, branch and repository of the running build |
 | `/privacy` | Privacy page (client route) |
+| `/feedback` | Feedback page: links to GitHub Discussions, issues and private security reports (client route; nothing is sent) |
 
 ## Starting and joining a meeting
 

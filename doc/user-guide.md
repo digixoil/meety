@@ -207,3 +207,11 @@ No accounts, no recording, no tracking. Your name is kept in a cookie in your
 browser and shown to the people in your meeting. Audio and video travel
 encrypted to the meeting server, which forwards them to the others and keeps
 nothing. Details: the **Privacy** link at the bottom of every page.
+
+## Questions and feedback
+
+Problems with a particular server (you cannot join, a link stopped working)
+are best taken to whoever runs it. For Meety itself, the **Feedback** link at
+the bottom of every page opens, in a new tab, a short page with links to ask a
+question, share an idea, report a bug, or report a security problem privately,
+all on GitHub. Meety sends nothing by itself.
