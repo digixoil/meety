@@ -8,6 +8,18 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- **Plan for later** on the start page (when the operator sets
+  `MEETY_SCHEDULING_SIGNING_SECRET`): choose a date, times and when the
+  meeting can be opened (15 minutes early, at the start, 1 hour early, any
+  time before) and get one link to copy or share. Nothing is stored. The link
+  starts the meeting when someone joins in the planned period, keeps working
+  while the meeting runs, and says when it can be opened or that it has
+  ended. Planning follows the creation code rule of starting.
+- Optional integration API for other applications (`/integration/v1`, keys in
+  `MEETY_INTEGRATION_API_KEY`): get a scheduled meeting's link, or start an
+  ordinary meeting now (for example after an answered call). See
+  `doc/integration-api.md`.
+
 - A **Feedback** link at the bottom of every page opens a short page (in a new
   tab, so a meeting keeps running) with links to ask questions, share ideas,
   report bugs and report security problems privately on GitHub. Problems with

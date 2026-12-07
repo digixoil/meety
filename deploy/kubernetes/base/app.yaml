@@ -53,7 +53,8 @@ spec:
             # Non-secret instance settings (Meety__* variables, see doc/configuration.md).
             - configMapRef:
                 name: meety-config
-            # Meety__LiveKit__ApiKey, Meety__LiveKit__ApiSecret, optional Meety__Abuse__CreationCode.
+            # Meety__LiveKit__ApiKey, Meety__LiveKit__ApiSecret, optional Meety__Abuse__CreationCode,
+            # Meety__Scheduling__SigningSecret and Meety__Integration__ApiKeys__N.
             - secretRef:
                 name: meety-secrets
           env:

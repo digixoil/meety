@@ -22,6 +22,9 @@ values.
 | `Meety:Abuse:CreatePerMinute`, `JoinPerMinute`, `IdentityPerMinute` | no (10, 60, 30) | | Requests per client address per minute for starting, joining and changing the name; looking a meeting up uses `JoinPerMinute`, counted separately; above them 429 `urn:meety:rate-limited` with `Retry-After` |
 | `Meety:Abuse:FailedCodesPerQuarterHour` | no (5) | | Wrong codes per client address per 15 minutes; then starting is refused for the rest of the window |
 | `Meety:TestMeeting:Key` | no | (generated, 22 characters) | Testing only: the invitation key of a meeting whose link keeps working ([Test meeting](#test-meeting)). Empty = off. Never logged |
+| `Meety:Scheduling:SigningSecret` | no | (base64 of 32+ random bytes) | Signs scheduled-meeting links ([Scheduled meetings](#scheduled-meetings)). Empty = off. Used for nothing else; must differ from the LiveKit secret. Never logged |
+| `Meety:Scheduling:MaxDaysAhead`, `MaxHours` | no (90, 12) | | Latest planned end in days from now, and the longest planned meeting. Checked when a link is made only |
+| `Meety:Integration:ApiKeys:N` | no | (32+ random characters) | Keys for the integration API ([integration-api.md](integration-api.md)). No key = API off; blank entries are ignored. Each key gives full access to the API. Never logged |
 | `Meety:DataProtection:KeysPath` | no (image: `/data/keys`) | `/data/keys` | Directory of the key ring that protects the display-name cookie. Must be persistent. |
 
 No URL may contain a user name or password. All settings are read once at
@@ -79,6 +82,46 @@ How it behaves:
   characters), stops the server at startup with a message naming the
   setting.
 
+## Scheduled meetings
+
+A scheduled meeting is an ordinary meeting whose link may also start it
+during a planned period. Meety signs the link with
+`Meety:Scheduling:SigningSecret` and stores nothing about it.
+
+1. Generate the secret once and keep it with the other secrets:
+
+   ```sh
+   openssl rand -base64 32
+   ```
+
+2. Set it as `Meety:Scheduling:SigningSecret` (Compose:
+   `MEETY_SCHEDULING_SIGNING_SECRET`; Kubernetes:
+   `Meety__Scheduling__SigningSecret` in `secrets.properties`) and restart.
+   The start page then offers **Plan for later**, under the same creation
+   code rule as **Start a meeting**.
+
+What changing the secret means:
+
+| Event | Effect |
+| --- | --- |
+| Changed on purpose | Every scheduled link sent before stops working ("not available"), also for meetings still ahead. Running meetings continue. Plan again and send the new links |
+| Lost (for example a new `.env` without it) | The same: set a new secret; old links are gone |
+| Leaked | Anyone with it can make links that start meetings on this server (within the active-meeting cap). Replace it at once |
+| Several replicas | All need the same secret |
+
+There is no way to cancel a single link: links work until their planned
+end, and a running meeting continues past it. To make every scheduled link
+stop working, replace the secret.
+
+What turns what on:
+
+| Signing secret | API keys | Result |
+| --- | --- | --- |
+| empty | empty | As before: no planning, no integration API |
+| set | empty | **Plan for later** (with the creation code when one is set) |
+| empty | set | The API's instant meetings only |
+| set | set | Planning, and both API operations. The API never needs the creation code |
+
 ## Stack settings (Docker Compose)
 
 `deploy/compose/.env.example` documents every variable; the presets in
@@ -105,6 +148,8 @@ How it behaves:
 | `MEETY_EDGE_NETWORK`, `MEETY_EDGE_NETWORK_EXTERNAL` | Docker network shared with Traefik; external for an existing proxy |
 | `MEETY_TRAEFIK_ENTRYPOINT`, `MEETY_TRAEFIK_CERTRESOLVER` | Entry point and certificate resolver names used in labels |
 | `MEETY_TRUSTED_PROXY_NETWORK` | Passed to `Meety:Proxy:TrustedNetworks:0` (client addresses for rate limits come from the trusted proxy's `X-Forwarded-For`). Set it to the subnet of `MEETY_EDGE_NETWORK`; `./verify.sh` prints it and warns while it differs |
+| `MEETY_SCHEDULING_SIGNING_SECRET`, `MEETY_SCHEDULING_MAX_DAYS_AHEAD`, `MEETY_SCHEDULING_MAX_HOURS` | `Meety:Scheduling:*` ([Scheduled meetings](#scheduled-meetings)); empty secret = off |
+| `MEETY_INTEGRATION_API_KEY`, `MEETY_INTEGRATION_API_KEY_2` | `Meety:Integration:ApiKeys:0` and `:1` ([integration-api.md](integration-api.md)); the second allows replacing a key without a gap; empty = off |
 | `MEETY_TEST_MEETING_KEY` | Testing only: `Meety:TestMeeting:Key` ([Test meeting](#test-meeting)); empty = off |
 | `MEETY_CREATION_CODE`, `MEETY_MAX_ACTIVE_ROOMS`, `MEETY_RATE_CREATE_PER_MINUTE`, `MEETY_RATE_JOIN_PER_MINUTE`, `MEETY_RATE_IDENTITY_PER_MINUTE`, `MEETY_CREATION_CODE_ATTEMPTS` | Abuse controls (`Meety:Abuse:*` above) |
 | `MEETY_TRAEFIK_HTTP_PORT`, `MEETY_TRAEFIK_HTTPS_PORT` | Bundled Traefik only: host ports (default 80/443; keep them on servers). With another HTTPS port, the public URLs must include it |

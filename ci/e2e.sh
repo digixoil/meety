@@ -24,6 +24,10 @@ export MEETY_RATE_CREATE_PER_MINUTE=1000 MEETY_RATE_JOIN_PER_MINUTE=1000 MEETY_R
 # A new test meeting key for every run.
 MEETY_TEST_MEETING_KEY="$(node -p "require('crypto').randomBytes(16).toString('base64url')")"
 export MEETY_TEST_MEETING_KEY
+# Scheduled meetings and the integration API, with new secrets for every run.
+MEETY_SCHEDULING_SIGNING_SECRET="$(node -p "require('crypto').randomBytes(32).toString('base64')")"
+MEETY_INTEGRATION_API_KEY="$(node -p "require('crypto').randomBytes(32).toString('base64url')")"
+export MEETY_SCHEDULING_SIGNING_SECRET MEETY_INTEGRATION_API_KEY
 api="http://127.0.0.1:${MEETY_APP_PORT:-8080}"
 
 compose() {
@@ -54,6 +58,7 @@ docker run --rm --network host --ipc host \
   -e MEETY_E2E_DEPARTURE_TIMEOUT="$MEETY_ROOM_DEPARTURE_TIMEOUT" \
   -e MEETY_E2E_MAX_PARTICIPANTS="$MEETY_ROOM_MAX_PARTICIPANTS" \
   -e MEETY_E2E_TEST_MEETING_KEY="$MEETY_TEST_MEETING_KEY" \
+  -e MEETY_E2E_INTEGRATION_KEY="$MEETY_INTEGRATION_API_KEY" \
   "mcr.microsoft.com/playwright:v${playwright_version}-noble" \
   npx playwright test "$@" || status=$?
 

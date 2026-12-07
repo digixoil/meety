@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
 /** Records every media API call and every captured track, before any page script runs. */
@@ -139,3 +140,12 @@ export const secondCamera = () => {
     },
   });
 };
+
+/** WCAG 2.2 A and AA rules; any violation fails the test with a readable list. */
+export async function expectAccessible(page: Page, screen: string): Promise<void> {
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+  const problems = results.violations.map(
+    (violation) => `${screen}: [${violation.impact}] ${violation.id}: ${violation.help} (${violation.nodes.map((node) => node.target.join(' ')).join(', ')})`,
+  );
+  expect(problems, problems.join('\n')).toEqual([]);
+}

@@ -22,6 +22,22 @@ to whoever should join.
    meetings, the page asks for it (**Code to start a meeting**); joining never
    needs it.
 
+## Plan a meeting for later
+
+Some servers also offer **Plan for later** next to **Start a meeting**.
+Choose the date, the times (in your own time zone) and when the meeting
+**Can be opened**: 15 minutes early, at the start, 1 hour early, or any time
+before (to try camera and microphone in advance). **Create link** gives one
+link for everyone: **Copy link** or **Share** it.
+
+- Meety does not keep the link. Save it before you leave the page.
+- Anyone with the link can join. It cannot be cancelled or changed: to move
+  a meeting, plan a new one and send the new link.
+- Nothing starts until someone joins in the planned period. Before that, the
+  link shows when the meeting can be opened.
+- A running meeting does not stop at the planned end. Once everyone has left
+  after the end, the link shows that the meeting has ended.
+
 ## Invite others and join
 
 ![Ready to join? with the invitation link and the devices you join with](images/pre-join.png)
@@ -159,6 +175,10 @@ meeting is kept.
 
 If you leave or lose the connection, the page offers **Rejoin** or **Try
 again** while the meeting still exists.
+
+A **planned** meeting can be started again with its link until its planned
+end, even after everyone has left. After the planned end, the link says
+**This meeting has ended**.
 
 A meeting marked **Test meeting** is a server's fixed meeting for testing: its
 link keeps working after the meeting ends.

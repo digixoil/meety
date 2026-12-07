@@ -41,6 +41,12 @@ services:
       Meety__Abuse__FailedCodesPerQuarterHour: ${MEETY_CREATION_CODE_ATTEMPTS:-5}
       # Testing only: a meeting whose link keeps working (empty = off).
       Meety__TestMeeting__Key: ${MEETY_TEST_MEETING_KEY:-}
+      # Scheduled meetings (empty secret = off) and the integration API (no key = off).
+      Meety__Scheduling__SigningSecret: ${MEETY_SCHEDULING_SIGNING_SECRET:-}
+      Meety__Scheduling__MaxDaysAhead: ${MEETY_SCHEDULING_MAX_DAYS_AHEAD:-90}
+      Meety__Scheduling__MaxHours: ${MEETY_SCHEDULING_MAX_HOURS:-12}
+      Meety__Integration__ApiKeys__0: ${MEETY_INTEGRATION_API_KEY:-}
+      Meety__Integration__ApiKeys__1: ${MEETY_INTEGRATION_API_KEY_2:-}
     volumes:
       - app-keys:/data/keys
     ports:

@@ -1,15 +1,5 @@
-import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
-import { enterMeeting, joinFromLink, newVisitor, setName, startMeeting } from './helpers';
-
-/** WCAG 2.2 A and AA rules; any violation fails the test with a readable list. */
-async function expectAccessible(page: Page, screen: string) {
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
-  const problems = results.violations.map(
-    (violation) => `${screen}: [${violation.impact}] ${violation.id}: ${violation.help} (${violation.nodes.map((node) => node.target.join(' ')).join(', ')})`,
-  );
-  expect(problems, problems.join('\n')).toEqual([]);
-}
+import { expect, test } from '@playwright/test';
+import { enterMeeting, expectAccessible, joinFromLink, newVisitor, setName, startMeeting } from './helpers';
 
 // Both themes: the brand colors differ between light and dark, and contrast is checked in each.
 for (const [viewport, colorScheme] of [

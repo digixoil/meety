@@ -42,10 +42,12 @@ joined) and `departure_timeout` (after the last participant left);
 | `/` and client routes such as `/conference/{key}` | `index.html` of the web client (no caching) |
 | `/assets/*` | Content-hashed client files (cached for a year) |
 | `/api/identity` | `GET` saved name, `PUT` set name, `DELETE` forget name (protected cookie) |
-| `/api/features` | `GET` what the home page must show (`creationCodeRequired`) |
+| `/api/features` | `GET` what the home page must show (`creationCodeRequired`, `schedulingAvailable`) |
+| `/api/scheduled-meetings` | `POST` plan (`{"startsAt", "endsAt", "opensAt"?, "creationCode"?}`, same code rule as starting) → 201 with a signed scheduled link; nothing created or stored. 404 without a signing secret |
 | `/api/conferences` | `POST` create (name required; `{"creationCode": "..."}` when a code is configured) → 201 with key and invitation URL |
-| `/api/conferences/{key}` | `GET` exists → 200, unknown or ended → 404 |
-| `/api/conferences/{key}/join` | `POST` (name required) → LiveKit URL, join token, participant id; 409 when the meeting is full |
+| `/api/conferences/{key}` | `GET` exists → 200, unknown or ended → 404. A scheduled link (82 characters) → 200 with its `schedule` (times, server `now`, state, running) whenever the link is genuine |
+| `/api/conferences/{key}/join` | `POST` (name required) → LiveKit URL, join token, participant id; 409 when the meeting is full. A scheduled link may start its meeting within its period; outside it 409 `meeting-not-open` or `meeting-ended` with the schedule |
+| `/integration/v1/scheduled-meetings`, `/integration/v1/meetings` | Optional API for other applications, by key ([integration-api.md](integration-api.md)); without keys every `/integration` path answers ProblemDetails 404 |
 | other `/api/*` | ProblemDetails 404, never the client page |
 | `/health/live`, `/health/ready` | Liveness (process) and readiness (LiveKit's room API accepts Meety's credentials within 3 s; result reused for 5 s) |
 | `/system/component-identity` | Version, commit, branch and repository of the running build |
@@ -96,8 +98,35 @@ stateDiagram-v2
 ```
 
 The optional test meeting ([configuration.md](configuration.md#test-meeting))
-is the one exception: its key is configured, its lookup always succeeds, and a
+is one exception: its key is configured, its lookup always succeeds, and a
 join starts it again when it has ended (within the active-meeting cap).
+
+Scheduled meetings are the other: their link may start the meeting again,
+but only from `opensAt` until `endsAt`. The link is an 82-character token:
+version 1, a random 16-byte meeting id, and opensAt, startsAt and endsAt as
+unsigned 32-bit big-endian Unix seconds, followed by HMAC-SHA256 over
+`"meety-scheduled-meeting" 0x00` and those 29 bytes with
+`Meety:Scheduling:SigningSecret`, as unpadded canonical base64url (fixed by
+a test vector in the unit tests). Its room is `s_` + base64url(SHA-256(meeting
+id)), so invitation keys (`r_` rooms) and scheduled links never reach each
+other's rooms.
+
+```mermaid
+stateDiagram-v2
+    [*] --> NotYetOpen: link signed (nothing created)
+    NotYetOpen --> Open: opensAt passes (page shows "early" before startsAt)
+    Open --> Running: a join starts the room (coordinator, cap)
+    Running --> Open: room closes before endsAt
+    Running --> Overtime: endsAt passes while running
+    Overtime --> Ended: room closes
+    Open --> Ended: endsAt passes without a room
+    Ended --> [*]: link answers "ended", never started again
+```
+
+The end is checked again inside the room creation turn, just before the
+room is created: a join that waited past the end creates nothing. LiveKit
+tokens and room timeouts are the same as for any meeting; the schedule
+never ends a running meeting.
 
 Timeouts and the participant cap (10) are LiveKit settings
 (`MEETY_ROOM_EMPTY_TIMEOUT`, `MEETY_ROOM_DEPARTURE_TIMEOUT`,
@@ -136,7 +165,8 @@ with `hostPort` and receives signaling through the ingress. See
 
 ## API rules
 
-Every `/api` request passes these steps in order:
+Every `/api` request passes these steps in order (`/integration` requests the
+same, except the same-origin check: they are authenticated by key):
 
 ```mermaid
 flowchart LR
@@ -168,6 +198,9 @@ flowchart LR
   | `creation-code-required`, `creation-code-invalid` | 403 | a code is configured and missing or wrong |
   | `conference-not-found` | 404 | unknown or ended meeting |
   | `conference-full` | 409 | the meeting has reached its participant cap |
+  | `meeting-not-open`, `meeting-ended` | 409 | a scheduled meeting that may not be started now (with `schedule`) |
+  | `invalid-schedule` | 400 | planning times that cannot be signed (with `field`) |
+  | `api-key-invalid` | 401 | integration request without a configured key |
   | `rate-limited` | 429 | too many requests from this address (with `Retry-After`) |
   | `capacity-reached` | 503 | the active-meeting cap is reached |
   | `server-busy` | 503 | too many conference requests in progress (with `Retry-After`) |

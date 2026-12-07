@@ -1,0 +1,124 @@
+# Integration API
+
+Other applications (a booking system, a calling app) can get Meety meeting
+links from a server they trust. Meety does not know why a meeting is
+wanted: scheduling, calendars, contacts, ringing and sending the link stay
+in the calling application.
+
+The API is optional and off until the operator sets at least one key
+([configuration.md](configuration.md#server-settings),
+`Meety:Integration:ApiKeys:N`). Without keys every `/integration` path
+answers 404.
+
+## Access
+
+Send a configured key on every request:
+
+```http
+Authorization: Bearer <key>
+```
+
+Every key gives full access to both operations; there are no per-application
+rights. Keep keys on servers, never in browsers or mobile apps. Call the API
+from your server to Meety's public address (`Meety:PublicBaseUrl`); the
+operator may limit `/integration` to your addresses at their proxy.
+
+Bodies are JSON (`Content-Type: application/json`), at most 16 KiB.
+Answers are JSON and never cached; errors are
+[ProblemDetails](https://www.rfc-editor.org/rfc/rfc9457) with a stable
+`type`.
+
+## Scheduled meeting
+
+A link for a meeting at a planned time. Nothing is created now and Meety
+stores nothing. The link starts the meeting when someone joins between
+`opensAt` and `endsAt`. While the meeting runs, everyone with the link
+joins it, also after `endsAt`. After `endsAt` a meeting that is no longer
+running cannot be started again.
+
+```sh
+curl -sS https://meet.example.com/integration/v1/scheduled-meetings \
+  -H "Authorization: Bearer $MEETY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"startsAt":"2026-12-14T09:00:00Z","endsAt":"2026-12-14T10:00:00Z","opensAt":"2026-12-14T08:45:00Z"}'
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `startsAt` | yes | Planned start, ISO 8601 with an offset (`Z` or `+01:00`) |
+| `endsAt` | yes | Planned end; after it the link no longer starts the meeting |
+| `opensAt` | no | From when the link may start the meeting; default 15 minutes before the start. A time in the past means "now". Use the time of the request for "any time before" |
+
+Times are rounded down to whole seconds. The end must be after the start,
+at most `Meety:Scheduling:MaxHours` (default 12) later and at most
+`Meety:Scheduling:MaxDaysAhead` (default 90) days from now. A start in the
+past is allowed (the meeting is then open at once).
+
+```http
+HTTP/1.1 201 Created
+Content-Type: application/json
+
+{
+  "key": "AR…",
+  "url": "https://meet.example.com/conference/AR…",
+  "testMeeting": false,
+  "schedule": {
+    "opensAt": "2026-12-14T08:45:00+00:00",
+    "startsAt": "2026-12-14T09:00:00+00:00",
+    "endsAt": "2026-12-14T10:00:00+00:00",
+    "now": "2026-12-07T15:02:11+00:00",
+    "state": "notYetOpen",
+    "running": false
+  }
+}
+```
+
+Send `url` to the participants: one link for everyone. Anyone with it can
+join; it cannot be withdrawn one by one. Store it if you need it again,
+because Meety cannot produce it a second time. It needs the operator's
+signing secret; without one this operation answers 404.
+
+## Instant meeting
+
+An ordinary meeting, started now, for example after a call is answered.
+
+```sh
+curl -sS -X POST https://meet.example.com/integration/v1/meetings \
+  -H "Authorization: Bearer $MEETY_API_KEY"
+```
+
+```http
+HTTP/1.1 201 Created
+
+{ "key": "Xq…", "url": "https://meet.example.com/conference/Xq…", "testMeeting": false, "schedule": null }
+```
+
+The meeting exists from this answer. If nobody joins within the server's
+empty timeout (5 minutes in the Compose example), it ends and the link
+shows "not available". Send the link at once; do not request instant
+meetings in advance (use a scheduled meeting for that).
+
+## Errors and retries
+
+| Status | `type` | What to do |
+| --- | --- | --- |
+| 400 | `urn:meety:invalid-schedule` (with `field`) | Fix the request; do not retry |
+| 401 | `urn:meety:api-key-invalid` | Check the key |
+| 404 | — | The API or scheduled meetings are off on this server |
+| 413, 415 | — | Body too large, or not JSON |
+| 429 | `urn:meety:rate-limited` | Too many wrong keys from your address; wait for `Retry-After` |
+| 503 | `urn:meety:server-busy` | Retry after `Retry-After` (2 s) |
+| 503 | `urn:meety:capacity-reached`, `urn:meety:media-unavailable` | Retry later, or tell the user |
+
+Requests are not deduplicated. A repeated scheduled request returns a
+second, equally valid link (use the one you stored). A repeated instant
+request may start a second meeting, which ends unused after the empty
+timeout. Retry only on 503 or a network error, a few times with a pause.
+
+## What the participants see
+
+The link opens Meety's normal meeting page: name, devices off until they
+choose otherwise, **Join meeting**. For a scheduled meeting the page also
+shows the planned time in the visitor's time zone and its state: not open
+yet (with the opening time), early, open, after the planned time (joining
+still possible), or ended.

@@ -357,7 +357,8 @@ covered by [manual-testing.md](manual-testing.md).
 | Back up | The volumes `<project>_app-keys` (cookie key ring) and `<project>_traefik-data` (certificates), and `.env`. Losing the key ring only resets saved display names. |
 | Rotate the LiveKit secret | Generate new credentials, update `.env`, `docker compose up -d` (restarts app and LiveKit; active meetings end). |
 | Change the creation code | Edit `MEETY_CREATION_CODE`, `docker compose up -d` (restarts the app only; meetings continue). |
-| Logs | `docker compose logs -f app livekit`: JSON on stdout, rotated by Docker (3 x 10 MB per container). No names, links, tokens or secrets. No access log in the bundled Traefik, because paths contain meeting links. Set retention for any log collector you add. |
+| Scheduled meetings and API keys | Set `MEETY_SCHEDULING_SIGNING_SECRET` once and back it up with `.env`: changing or losing it makes every scheduled link sent so far stop working ([configuration.md](configuration.md#scheduled-meetings)). To replace an API key, set the new one as `MEETY_INTEGRATION_API_KEY_2`, `docker compose up -d`, move the applications, then remove the old one. Both restart the app only. |
+| Logs | `docker compose logs -f app livekit`: JSON on stdout, rotated by Docker (3 x 10 MB per container). No names, links, tokens, keys or secrets. No access log in the bundled Traefik, because paths contain meeting links. Set retention for any log collector you add. |
 | Health | `/health/live` (process), `/health/ready` (LiveKit's room API answers and accepts the key and secret) for monitoring. |
 | Stop / remove | `docker compose down` (keeps volumes); `docker compose down -v` also deletes the key ring and certificates. |
 

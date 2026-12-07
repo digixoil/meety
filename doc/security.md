@@ -112,6 +112,8 @@ Accepted risks (documented, not mitigated in this version):
 | Starting / looking up / joining / changing the name per address and minute | 10 / 60 / 60 / 30 (lookups use the join rate, counted separately) | 429 `rate-limited` with `Retry-After` |
 | Test meeting with a fixed link (`MEETY_TEST_MEETING_KEY`) | off | joining it restarts it without the creation code; the cap and the limits above still apply; startup warning in the log |
 | Participants per meeting (LiveKit `max_participants`) | 10 | 409 `conference-full` before joining; LiveKit refuses at connect time as well |
+| Scheduled links (`MEETY_SCHEDULING_SIGNING_SECRET`) | off | planning needs the creation code when one is set; a link starts only its own room, only within its period, through the cap; outside it 409 |
+| Integration API keys (`MEETY_INTEGRATION_API_KEY`) | off | 401 without a configured key; after 5 wrong keys from one address within 15 minutes, wrong keys get 429 (a right key always works); instant meetings count against the cap and the 64 in progress |
 
 Client addresses come from `X-Forwarded-For` only when the request arrives from
 a trusted proxy network (`MEETY_TRUSTED_PROXY_NETWORK`); otherwise the direct
@@ -128,6 +130,22 @@ are in memory and per app instance; the active-meeting cap counts every room
 in LiveKit and serializes the starts of this instance. The code is compared in constant time and
 never logged. **Set a code on any server reachable from the internet** until
 you are comfortable with anonymous meeting creation.
+
+### Scheduled links and API keys
+
+- A scheduled link is a bearer link: anyone who has it can join, and within
+  its period start the meeting, until its planned end. It cannot be revoked
+  one by one; replacing the signing secret ends all of them at once. A long
+  period ("any time before", planning far ahead) widens the window; the
+  planner chooses it.
+- Links are signed with HMAC-SHA256 under their own secret, verified in
+  constant time, in exactly one spelling; every failure answers like an
+  unknown meeting (404). The content (times, a random id) is readable by
+  link holders and holds nothing personal.
+- An API key gives full API access. Keep keys on servers; remove a leaked
+  key from the list and restart (other keys keep working). Keys, links and
+  the signing secret are never logged; like meeting keys, links appear in a
+  proxy's access log when one is enabled.
 
 ## TURN
 
