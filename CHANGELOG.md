@@ -27,8 +27,9 @@ All notable changes are recorded here. The format follows
 - Instant meetings from the integration API can open with camera and
   microphone on and join without the pre-join screen
   (`{"camera":true,"microphone":true,"joinDirectly":true}`). The options are
-  signed into the link for that meeting only and apply to its first
-  opening.
+  signed into the link for that meeting only, apply to its first opening
+  and expire after `MEETY_INTEGRATION_LAUNCH_MINUTES` (default 15). After
+  such a join a notice says which devices are on.
 
 - A **Feedback** link at the bottom of every page opens a short page (in a new
   tab, so a meeting keeps running) with links to ask questions, share ideas,

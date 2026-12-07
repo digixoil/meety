@@ -25,6 +25,7 @@ values.
 | `Meety:Scheduling:SigningSecret` | no | (base64 of 32+ random bytes) | Signs scheduled-meeting links ([Scheduled meetings](#scheduled-meetings)). Empty = off. Used for nothing else; must differ from the LiveKit secret. Never logged |
 | `Meety:Scheduling:MaxDaysAhead`, `MaxHours` | no (90, 12) | | Latest planned end in days from now, and the longest planned meeting. Checked when a link is made only |
 | `Meety:Integration:ApiKeys:N` | no | (32–512 random characters) | Keys for the integration API ([integration-api.md](integration-api.md)). No key = API off; blank entries are ignored. Visible ASCII without spaces (they travel in the `Authorization` header). Each key gives full access to the API. Never logged |
+| `Meety:Integration:LaunchMinutes` | no (15) | | How long an instant meeting's launch options (devices on, join at once) apply after the link is made, 1–1440; later the link opens the ordinary pre-join screen |
 | `Meety:Integration:ReferencePage` | no (`false`) | `true` | The API's reference page at `/integration/reference` (needs a key). The OpenAPI document at `/integration/openapi/v1.json` is served whenever the API is on |
 | `Meety:DataProtection:KeysPath` | no (image: `/data/keys`) | `/data/keys` | Directory of the key ring that protects the display-name cookie. Must be persistent. |
 
@@ -154,6 +155,7 @@ What turns what on:
 | `MEETY_SCHEDULING_SIGNING_SECRET`, `MEETY_SCHEDULING_MAX_DAYS_AHEAD`, `MEETY_SCHEDULING_MAX_HOURS` | `Meety:Scheduling:*` ([Scheduled meetings](#scheduled-meetings)); empty secret = off |
 | `MEETY_INTEGRATION_API_KEY`, `MEETY_INTEGRATION_API_KEY_2` | `Meety:Integration:ApiKeys:0` and `:1` ([integration-api.md](integration-api.md)); the second allows replacing a key without a gap; empty = off |
 | `MEETY_INTEGRATION_REFERENCE_PAGE` | `Meety:Integration:ReferencePage` (default `false`) |
+| `MEETY_INTEGRATION_LAUNCH_MINUTES` | `Meety:Integration:LaunchMinutes` (default 15) |
 | `MEETY_TEST_MEETING_KEY` | Testing only: `Meety:TestMeeting:Key` ([Test meeting](#test-meeting)); empty = off |
 | `MEETY_CREATION_CODE`, `MEETY_MAX_ACTIVE_ROOMS`, `MEETY_RATE_CREATE_PER_MINUTE`, `MEETY_RATE_JOIN_PER_MINUTE`, `MEETY_RATE_IDENTITY_PER_MINUTE`, `MEETY_CREATION_CODE_ATTEMPTS` | Abuse controls (`Meety:Abuse:*` above) |
 | `MEETY_TRAEFIK_HTTP_PORT`, `MEETY_TRAEFIK_HTTPS_PORT` | Bundled Traefik only: host ports (default 80/443; keep them on servers). With another HTTPS port, the public URLs must include it |

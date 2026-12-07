@@ -137,6 +137,11 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
             failures.Add("Meety:Scheduling:MaxHours must be between 1 and 168.");
         }
 
+        if (options.Integration.LaunchMinutes is < 1 or > 1440)
+        {
+            failures.Add("Meety:Integration:LaunchMinutes must be between 1 and 1440.");
+        }
+
         IReadOnlyList<string> apiKeys = options.Integration.EffectiveKeys();
         string liveKitSecret = options.LiveKit.ApiSecret ?? string.Empty;
         for (int i = 0; i < options.Integration.ApiKeys.Count; i++)

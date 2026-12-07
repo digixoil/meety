@@ -65,7 +65,8 @@ public static class IntegrationEndpoints
                 + "from this answer; if nobody joins within the server's empty timeout (5 minutes in the Compose example) it "
                 + "ends. Send the link at once. A repeated request starts another meeting. The optional body says how the "
                 + "link opens (camera, microphone, joining without the pre-join screen); the options are signed into the "
-                + "link's launch parameter, so they cannot be added to other links.")
+                + "link's launch parameter, so they cannot be added to other links, and expire after the server's LaunchMinutes "
+                + "(default 15): open the link at once.")
             // The optional body is described by the document only: content-type metadata would make
             // routing skip this endpoint for requests without a body.
             .ProducesProblem(StatusCodes.Status400BadRequest)
@@ -133,7 +134,7 @@ public static class IntegrationEndpoints
         }
 
         loggers.CreateLogger(typeof(IntegrationEndpoints)).ConferenceCreated();
-        string url = launchLinks.Url(ConferenceEndpoints.InvitationUrl(options.Value, key), key, launch);
-        return TypedResults.Created($"/api/conferences/{key}", new ConferenceResponse(key, url, Launch: launch.Any ? launch : null));
+        (string url, LaunchOptions? signed) = launchLinks.Sign(ConferenceEndpoints.InvitationUrl(options.Value, key), key, launch);
+        return TypedResults.Created($"/api/conferences/{key}", new ConferenceResponse(key, url, Launch: signed));
     }
 }

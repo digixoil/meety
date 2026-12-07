@@ -69,16 +69,18 @@ Accepted risks (documented, not mitigated in this version):
 
 ## Defaults that must stay
 
-- No camera, microphone or screen capture without an explicit user action in
-  the current session; previous browser permissions do not count. The
-  pre-join switches count as that action, but capture starts only after
-  entering the meeting; they are off on every visit and never stored.
-  One exception: an instant meeting's link from the integration API may
-  carry launch options (devices on, join at once), standing for the user's
-  action in the calling application (for example answering a call). They
-  are signed by the server for that meeting only, so nobody can add them to
-  a link; anything else in `launch` is ignored. They apply to the first
-  opening only, and the browser's own permission prompt still applies.
+- No camera, microphone or screen capture without a deliberate action by
+  the person in the current session; permissions given earlier in the
+  browser never count on their own. The action is either:
+  - in Meety: the pre-join switches and **Join meeting** (capture starts only
+    after entering; the switches are off on every visit and never stored); or
+  - in an application the operator integrated (for example answering a
+    call), passed on by an instant meeting's link whose launch options the
+    server signed for that meeting. Nobody else can add them to a link; they
+    apply to the first opening only, for `Meety:Integration:LaunchMinutes`
+    (default 15) after the link was made; anything else in `launch` is
+    ignored. After such a join a notice says which devices are on, and the
+    browser's own permission prompt still applies.
 - No device enumeration before a device is on; cameras are listed only while
   the camera is on.
 - A device that stops by itself is turned off, never replaced by another

@@ -22,6 +22,7 @@ test('Integration API: a launch link joins at once with camera and microphone; a
   await page.goto(link.pathname + link.search);
   await expect(page.getByRole('button', { name: 'Microphone: on' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Camera: on' })).toBeEnabled();
+  await expect(page.getByText('You joined with your camera and microphone on.')).toBeVisible();
   expect(new URL(page.url()).search).toBe('');
   const record = await media(page);
   expect(record.liveTracks.map((track) => track.kind).sort()).toEqual(['audio', 'video']);

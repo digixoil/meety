@@ -349,4 +349,33 @@ public sealed class IntegrationApiTests
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
         Assert.Equal(0, factory.Rooms.Count);
     }
+
+    [Theory]
+    [InlineData(null, 15)]
+    [InlineData("2", 2)]
+    public async Task InstantMeeting_LaunchOptions_ExpireAfterLaunchMinutes_TheLinkKeepsWorking(string? setting, int minutes)
+    {
+        using MeetyFactory factory = Factory(true, Key);
+        if (setting is not null)
+        {
+            factory.Overrides["Meety:Integration:LaunchMinutes"] = setting;
+        }
+
+        using HttpClient client = Caller(factory);
+        DateTimeOffset madeAt = factory.Time.GetUtcNow();
+        using HttpResponseMessage response = await StartWithAsync(client, """{"joinDirectly":true}""");
+        JsonElement body = await BodyAsync(response);
+        string key = body.GetProperty("key").GetString()!;
+        string launch = LaunchOf(body.GetProperty("url").GetString()!);
+        DateTimeOffset expiresAt = body.GetProperty("launch").GetProperty("expiresAt").GetDateTimeOffset();
+        Assert.Equal(madeAt.AddMinutes(minutes).ToUnixTimeSeconds(), expiresAt.ToUnixTimeSeconds());
+
+        factory.Time.Set(expiresAt.AddSeconds(-1));
+        Assert.True((await LookupAsync(factory, key, launch)).GetProperty("launch").GetProperty("joinDirectly").GetBoolean());
+
+        factory.Time.Set(expiresAt);
+        JsonElement late = await LookupAsync(factory, key, launch);
+        Assert.Equal(JsonValueKind.Null, late.GetProperty("launch").ValueKind);
+        Assert.Equal($"{MeetyFactory.PublicOrigin}/conference/{key}", late.GetProperty("url").GetString());
+    }
 }

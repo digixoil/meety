@@ -53,6 +53,8 @@ interface MeetingViewProps {
   onRejoin: () => void;
   /** The microphone was switched on before joining: no "muted" hint when entering. */
   microphoneOnJoin?: boolean;
+  /** Joined without the pre-join screen (an integration's launch link): says which devices are on. */
+  joinedDirectly?: boolean;
   /** The meeting no longer exists. */
   onGone: () => void;
 }
@@ -76,8 +78,10 @@ export function MeetingView({
   onRejoin,
   onGone,
   microphoneOnJoin = false,
+  joinedDirectly = false,
 }: MeetingViewProps) {
   const meeting = useMeeting(session);
+  const directJoin = useDirectJoinNotice(meeting, joinedDirectly);
   const announcement = useMeetingEvents(meeting);
   const mutedHint = useMutedHint(meeting, microphoneOnJoin);
   const [sounds, setSounds] = useState(soundsEnabled);
@@ -224,6 +228,14 @@ export function MeetingView({
             <p>{meeting.deviceError}</p>
             <button type="button" className="secondary" onClick={() => session.clearDeviceError()}>
               Dismiss
+            </button>
+          </div>
+        )}
+        {directJoin && (
+          <div className="notice" role="status">
+            <p>{directJoin.text}</p>
+            <button type="button" className="secondary" onClick={directJoin.dismiss}>
+              OK
             </button>
           </div>
         )}
@@ -546,6 +558,28 @@ function useMutedHint(meeting: MeetingSnapshot, microphoneOnJoin: boolean): bool
   return shown > expired && connected && !microphoneOn;
 }
 
+/** After a join without the pre-join screen: which devices are on, from the connection for
+ * {@link directJoinNoticeMilliseconds} or until dismissed. Nothing when no device is on. */
+function useDirectJoinNotice(
+  meeting: MeetingSnapshot,
+  joinedDirectly: boolean,
+): { text: string; dismiss: () => void } | null {
+  const [phase, setPhase] = useState<'waiting' | 'shown' | 'done'>(
+    joinedDirectly ? 'waiting' : 'done',
+  );
+  if (phase === 'waiting' && meeting.status === 'connected') setPhase('shown');
+  useEffect(() => {
+    if (phase !== 'shown') return;
+    const timer = window.setTimeout(() => setPhase('done'), directJoinNoticeMilliseconds);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+  if (phase !== 'shown') return null;
+  const on = [meeting.cameraOn && 'camera', meeting.microphoneOn && 'microphone'].filter(Boolean);
+  if (on.length === 0) return null;
+  return { text: `You joined with your ${on.join(' and ')} on.`, dismiss: () => setPhase('done') };
+}
+
+const directJoinNoticeMilliseconds = 10_000;
 const mutedHintMilliseconds = 6000;
 const copiedMilliseconds = 2000;
 

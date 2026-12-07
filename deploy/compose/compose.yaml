@@ -48,6 +48,7 @@ services:
       Meety__Integration__ApiKeys__0: ${MEETY_INTEGRATION_API_KEY:-}
       Meety__Integration__ApiKeys__1: ${MEETY_INTEGRATION_API_KEY_2:-}
       Meety__Integration__ReferencePage: ${MEETY_INTEGRATION_REFERENCE_PAGE:-false}
+      Meety__Integration__LaunchMinutes: ${MEETY_INTEGRATION_LAUNCH_MINUTES:-15}
     volumes:
       - app-keys:/data/keys
     ports:

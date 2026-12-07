@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { json, mockApi, problem } from '../test-utils';
 import { FakeSession } from '../meeting/fakeSession';
@@ -20,7 +20,12 @@ const joinInfo = () =>
 /** A link from the integration API; the server confirms its options (or not: null). */
 function openLink(launch: LaunchOptions | null, displayName: string | null = 'Alice') {
   window.history.replaceState(null, '', `/conference/${key}?launch=${token}`);
-  const createSession = vi.fn(() => new FakeSession());
+  const sessions: FakeSession[] = [];
+  const createSession = vi.fn(() => {
+    const session = new FakeSession();
+    sessions.push(session);
+    return session;
+  });
   const api = mockApi({
     'GET /api/identity': () => json({ displayName }),
     'PUT /api/identity': () => json({ displayName: 'Bob' }),
@@ -30,7 +35,7 @@ function openLink(launch: LaunchOptions | null, displayName: string | null = 'Al
   });
   render(<ConferencePage conferenceKey={key} createSession={createSession} />);
   const joins = () => api.calls.filter((call) => call.path.endsWith('/join')).length;
-  return { ...api, createSession, joins };
+  return { ...api, createSession, joins, sessions };
 }
 
 describe('ConferencePage with launch options', () => {
@@ -116,5 +121,26 @@ describe('ConferencePage with launch options', () => {
     await waitFor(() =>
       expect(calls.filter((call) => call.path.endsWith('/join'))).toHaveLength(1),
     );
+  });
+
+  it('says which devices are on after joining at once, until OK', async () => {
+    const { sessions } = openLink({ camera: true, microphone: true, joinDirectly: true });
+    await screen.findByRole('toolbar', { name: 'Meeting controls' });
+
+    act(() => sessions[0]?.emit({ status: 'connected', cameraOn: true, microphoneOn: false }));
+    expect(screen.getByText('You joined with your camera on.')).toBeInTheDocument();
+    act(() => sessions[0]?.emit({ microphoneOn: true }));
+    expect(screen.getByText('You joined with your camera and microphone on.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'OK' }));
+    expect(screen.queryByText(/^You joined with/u)).not.toBeInTheDocument();
+  });
+
+  it('shows no such notice after an ordinary join', async () => {
+    const { sessions } = openLink({ camera: true, microphone: false, joinDirectly: false });
+    await userEvent.click(await screen.findByRole('button', { name: 'Join meeting' }));
+    await screen.findByRole('toolbar', { name: 'Meeting controls' });
+
+    act(() => sessions[0]?.emit({ status: 'connected', cameraOn: true }));
+    expect(screen.queryByText(/^You joined with/u)).not.toBeInTheDocument();
   });
 });

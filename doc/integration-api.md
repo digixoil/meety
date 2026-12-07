@@ -117,16 +117,19 @@ curl -sS -X POST https://meet.example.com/integration/v1/meetings \
 | `joinDirectly` | `false` | Join at once, without the **Ready to join?** screen |
 
 With any of them true, `url` carries a `launch` parameter
-(`…/conference/Xq…?launch=…`) and `launch` repeats the options. The
-options are signed by the server for this meeting only: they cannot be
-added to, or copied onto, other links. A changed, foreign or damaged
-`launch` value is ignored and the link opens as usual.
+(`…/conference/Xq…?launch=…`) and `launch` repeats the options with
+`expiresAt`. The options are signed by the server for this meeting only:
+they cannot be added to, or copied onto, other links. They apply for
+`Meety:Integration:LaunchMinutes` (default 15) after the request: open the
+link at once. A late, changed, foreign or damaged `launch` value is ignored
+and the link opens as usual.
 
 - Without `joinDirectly`, the switches are set but the visitor still
   chooses **Join meeting**.
 - With `joinDirectly`, a visitor who has used Meety before joins at once; a
   first-time visitor types a name first, then joins. If joining fails (for
   example the meeting is full), the **Ready to join?** screen shows why.
+  In the meeting a short notice says which devices are on.
 - The browser still asks for camera and microphone permission unless it was
   given before. If the visitor refuses, they join with that device off.
 - The options apply to the first opening only: Meety removes `launch` from

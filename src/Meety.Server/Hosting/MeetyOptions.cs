@@ -49,6 +49,10 @@ public sealed class IntegrationOptions
 {
     public const int MinimumKeyLength = 32;
 
+    /// <summary>How long an instant meeting's launch options (devices on, join at once) apply after
+    /// the link is made; later the link opens the ordinary pre-join screen.</summary>
+    public int LaunchMinutes { get; set; } = 15;
+
     /// <summary>Longest key a request may present; longer configured keys could never match.</summary>
     public const int MaximumKeyLength = 512;
 

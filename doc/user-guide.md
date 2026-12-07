@@ -56,8 +56,8 @@ always starts in the meeting. **Change name** changes the name you join with.
 
 Someone who received the link opens it, types a name and joins the same way.
 A link made by another application (for example after a call is answered)
-may switch camera or microphone on, or join at once, the first time it is
-opened.
+may switch camera or microphone on, or join at once, when it is opened
+soon after it was made; a notice then says which devices are on.
 A link pasted on the start page (**Have an invitation link?**) opens the
 meeting too.
 

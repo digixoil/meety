@@ -50,6 +50,7 @@ export function ConferencePage({
     session: MeetingSession;
     devices: DeviceChoice;
     conference: ConferenceInfo;
+    direct: boolean;
   } | null>(null);
   // Set synchronously, so a second click before the next render cannot join twice.
   const joinInFlight = useRef(false);
@@ -145,10 +146,10 @@ export function ConferencePage({
       return;
     directJoinPending.current = false;
     const state = lookup.conference.schedule?.state;
-    if (state !== 'notYetOpen' && state !== 'ended') void join();
+    if (state !== 'notYetOpen' && state !== 'ended') void join(true);
   });
 
-  async function join() {
+  async function join(direct = false) {
     if (joinInFlight.current || lookup.status !== 'found') return;
     // The meeting keeps the conference it was joined with: later lookups cannot replace it.
     const { conference } = lookup;
@@ -163,7 +164,7 @@ export function ConferencePage({
       // The token stays in memory only; it is never stored or put in the URL.
       const join = await api.joinConference(conferenceKey);
       if (!mounted.current) return;
-      setMeeting({ session: createSession(join, chosen), devices: chosen, conference });
+      setMeeting({ session: createSession(join, chosen), devices: chosen, conference, direct });
     } catch (error) {
       if (error instanceof ApiError && error.type === ProblemTypes.conferenceNotFound) {
         setLookup({ status: 'notFound' });
@@ -197,6 +198,7 @@ export function ConferencePage({
         inviteUrl={joined.url}
         testMeeting={joined.testMeeting === true}
         microphoneOnJoin={meeting.devices.microphone}
+        joinedDirectly={meeting.direct}
         onRejoin={() => {
           setDevices(noDevices);
           setMeeting(null);
