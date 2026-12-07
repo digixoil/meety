@@ -356,9 +356,6 @@
               "string"
             ],
             "format": "date-time"
-          },
-          "any": {
-            "type": "boolean"
           }
         },
         "description": "How a meeting link opens for whoever follows it: camera and microphone switched on in\n    advance, and joining without the pre-join screen. Only an integration caller can ask for them.\n    `ExpiresAt`: until when the link applies them (later it opens as any other link)."

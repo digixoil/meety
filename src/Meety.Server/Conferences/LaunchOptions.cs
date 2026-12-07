@@ -12,7 +12,8 @@ namespace Meety.Server.Conferences;
 /// <c>ExpiresAt</c>: until when the link applies them (later it opens as any other link).</summary>
 public sealed record LaunchOptions(bool Camera, bool Microphone, bool JoinDirectly, DateTimeOffset? ExpiresAt = null)
 {
-    public bool Any => Camera || Microphone || JoinDirectly;
+    /// <summary>Whether any option is set (a method, so it is not part of the JSON answer).</summary>
+    public bool AnySet() => Camera || Microphone || JoinDirectly;
 }
 
 /// <summary>Signs launch options into a link's <c>launch</c> parameter and reads them back.
@@ -40,7 +41,7 @@ public sealed class LaunchLinks(IDataProtectionProvider protectionProvider, Time
     public (string Url, LaunchOptions? Launch) Sign(string invitationUrl, string key, LaunchOptions requested)
     {
         ArgumentNullException.ThrowIfNull(requested);
-        if (!requested.Any)
+        if (!requested.AnySet())
         {
             return (invitationUrl, null);
         }

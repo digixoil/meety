@@ -23,7 +23,9 @@ All notable changes are recorded here. The format follows
   `/integration/openapi/v1.json`. An optional reference page at
   `/integration/reference` (`MEETY_INTEGRATION_REFERENCE_PAGE=true`) shows
   it and lets developers try requests with a key. Both show the server's
-  version and commit.
+  version and commit. A copy of the document is kept in
+  `doc/api/integration-openapi-v1.json`, checked against the server by the
+  tests.
 - Instant meetings from the integration API can open with camera and
   microphone on and join without the pre-join screen
   (`{"camera":true,"microphone":true,"joinDirectly":true}`). The options are

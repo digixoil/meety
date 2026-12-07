@@ -18,6 +18,16 @@ While the API is on, its OpenAPI 3.1 document is at
 same contract as a page where requests can be tried with a key. Both name
 the server's version and commit, and need no key.
 
+The same document, for this version of the source, is in the repository:
+[api/integration-openapi-v1.json](api/integration-openapi-v1.json) (the
+server's version and commit replaced by placeholders). The tests compare it
+with the server's, so it changes only with the contract.
+
+| Method and path | Operation |
+| --- | --- |
+| `POST /integration/v1/scheduled-meetings` | [Scheduled meeting](#scheduled-meeting): a link for a planned time |
+| `POST /integration/v1/meetings` | [Instant meeting](#instant-meeting): a meeting started now |
+
 ## Access
 
 Send a configured key on every request:
@@ -77,7 +87,8 @@ Content-Type: application/json
     "now": "2026-12-07T15:02:11+00:00",
     "state": "notYetOpen",
     "running": false
-  }
+  },
+  "launch": null
 }
 ```
 
@@ -142,6 +153,36 @@ The meeting exists from this answer. If nobody joins within the server's
 empty timeout (5 minutes in the Compose example), it ends and the link
 shows "not available". Send the link at once; do not request instant
 meetings in advance (use a scheduled meeting for that).
+
+## Answer fields
+
+Both operations answer `201 Created` with the same object. Times are
+ISO 8601 with an offset; treat unknown fields as possible later additions
+and ignore them.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `key` | string | The meeting's key, the last part of `url` |
+| `url` | string | The link to send to the participants |
+| `testMeeting` | boolean | Always `false` here (only the operator's test meeting has `true`) |
+| `schedule` | object or `null` | Scheduled meetings only, see below |
+| `launch` | object or `null` | Instant meetings with launch options only, see below |
+
+`schedule`, as the server saw it when answering:
+
+| Field | Meaning |
+| --- | --- |
+| `opensAt`, `startsAt`, `endsAt` | The planned times, rounded to whole seconds |
+| `now` | The server's time of the answer; compare with it, not with your clock |
+| `state` | `notYetOpen` (before `opensAt`), `early` (before `startsAt`), `open` (until `endsAt`), `overtime` (after `endsAt`, still running), `ended` |
+| `running` | Whether the meeting is running now (`false` in a fresh answer) |
+
+`launch`:
+
+| Field | Meaning |
+| --- | --- |
+| `camera`, `microphone`, `joinDirectly` | The options the link applies |
+| `expiresAt` | Until when the link applies them; later it opens as usual |
 
 ## Errors and retries
 

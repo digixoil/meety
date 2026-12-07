@@ -158,8 +158,9 @@ public sealed partial class IntegrationReferenceTests
             schemas["ScheduleInfo"]!["properties"]!["state"]!["enum"]!.AsArray().Select(node => node!.GetValue<string>()));
     }
 
-    /// <summary>The published contract changes only on purpose. After an intended change, run the
-    /// tests once with MEETY_UPDATE_SNAPSHOTS=1 and review the snapshot's diff.</summary>
+    /// <summary>The published contract changes only on purpose. The snapshot is also the copy
+    /// published with the documentation (doc/api). After an intended change, run the tests once
+    /// with MEETY_UPDATE_SNAPSHOTS=1 and review the snapshot's diff.</summary>
     [Fact]
     public async Task Document_MatchesSnapshot()
     {
@@ -180,15 +181,16 @@ public sealed partial class IntegrationReferenceTests
         Assert.Equal((await File.ReadAllTextAsync(file, Ct)).ReplaceLineEndings("\n"), actual);
     }
 
-    /// <summary>In the test project's source folder, found from the test binary (build paths are
-    /// deterministic, so the compiler's source paths are not real).</summary>
+    /// <summary>In the repository's doc/api folder, found from the test binary through the test
+    /// project's source folder (build paths are deterministic, so the compiler's source paths are
+    /// not real).</summary>
     private static string SnapshotPath()
     {
         for (DirectoryInfo? folder = new(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
         {
             if (File.Exists(Path.Combine(folder.FullName, "Meety.IntegrationTests.csproj")))
             {
-                return Path.Combine(folder.FullName, "Snapshots", "integration-openapi-v1.json");
+                return Path.GetFullPath(Path.Combine(folder.FullName, "..", "..", "doc", "api", "integration-openapi-v1.json"));
             }
         }
 

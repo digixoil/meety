@@ -291,6 +291,9 @@ public sealed class IntegrationApiTests
         Assert.True(confirmed.GetProperty("camera").GetBoolean());
         Assert.False(confirmed.GetProperty("microphone").GetBoolean());
         Assert.True(confirmed.GetProperty("joinDirectly").GetBoolean());
+        string[] fields = ["camera", "microphone", "joinDirectly", "expiresAt"];
+        Assert.Equal(fields, body.GetProperty("launch").EnumerateObject().Select(p => p.Name));
+        Assert.Equal(fields, confirmed.EnumerateObject().Select(p => p.Name));
 
         // Not on another meeting, not damaged, not oversized, and not without the value.
         using HttpResponseMessage other = await StartAsync(client);
