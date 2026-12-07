@@ -41,6 +41,9 @@ for argument in "$@"; do
   esac
 done
 [ -n "$source" ] || { echo "usage: ./set-turn-scope.sh <IPv4 address> | --discover  [--apply | --print]" >&2; exit 1; }
+if [ "$print_only" = true ] && [ "$apply" = true ]; then
+  echo "--print only prints the lines and changes nothing; use --apply without --print to write .env" >&2; exit 1
+fi
 [ "$print_only" = true ] || [ -f .env ] || { echo "no .env here: copy a preset first" >&2; exit 1; }
 stun_servers="${MEETY_TURN_STUN_SERVERS:-}"
 if [ -z "$stun_servers" ] && [ -f .env ]; then
@@ -137,8 +140,13 @@ if all(current.get(k) == v for k, v in values.items()):
     print(f"hardened TURN for {node}: unchanged")
     sys.exit(10)
 seen, output = set(), []
+# A commented placeholder ("# MEETY_TURN_DENY_PEER_CIDRS=") takes the value when the name is not set,
+# so the values land in the template's TURN section instead of at the end of the file.
+placeholder = lambda line: line.lstrip("#").strip().split("=", 1)[0] if line.startswith("#") and "=" in line else None
 for line in lines:
     name = line.split("=", 1)[0] if "=" in line and not line.startswith("#") else None
+    if name is None and placeholder(line) in values and placeholder(line) not in current:
+        name = placeholder(line)
     if name in values:
         if name not in seen:
             output.append(f"{name}={values[name]}")

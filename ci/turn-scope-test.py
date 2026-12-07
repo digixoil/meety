@@ -102,6 +102,12 @@ for address in ["127.0.0.1", "0.0.0.0", "0.1.2.3", "169.254.1.1", "224.0.0.1", "
     check(f"refused: {address}", code == 1 and read_env(directory) == {"A": ["1"]})
     shutil.rmtree(directory)
 
+# --print with --apply is refused: printing never writes, so --apply would silently do nothing.
+directory = workdir("A=1\n")
+code, output = run(directory, "--print", "--apply", "203.0.113.10")
+check("refused: --print together with --apply", code == 1 and read_env(directory) == {"A": ["1"]}, output)
+shutil.rmtree(directory)
+
 # .env: one coherent change, permissions kept, other lines and comments untouched, idempotent.
 original = "# comment\nMEETY_RTC_USE_EXTERNAL_IP=true\nMEETY_RTC_NODE_IP=\nOTHER=x\nMEETY_TURN_DENY_PEER_CIDRS='[]'\nMEETY_TURN_DENY_PEER_CIDRS='[]'\n"
 directory = workdir(original)
@@ -122,6 +128,16 @@ before = open(os.path.join(directory, ".env")).read()
 code, output = run(directory, "203.0.113.10", "--apply")
 check("same address again: unchanged, nothing applied", code == 0 and "unchanged" in output
       and open(os.path.join(directory, ".env")).read() == before, output)
+shutil.rmtree(directory)
+
+# Commented placeholders take the values; a set name wins over its placeholder.
+directory = workdir("# TURN\n# MEETY_TURN_DENY_PEER_CIDRS=\n# MEETY_TURN_ALLOW_PEER_CIDRS=\n#MEETY_RTC_NODE_IP=\nMEETY_RTC_NODE_IP=\nEND=1\n")
+code, output = run(directory, "203.0.113.10")
+text = open(os.path.join(directory, ".env")).read().splitlines()
+check("placeholders filled in place, set names replaced, nothing appended", code == 0
+      and text[1].startswith("MEETY_TURN_DENY_PEER_CIDRS='[") and text[2] == "MEETY_TURN_ALLOW_PEER_CIDRS='[]'"
+      and text[3] == "#MEETY_RTC_NODE_IP=" and text[4] == "MEETY_RTC_NODE_IP=203.0.113.10"
+      and text[5] == "END=1" and text[6:] == ["MEETY_RTC_USE_EXTERNAL_IP=false"], "\n".join(text))
 shutil.rmtree(directory)
 
 # Discovery: a public answer is written; failures, disagreement and non-public answers change nothing.
