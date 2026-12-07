@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api, ApiError, describeError, ProblemTypes } from '../api';
 import { NameForm } from '../components/NameForm';
+import { PlanMeeting } from '../components/PlanMeeting';
 import { PageHeading } from '../components/PageHeading';
 import { useIdentity } from '../identity';
 import { invitationPath, navigate } from '../navigation';
@@ -12,7 +13,10 @@ export function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [codeNeeded, setCodeNeeded] = useState(false);
   const [code, setCode] = useState('');
+  const [schedulingAvailable, setSchedulingAvailable] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const codeId = useId();
+  const codeInput = useRef<HTMLInputElement>(null);
   // False once the page is gone (an invitation opened meanwhile): a late answer moves nowhere.
   const mounted = useRef(true);
   useEffect(() => {
@@ -27,7 +31,11 @@ export function HomePage() {
     let active = true;
     api
       .getFeatures()
-      .then((features) => active && setCodeNeeded(features.creationCodeRequired))
+      .then((features) => {
+        if (!active) return;
+        setCodeNeeded(features.creationCodeRequired);
+        setSchedulingAvailable(features.schedulingAvailable === true);
+      })
       .catch(() => undefined);
     return () => {
       active = false;
@@ -108,6 +116,7 @@ export function HomePage() {
                 <label htmlFor={codeId}>Code to start a meeting</label>
                 <input
                   id={codeId}
+                  ref={codeInput}
                   type="password"
                   value={code}
                   autoComplete="off"
@@ -122,12 +131,28 @@ export function HomePage() {
               <button type="submit" disabled={starting}>
                 {starting ? 'Starting…' : 'Start a meeting'}
               </button>
+              {schedulingAvailable && !planning && (
+                <button type="button" className="link" onClick={() => setPlanning(true)}>
+                  Plan for later
+                </button>
+              )}
             </div>
           </form>
           {error && (
             <p className="error" role="alert">
               {error}
             </p>
+          )}
+          {schedulingAvailable && planning && (
+            <PlanMeeting
+              code={code}
+              codeNeeded={codeNeeded}
+              onCodeNeeded={() => {
+                setCodeNeeded(true);
+                codeInput.current?.focus();
+              }}
+              onClose={() => setPlanning(false)}
+            />
           )}
           <OpenInvitation />
         </>

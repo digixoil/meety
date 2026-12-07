@@ -1,11 +1,38 @@
 /** Typed client for the Meety API. All calls are same-origin JSON; the server answers errors with
  * ProblemDetails, surfaced here as ApiError (status + stable type). Tokens are never stored. */
 
+export type ScheduleState = 'notYetOpen' | 'early' | 'open' | 'overtime' | 'ended';
+
+/** A scheduled meeting's planned times (ISO 8601, UTC) and its state by the server's clock. */
+export interface ScheduleInfo {
+  opensAt: string;
+  startsAt: string;
+  endsAt: string;
+  now: string;
+  state: ScheduleState;
+  running: boolean;
+}
+
 export interface ConferenceInfo {
   key: string;
   url: string;
   /** The server's test meeting: its link keeps working after the meeting ends. */
   testMeeting?: boolean;
+  /** Only for scheduled meetings. */
+  schedule?: ScheduleInfo | null;
+}
+
+export interface FeaturesInfo {
+  creationCodeRequired: boolean;
+  /** Planning meetings for later is possible on this server. */
+  schedulingAvailable?: boolean;
+}
+
+export interface PlanRequest {
+  creationCode?: string;
+  opensAt: string;
+  startsAt: string;
+  endsAt: string;
 }
 
 export interface JoinInfo {
@@ -25,19 +52,31 @@ export const ProblemTypes = {
   capacityReached: 'urn:meety:capacity-reached',
   conferenceFull: 'urn:meety:conference-full',
   wrongOrigin: 'urn:meety:wrong-origin',
+  meetingNotOpen: 'urn:meety:meeting-not-open',
+  meetingEnded: 'urn:meety:meeting-ended',
+  invalidSchedule: 'urn:meety:invalid-schedule',
 } as const;
 
 export class ApiError extends Error {
   readonly status: number;
   readonly type: string | undefined;
   readonly detail: string | undefined;
+  /** A scheduled meeting's times and state, sent with "not open" and "ended" answers. */
+  readonly schedule: ScheduleInfo | undefined;
 
-  constructor(status: number, title: string, type?: string, detail?: string) {
+  constructor(
+    status: number,
+    title: string,
+    type?: string,
+    detail?: string,
+    schedule?: ScheduleInfo,
+  ) {
     super(title);
     this.name = 'ApiError';
     this.status = status;
     this.type = type;
     this.detail = detail;
+    this.schedule = schedule;
   }
 
   /** The server or the network is temporarily unavailable (retrying may help). */
@@ -68,14 +107,31 @@ function stringOrUndefined(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-const isConference: Check<ConferenceInfo> = (value) => hasStrings(value, 'key', 'url');
+const scheduleStates: readonly string[] = ['notYetOpen', 'early', 'open', 'overtime', 'ended'];
+
+export function isSchedule(value: unknown): value is ScheduleInfo {
+  return (
+    hasStrings(value, 'opensAt', 'startsAt', 'endsAt', 'now', 'state') &&
+    scheduleStates.includes(value.state) &&
+    typeof (value as Record<string, unknown>).running === 'boolean' &&
+    [value.opensAt, value.startsAt, value.endsAt, value.now].every(
+      (time) => !Number.isNaN(Date.parse(time)),
+    )
+  );
+}
+
+function isConference(value: unknown): value is ConferenceInfo {
+  if (!hasStrings(value, 'key', 'url')) return false;
+  const schedule = (value as Record<string, unknown>).schedule;
+  return schedule === undefined || schedule === null || isSchedule(schedule);
+}
 const isJoin: Check<JoinInfo> = (value) =>
   hasStrings(value, 'serverUrl', 'accessToken', 'participantId', 'displayName');
 function isIdentity(value: unknown): value is { displayName: string | null } {
   return isObject(value) && (value.displayName === null || typeof value.displayName === 'string');
 }
 const isSavedIdentity: Check<{ displayName: string }> = (value) => hasStrings(value, 'displayName');
-function isFeatures(value: unknown): value is { creationCodeRequired: boolean } {
+function isFeatures(value: unknown): value is FeaturesInfo {
   return isObject(value) && typeof value.creationCodeRequired === 'boolean';
 }
 
@@ -115,6 +171,7 @@ async function failed(response: Response): Promise<ApiError> {
     stringOrUndefined(fields.title) ?? `Request failed (${response.status})`,
     stringOrUndefined(fields.type),
     stringOrUndefined(fields.detail),
+    isSchedule(fields.schedule) ? fields.schedule : undefined,
   );
 }
 
@@ -155,6 +212,8 @@ export const api = {
     request('GET', `/api/conferences/${encodeURIComponent(key)}`, isConference),
   joinConference: (key: string) =>
     request('POST', `/api/conferences/${encodeURIComponent(key)}/join`, isJoin),
+  planMeeting: (plan: PlanRequest) =>
+    request('POST', '/api/scheduled-meetings', isConference, plan),
 };
 
 /** Turns an error into a sentence for the user; never shows raw server internals. */

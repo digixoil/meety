@@ -252,4 +252,78 @@ describe('HomePage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(detail);
   });
+
+  it('offers planning only where the server supports it', async () => {
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      'GET /api/features': () => json({ creationCodeRequired: false }),
+    });
+    render(<HomePage />);
+
+    await screen.findByRole('button', { name: 'Start a meeting' });
+    expect(screen.queryByRole('button', { name: 'Plan for later' })).not.toBeInTheDocument();
+  });
+
+  it('plans a meeting: one link to copy, nothing started, no device touched', async () => {
+    const media = watchMediaDevices();
+    const token =
+      'ARAREhMUFRYXGBkaGxwdHh9rH7AQax-3GGsfxShC0yX24BZTw0ok61rUG25K-7JLqrqHBe3Zx4UcrTS8mA';
+    const { calls } = mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      'GET /api/features': () => json({ creationCodeRequired: false, schedulingAvailable: true }),
+      'POST /api/scheduled-meetings': (init) => {
+        const body = JSON.parse(String(init?.body)) as {
+          startsAt: string;
+          endsAt: string;
+          opensAt: string;
+        };
+        return json(
+          {
+            key: token,
+            url: `https://meet.example.test/conference/${token}`,
+            schedule: { ...body, now: body.opensAt, state: 'notYetOpen', running: false },
+          },
+          201,
+        );
+      },
+    });
+    render(<HomePage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Plan for later' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create link' }));
+
+    expect(await screen.findByRole('heading', { name: /^Planned: / })).toBeInTheDocument();
+    expect(screen.getByLabelText('Invitation link')).toHaveValue(
+      `https://meet.example.test/conference/${token}`,
+    );
+    expect(screen.getByText(/Meety does not keep it/u)).toBeInTheDocument();
+    const sent = calls.find((call) => call.path === '/api/scheduled-meetings')?.body as {
+      startsAt: string;
+      endsAt: string;
+      opensAt: string;
+      creationCode?: string;
+    };
+    expect(Date.parse(sent.endsAt) - Date.parse(sent.startsAt)).toBe(60 * 60_000);
+    expect(Date.parse(sent.startsAt) - Date.parse(sent.opensAt)).toBe(15 * 60_000);
+    expect(sent.creationCode).toBeUndefined();
+    expect(calls.some((call) => call.path === '/api/conferences')).toBe(false);
+    expect(window.location.pathname).toBe('/');
+    expectNoMediaAccess(media);
+  });
+
+  it('asks for the code before planning on a server that needs one', async () => {
+    const { calls } = mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      'GET /api/features': () => json({ creationCodeRequired: true, schedulingAvailable: true }),
+    });
+    render(<HomePage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Plan for later' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create link' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Enter the code above to plan a meeting.',
+    );
+    expect(calls.some((call) => call.path === '/api/scheduled-meetings')).toBe(false);
+  });
 });

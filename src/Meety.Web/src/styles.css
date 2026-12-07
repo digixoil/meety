@@ -241,8 +241,47 @@ input:focus-visible {
 
 .name-form,
 .open-invitation,
-.copy-link {
+.copy-link,
+.plan-meeting {
   margin-top: 1.5rem;
+}
+
+/* Plan for later: date and times in one row where there is room, one per row on phones. */
+.plan-meeting h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.plan-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.plan-times > div {
+  display: flex;
+  flex: 1 1 8rem;
+  flex-direction: column;
+}
+
+.plan-opening {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.plan-opening legend {
+  margin-bottom: 0.375rem;
+  padding: 0;
+}
+
+.schedule-note {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--accent);
+  border-radius: 0.25rem;
 }
 
 @media (prefers-color-scheme: dark) {

@@ -10,6 +10,10 @@ export type Route =
  * carries 2 data bits, so only A, Q, g and w are canonical there, as on the server). */
 const conferenceKeyPattern = /^[A-Za-z0-9_-]{21}[AQgw]$/;
 
+/** Scheduled-meeting links: 61 bytes as unpadded base64url (82 characters, same last-character
+ * rule). The server checks the signature; the shape only decides which page opens. */
+const scheduledKeyPattern = /^[A-Za-z0-9_-]{81}[AQgw]$/;
+
 export function parseRoute(pathname: string): Route {
   if (pathname === '/' || pathname === '') {
     return { name: 'home' };
@@ -21,7 +25,7 @@ export function parseRoute(pathname: string): Route {
     return { name: 'feedback' };
   }
   const match = /^\/conference\/([^/]+)\/?$/.exec(pathname);
-  if (match?.[1] && conferenceKeyPattern.test(match[1])) {
+  if (match?.[1] && (conferenceKeyPattern.test(match[1]) || scheduledKeyPattern.test(match[1]))) {
     return { name: 'conference', key: match[1] };
   }
   return { name: 'notFound' };

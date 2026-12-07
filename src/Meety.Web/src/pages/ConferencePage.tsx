@@ -6,6 +6,7 @@ import {
   ProblemTypes,
   type ConferenceInfo,
   type JoinInfo,
+  type ScheduleInfo,
 } from '../api';
 import { CopyLink } from '../components/CopyLink';
 import { NameForm } from '../components/NameForm';
@@ -16,6 +17,7 @@ import { MeetingView } from '../meeting/MeetingView';
 import { unlockSounds } from '../meeting/sounds';
 import { MicrophoneIcon, CameraIcon } from '../meeting/Icons';
 import { noDevices, type DeviceChoice, type MeetingSession } from '../meeting/session';
+import { formatMoment, formatPeriod, maxRecheckMs, nextBoundaryDelay } from '../schedule';
 
 type Lookup =
   | { status: 'loading' }
@@ -59,12 +61,21 @@ export function ConferencePage({
   }, []);
   // In memory only, never stored: off on every visit, reload and return from a meeting.
   const [devices, setDevices] = useState<DeviceChoice>(noDevices);
+  // Asking the server again (a scheduled meeting's boundary passed, or its room closed).
+  const [lookupRound, setLookupRound] = useState(0);
+  const recheck = () => setLookupRound((round) => round + 1);
+  // When the shown schedule arrived, to tell after a suspension whether a boundary has passed.
+  const receivedAt = useRef(0);
 
   useEffect(() => {
     let active = true;
     api
       .getConference(conferenceKey)
-      .then((conference) => active && setLookup({ status: 'found', conference }))
+      .then((conference) => {
+        if (!active) return;
+        receivedAt.current = performance.now();
+        setLookup({ status: 'found', conference });
+      })
       .catch((error: unknown) => {
         if (!active) return;
         if (error instanceof ApiError && error.status === 404) {
@@ -76,7 +87,35 @@ export function ConferencePage({
     return () => {
       active = false;
     };
-  }, [conferenceKey]);
+  }, [conferenceKey, lookupRound]);
+
+  // A scheduled meeting changes state at its opening, start and end: one timer to the next of them
+  // (from the server's clock), and one check when the page becomes visible again after a boundary
+  // may have passed (sleep and background tabs delay timers). No polling in between.
+  const schedule = lookup.status === 'found' ? lookup.conference.schedule : null;
+  const inMeeting = meeting !== null;
+  useEffect(() => {
+    if (!schedule || inMeeting) return;
+    const delay = nextBoundaryDelay(schedule);
+    if (delay === null) return;
+    const wait = Math.min(delay + 500, maxRecheckMs);
+    const timer = window.setTimeout(recheck, wait);
+    const onVisible = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        performance.now() - receivedAt.current >= wait
+      ) {
+        recheck();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pageshow', onVisible);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pageshow', onVisible);
+    };
+  }, [schedule, inMeeting]);
 
   async function join() {
     if (joinInFlight.current) return;
@@ -95,6 +134,13 @@ export function ConferencePage({
     } catch (error) {
       if (error instanceof ApiError && error.type === ProblemTypes.conferenceNotFound) {
         setLookup({ status: 'notFound' });
+      } else if (error instanceof ApiError && error.schedule && lookup.status === 'found') {
+        // Not open yet, or ended meanwhile: the answer carries the current state.
+        receivedAt.current = performance.now();
+        setLookup({
+          status: 'found',
+          conference: { ...lookup.conference, schedule: error.schedule },
+        });
       } else if (error instanceof ApiError && error.type === ProblemTypes.displayNameRequired) {
         setDisplayName(null);
       } else {
@@ -149,11 +195,19 @@ export function ConferencePage({
         onGone={() => {
           setDevices(noDevices);
           setMeeting(null);
-          setLookup({ status: 'notFound' });
+          // A scheduled meeting may start again within its period: ask instead of assuming the end.
+          if (conference.schedule) recheck();
+          else setLookup({ status: 'notFound' });
         }}
       />
     );
   }
+
+  if (conference.schedule?.state === 'ended') {
+    return <ScheduledEnded schedule={conference.schedule} />;
+  }
+
+  const notYetOpen = conference.schedule?.state === 'notYetOpen';
 
   if (identity.displayName === null || editingName) {
     return (
@@ -179,9 +233,10 @@ export function ConferencePage({
   return (
     <section className="stack" aria-labelledby="prejoin-title">
       <div id="prejoin-title">
-        <PageHeading>Ready to join?</PageHeading>
+        <PageHeading>{notYetOpen ? 'Not open yet' : 'Ready to join?'}</PageHeading>
       </div>
       {conference.testMeeting === true && <TestMeetingNote />}
+      {conference.schedule && <ScheduleNote schedule={conference.schedule} />}
       <p className="greeting">
         You will join as <strong>{identity.displayName}</strong>.{' '}
         <button
@@ -215,7 +270,7 @@ export function ConferencePage({
           : 'You can join with both off and turn them on later.'}
       </p>
       <div className="actions">
-        <button type="button" onClick={() => void join()} disabled={joining}>
+        <button type="button" onClick={() => void join()} disabled={joining || notYetOpen}>
           {joining ? 'Joining…' : 'Join meeting'}
         </button>
       </div>
@@ -224,7 +279,40 @@ export function ConferencePage({
           {joinError}
         </p>
       )}
-      <CopyLink url={conference.url} />
+      <CopyLink
+        url={conference.url}
+        note={conference.schedule ? 'Anyone with this link can join.' : undefined}
+      />
+    </section>
+  );
+}
+
+/** Where a scheduled meeting stands, in the visitor's local time. */
+function ScheduleNote({ schedule }: { schedule: ScheduleInfo }) {
+  const period = formatPeriod(new Date(schedule.startsAt), new Date(schedule.endsAt));
+  const opens = formatMoment(new Date(schedule.opensAt), new Date(schedule.now));
+  return (
+    <p className="schedule-note" role="status">
+      {schedule.state === 'notYetOpen' && `Planned for ${period}. It can be opened from ${opens}.`}
+      {schedule.state === 'early' &&
+        `Planned for ${period}. You are early: you can check your camera and microphone.`}
+      {schedule.state === 'open' && `Planned for ${period}.`}
+      {schedule.state === 'overtime' && 'The planned time has ended. You can still join.'}
+    </p>
+  );
+}
+
+function ScheduledEnded({ schedule }: { schedule: ScheduleInfo }) {
+  return (
+    <section className="stack" aria-labelledby="ended-title">
+      <div id="ended-title">
+        <PageHeading>This meeting has ended</PageHeading>
+      </div>
+      <p>
+        It was planned for {formatPeriod(new Date(schedule.startsAt), new Date(schedule.endsAt))}{' '}
+        and can no longer be started.
+      </p>
+      <a href="/">Back to start</a>
     </section>
   );
 }
