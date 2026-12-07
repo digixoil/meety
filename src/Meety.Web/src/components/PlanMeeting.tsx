@@ -136,14 +136,14 @@ export function PlanMeeting({
       <fieldset className="plan-opening">
         <legend>Can be opened</legend>
         {openingChoices.map((choice) => (
-          <label key={choice.value}>
+          <label key={choice.value} className="choice">
             <input
               type="radio"
               name={ids.opening}
               value={choice.value}
               checked={form.opening === choice.value}
               onChange={() => setForm({ ...form, opening: choice.value })}
-            />{' '}
+            />
             {choice.label}
           </label>
         ))}

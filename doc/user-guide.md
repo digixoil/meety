@@ -27,7 +27,7 @@ to whoever should join.
 Some servers also offer **Plan for later** next to **Start a meeting**.
 Choose the date, the times (in your own time zone; a time the clocks skip
 or repeat that day is refused) and when the meeting
-**Can be opened**: 15 minutes early, at the start, 1 hour early, or any time
+**Can be opened**: at the start, 15 minutes early, 1 hour early, or any time
 before (to try camera and microphone in advance). **Create link** gives one
 link for everyone: **Copy link** or **Share** it.
 

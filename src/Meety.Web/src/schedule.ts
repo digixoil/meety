@@ -4,10 +4,10 @@
 export type Opening = 'start' | 'early15' | 'early60' | 'anytime';
 
 export const openingChoices: { value: Opening; label: string }[] = [
-  { value: 'early15', label: '15 minutes early' },
   { value: 'start', label: 'At the start' },
+  { value: 'early15', label: '15 min early' },
   { value: 'early60', label: '1 hour early' },
-  { value: 'anytime', label: 'Any time before' },
+  { value: 'anytime', label: 'Any time' },
 ];
 
 export type LocalPeriod =

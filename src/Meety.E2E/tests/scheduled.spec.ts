@@ -43,7 +43,7 @@ test('Scheduled: a meeting planned for later is not open yet, and opening it tou
 test('Scheduled: opened early, two people meet through the planned link', async ({ browser }) => {
   const alice = await newVisitor(browser);
   const bob = await newVisitor(browser);
-  const url = await plan(alice.page, 'Any time before');
+  const url = await plan(alice.page, 'Any time');
 
   await alice.page.goto(url);
   await expect(alice.page.getByRole('status')).toContainText('You are early');
