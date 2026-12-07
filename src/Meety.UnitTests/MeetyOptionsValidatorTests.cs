@@ -331,11 +331,26 @@ public sealed class MeetyOptionsValidatorTests
         Assert.True(Validate(options).Failed);
     }
 
+    [Fact]
+    public void Validate_LongestApiKey_IsValid()
+    {
+        MeetyOptions options = Valid();
+        options.Integration.ApiKeys.Add(Base64Like(IntegrationOptions.MaximumKeyLength));
+        Assert.False(Validate(options).Failed);
+    }
+
+    internal static string Base64Like(int length) =>
+        string.Concat(Enumerable.Range(0, length).Select(i => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[(i * 7) % 64]));
+
     [Theory]
     [InlineData("too-short")]
     [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
-    public void Validate_WeakApiKey_FailsWithoutEchoingIt(string key)
+    [InlineData("Zk3vQ9pL2mX7wR4t Y8nB1cF6hJ0sD5gA")]
+    [InlineData("Zk3vQ9pL2mX7wR4tÄY8nB1cF6hJ0sD5gA")]
+    [InlineData(null)] // 513 characters, longer than a request may present
+    public void Validate_WeakApiKey_FailsWithoutEchoingIt(string? key)
     {
+        key ??= Base64Like(IntegrationOptions.MaximumKeyLength + 1);
         MeetyOptions options = Valid();
         options.Integration.ApiKeys.Add(key);
         ValidateOptionsResult result = Validate(options);

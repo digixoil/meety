@@ -25,7 +25,8 @@ to whoever should join.
 ## Plan a meeting for later
 
 Some servers also offer **Plan for later** next to **Start a meeting**.
-Choose the date, the times (in your own time zone) and when the meeting
+Choose the date, the times (in your own time zone; a time the clocks skip
+or repeat that day is refused) and when the meeting
 **Can be opened**: 15 minutes early, at the start, 1 hour early, or any time
 before (to try camera and microphone in advance). **Create link** gives one
 link for everyone: **Copy link** or **Share** it.
@@ -54,6 +55,9 @@ and the browser asks for permission then (once for both). Screen sharing
 always starts in the meeting. **Change name** changes the name you join with.
 
 Someone who received the link opens it, types a name and joins the same way.
+A link made by another application (for example after a call is answered)
+may switch camera or microphone on, or join at once, the first time it is
+opened.
 A link pasted on the start page (**Have an invitation link?**) opens the
 meeting too.
 

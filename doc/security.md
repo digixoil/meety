@@ -73,6 +73,12 @@ Accepted risks (documented, not mitigated in this version):
   the current session; previous browser permissions do not count. The
   pre-join switches count as that action, but capture starts only after
   entering the meeting; they are off on every visit and never stored.
+  One exception: an instant meeting's link from the integration API may
+  carry launch options (devices on, join at once), standing for the user's
+  action in the calling application (for example answering a call). They
+  are signed by the server for that meeting only, so nobody can add them to
+  a link; anything else in `launch` is ignored. They apply to the first
+  opening only, and the browser's own permission prompt still applies.
 - No device enumeration before a device is on; cameras are listed only while
   the camera is on.
 - A device that stops by itself is turned off, never replaced by another
@@ -112,8 +118,8 @@ Accepted risks (documented, not mitigated in this version):
 | Starting / looking up / joining / changing the name per address and minute | 10 / 60 / 60 / 30 (lookups use the join rate, counted separately) | 429 `rate-limited` with `Retry-After` |
 | Test meeting with a fixed link (`MEETY_TEST_MEETING_KEY`) | off | joining it restarts it without the creation code; the cap and the limits above still apply; startup warning in the log |
 | Participants per meeting (LiveKit `max_participants`) | 10 | 409 `conference-full` before joining; LiveKit refuses at connect time as well |
-| Scheduled links (`MEETY_SCHEDULING_SIGNING_SECRET`) | off | planning needs the creation code when one is set; a link starts only its own room, only within its period, through the cap; outside it 409 |
-| Integration API keys (`MEETY_INTEGRATION_API_KEY`) | off | 401 without a configured key; after 5 wrong keys from one address within 15 minutes, wrong keys get 429 (a right key always works); instant meetings count against the cap and the 64 in progress |
+| Scheduled links (`MEETY_SCHEDULING_SIGNING_SECRET`) | off | planning follows the start rule: the creation code when one is set, otherwise open like starting (a plan creates nothing); a link starts only its own room, only within its period (checked again right before the room is created), through the cap; outside it 409 |
+| Integration API keys (`MEETY_INTEGRATION_API_KEY`, 32–512 visible ASCII characters) | off | 401 without a configured key; after 5 wrong keys from one address within 15 minutes, wrong keys get 429 (a right key always works); instant meetings count against the cap and the 64 in progress |
 | Integration reference page (`MEETY_INTEGRATION_REFERENCE_PAGE`) | off | describes the contract only, without a key; the page (Scalar, embedded in the server) loads nothing from other origins, with its telemetry, AI chat and MCP features off. A key typed in it to try a request goes to this server only |
 
 Client addresses come from `X-Forwarded-For` only when the request arrives from

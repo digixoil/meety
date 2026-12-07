@@ -157,8 +157,21 @@ public sealed class RoomCreationCoordinatorTests
         Assert.Equal(0, rooms.Creates);
     }
 
+    [Fact]
+    public async Task StillAllowed_IsAskedAgainAfterCounting_RightBeforeCreating()
+    {
+        bool allowed = true;
+        ScriptedRooms rooms = new() { OnCount = () => allowed = false }; // the end passes while LiveKit counts
+        using RoomCreationGate gate = new();
+
+        Assert.Equal(RoomCreation.NotAllowed, await Coordinator(rooms, gate).CreateAsync("s", onlyIfMissing: true, Ct, stillAllowed: () => allowed));
+        Assert.Equal(0, rooms.Creates);
+    }
+
     private sealed class ScriptedRooms : ILiveKitRooms
     {
+        public Action? OnCount { get; init; }
+
         public HashSet<string> Existing { get; } = [];
 
         public LiveKitFailure? CreateFailure { get; init; }
@@ -198,7 +211,10 @@ public sealed class RoomCreationCoordinatorTests
         public Task<RoomOccupancy?> GetOccupancyAsync(string name, CancellationToken cancellationToken) =>
             Task.FromResult(Existing.Contains(name) ? new RoomOccupancy(0, 0) : null);
 
-        public Task<int> CountRoomsAsync(CancellationToken cancellationToken) =>
-            CountFails ? throw new LiveKitUnavailableException(LiveKitFailure.Unreachable, "simulated") : Task.FromResult(Existing.Count);
+        public Task<int> CountRoomsAsync(CancellationToken cancellationToken)
+        {
+            OnCount?.Invoke();
+            return CountFails ? throw new LiveKitUnavailableException(LiveKitFailure.Unreachable, "simulated") : Task.FromResult(Existing.Count);
+        }
     }
 }

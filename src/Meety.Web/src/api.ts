@@ -20,6 +20,24 @@ export interface ConferenceInfo {
   testMeeting?: boolean;
   /** Only for scheduled meetings. */
   schedule?: ScheduleInfo | null;
+  /** Only when the page passed a launch value the server signed for this meeting. */
+  launch?: LaunchOptions | null;
+}
+
+/** How a link made by the integration API opens: devices switched on, joining at once. */
+export interface LaunchOptions {
+  camera: boolean;
+  microphone: boolean;
+  joinDirectly: boolean;
+}
+
+function isLaunch(value: unknown): value is LaunchOptions {
+  return (
+    isObject(value) &&
+    typeof value.camera === 'boolean' &&
+    typeof value.microphone === 'boolean' &&
+    typeof value.joinDirectly === 'boolean'
+  );
 }
 
 export interface FeaturesInfo {
@@ -122,8 +140,11 @@ export function isSchedule(value: unknown): value is ScheduleInfo {
 
 function isConference(value: unknown): value is ConferenceInfo {
   if (!hasStrings(value, 'key', 'url')) return false;
-  const schedule = (value as Record<string, unknown>).schedule;
-  return schedule === undefined || schedule === null || isSchedule(schedule);
+  const { schedule, launch } = value as Record<string, unknown>;
+  return (
+    (schedule === undefined || schedule === null || isSchedule(schedule)) &&
+    (launch === undefined || launch === null || isLaunch(launch))
+  );
 }
 const isJoin: Check<JoinInfo> = (value) =>
   hasStrings(value, 'serverUrl', 'accessToken', 'participantId', 'displayName');
@@ -208,8 +229,14 @@ export const api = {
       isConference,
       creationCode === undefined ? undefined : { creationCode },
     ),
-  getConference: (key: string) =>
-    request('GET', `/api/conferences/${encodeURIComponent(key)}`, isConference),
+  /** `launch`: the link's launch value, checked by the server for this meeting. */
+  getConference: (key: string, launch?: string | null) =>
+    request(
+      'GET',
+      `/api/conferences/${encodeURIComponent(key)}` +
+        (launch ? `?launch=${encodeURIComponent(launch)}` : ''),
+      isConference,
+    ),
   joinConference: (key: string) =>
     request('POST', `/api/conferences/${encodeURIComponent(key)}/join`, isJoin),
   planMeeting: (plan: PlanRequest) =>

@@ -1,0 +1,120 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { json, mockApi, problem } from '../test-utils';
+import { FakeSession } from '../meeting/fakeSession';
+import type { LaunchOptions } from '../api';
+import { ConferencePage } from './ConferencePage';
+
+const key = 'AbCdEfGhIjKlMnOpQrSt_g';
+const url = `https://meet.example.test/conference/${key}`;
+const token = 'signed-launch-value';
+const lookupPath = `/api/conferences/${key}?launch=${token}`;
+const joinInfo = () =>
+  json({
+    serverUrl: 'wss://rtc.example.test',
+    accessToken: 't',
+    participantId: 'p',
+    displayName: 'Alice',
+  });
+
+/** A link from the integration API; the server confirms its options (or not: null). */
+function openLink(launch: LaunchOptions | null, displayName: string | null = 'Alice') {
+  window.history.replaceState(null, '', `/conference/${key}?launch=${token}`);
+  const createSession = vi.fn(() => new FakeSession());
+  const api = mockApi({
+    'GET /api/identity': () => json({ displayName }),
+    'PUT /api/identity': () => json({ displayName: 'Bob' }),
+    [`GET ${lookupPath}`]: () => json({ key, url, launch }),
+    [`GET /api/conferences/${key}`]: () => json({ key, url }),
+    [`POST /api/conferences/${key}/join`]: joinInfo,
+  });
+  render(<ConferencePage conferenceKey={key} createSession={createSession} />);
+  const joins = () => api.calls.filter((call) => call.path.endsWith('/join')).length;
+  return { ...api, createSession, joins };
+}
+
+describe('ConferencePage with launch options', () => {
+  afterEach(() => window.history.replaceState(null, '', '/'));
+
+  it('joins at once with the confirmed devices, from a clean address, and only once', async () => {
+    const { createSession, joins, calls } = openLink({
+      camera: true,
+      microphone: true,
+      joinDirectly: true,
+    });
+
+    expect(await screen.findByRole('toolbar', { name: 'Meeting controls' })).toBeInTheDocument();
+    expect(createSession).toHaveBeenCalledWith(expect.anything(), {
+      camera: true,
+      microphone: true,
+    });
+    expect(calls.some((call) => call.path === lookupPath)).toBe(true);
+    expect(window.location.search).toBe('');
+    expect(window.location.pathname).toBe(`/conference/${key}`);
+
+    // Back on the pre-join screen: the plain page, devices off, no second automatic join.
+    await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Rejoin' }));
+    expect(await screen.findByRole('heading', { name: 'Ready to join?' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Camera' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Microphone' })).not.toBeChecked();
+    expect(joins()).toBe(1);
+    expect(screen.getByLabelText('Invitation link')).toHaveValue(url);
+  });
+
+  it('ignores a launch value the server does not confirm: plain page, devices off', async () => {
+    const { joins } = openLink(null);
+
+    expect(await screen.findByRole('heading', { name: 'Ready to join?' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Camera' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Microphone' })).not.toBeChecked();
+    expect(joins()).toBe(0);
+    expect(window.location.search).toBe('');
+  });
+
+  it('presets the switches without joining when only devices are asked for', async () => {
+    const { joins } = openLink({ camera: true, microphone: false, joinDirectly: false });
+
+    expect(await screen.findByRole('heading', { name: 'Ready to join?' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Camera' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Microphone' })).not.toBeChecked();
+    expect(screen.getByText('Your browser asks for permission when you join.')).toBeInTheDocument();
+    expect(joins()).toBe(0);
+  });
+
+  it('asks a visitor without a name first, then joins at once', async () => {
+    const { createSession } = openLink(
+      { camera: false, microphone: true, joinDirectly: true },
+      null,
+    );
+
+    await userEvent.type(await screen.findByLabelText('Your name'), 'Bob');
+    expect(createSession).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('toolbar', { name: 'Meeting controls' })).toBeInTheDocument();
+    expect(createSession).toHaveBeenCalledWith(expect.anything(), {
+      camera: false,
+      microphone: true,
+    });
+  });
+
+  it('shows the pre-join screen with the reason when joining at once fails, without retrying', async () => {
+    window.history.replaceState(null, '', `/conference/${key}?launch=${token}`);
+    const { calls } = mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET ${lookupPath}`]: () =>
+        json({ key, url, launch: { camera: true, microphone: false, joinDirectly: true } }),
+      [`POST /api/conferences/${key}/join`]: () =>
+        problem(409, 'urn:meety:conference-full', 'The meeting is full.'),
+    });
+    render(<ConferencePage conferenceKey={key} createSession={() => new FakeSession()} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/full/u);
+    expect(screen.getByRole('heading', { name: 'Ready to join?' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Camera' })).toBeChecked();
+    await waitFor(() =>
+      expect(calls.filter((call) => call.path.endsWith('/join'))).toHaveLength(1),
+    );
+  });
+});

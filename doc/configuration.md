@@ -24,7 +24,7 @@ values.
 | `Meety:TestMeeting:Key` | no | (generated, 22 characters) | Testing only: the invitation key of a meeting whose link keeps working ([Test meeting](#test-meeting)). Empty = off. Never logged |
 | `Meety:Scheduling:SigningSecret` | no | (base64 of 32+ random bytes) | Signs scheduled-meeting links ([Scheduled meetings](#scheduled-meetings)). Empty = off. Used for nothing else; must differ from the LiveKit secret. Never logged |
 | `Meety:Scheduling:MaxDaysAhead`, `MaxHours` | no (90, 12) | | Latest planned end in days from now, and the longest planned meeting. Checked when a link is made only |
-| `Meety:Integration:ApiKeys:N` | no | (32+ random characters) | Keys for the integration API ([integration-api.md](integration-api.md)). No key = API off; blank entries are ignored. Each key gives full access to the API. Never logged |
+| `Meety:Integration:ApiKeys:N` | no | (32–512 random characters) | Keys for the integration API ([integration-api.md](integration-api.md)). No key = API off; blank entries are ignored. Visible ASCII without spaces (they travel in the `Authorization` header). Each key gives full access to the API. Never logged |
 | `Meety:Integration:ReferencePage` | no (`false`) | `true` | The API's reference page at `/integration/reference` (needs a key). The OpenAPI document at `/integration/openapi/v1.json` is served whenever the API is on |
 | `Meety:DataProtection:KeysPath` | no (image: `/data/keys`) | `/data/keys` | Directory of the key ring that protects the display-name cookie. Must be persistent. |
 
@@ -99,7 +99,9 @@ during a planned period. Meety signs the link with
    `MEETY_SCHEDULING_SIGNING_SECRET`; Kubernetes:
    `Meety__Scheduling__SigningSecret` in `secrets.properties`) and restart.
    The start page then offers **Plan for later**, under the same creation
-   code rule as **Start a meeting**.
+   code rule as **Start a meeting**: without a code, anyone who can open the
+   start page can plan, as they can start. A plan creates nothing; its link
+   can start one meeting only within its period, through the same cap.
 
 What changing the secret means:
 

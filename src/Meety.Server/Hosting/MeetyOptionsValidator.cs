@@ -147,9 +147,10 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
                 continue;
             }
 
-            if (key.Length < IntegrationOptions.MinimumKeyLength || key.Distinct().Count() < 8)
+            if (key.Length is < IntegrationOptions.MinimumKeyLength or > IntegrationOptions.MaximumKeyLength
+                || key.Distinct().Count() < 8 || !IntegrationOptions.IsKeyText(key))
             {
-                failures.Add($"Meety:Integration:ApiKeys:{i} must be empty or at least {IntegrationOptions.MinimumKeyLength} random characters (openssl rand -base64 32).");
+                failures.Add($"Meety:Integration:ApiKeys:{i} must be empty or {IntegrationOptions.MinimumKeyLength} to {IntegrationOptions.MaximumKeyLength} random visible ASCII characters without spaces (openssl rand -base64 32).");
             }
 
             // Each secret has one purpose: a key must not double as another secret.

@@ -76,7 +76,7 @@ public sealed class IntegrationKeys : IDisposable
         }
 
         string key = authorization[scheme.Length..].Trim();
-        return key.Length is > 0 and <= 512 ? key : null;
+        return key.Length is > 0 and <= IntegrationOptions.MaximumKeyLength ? key : null;
     }
 
     public void Dispose() => _failures.Dispose();

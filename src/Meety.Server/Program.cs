@@ -61,6 +61,7 @@ builder.Services.AddTransient<RoomCreationCoordinator>();
 builder.Services.AddSingleton(_ => new UpstreamAdmission());
 builder.Services.AddSingleton<TestMeeting>();
 builder.Services.AddSingleton<ScheduledMeetings>();
+builder.Services.AddSingleton<LaunchLinks>();
 builder.Services.AddSingleton<IntegrationKeys>();
 builder.Services.AddIntegrationOpenApi();
 builder.Services.AddMeetyRateLimits();

@@ -66,13 +66,17 @@ public sealed class LogSafetyTests
         using HttpResponseMessage instant = await caller.PostAsync(new Uri("/integration/v1/meetings", UriKind.Relative), null, Ct);
         string instantKey = JsonDocument.Parse(await instant.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("key").GetString()!;
         (await browser.PostAsync(new Uri($"/api/conferences/{apiToken}/join", UriKind.Relative), null, Ct)).Dispose(); // refused: not open
+        using HttpResponseMessage launched = await caller.PostAsJsonAsync(new Uri("/integration/v1/meetings", UriKind.Relative), new { camera = true, joinDirectly = true }, Ct);
+        Uri launchUrl = new(JsonDocument.Parse(await launched.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("url").GetString()!);
+        string launch = Uri.UnescapeDataString(launchUrl.Query["?launch=".Length..]);
+        (await browser.GetAsync(new Uri(launchUrl.PathAndQuery.Replace("/conference/", "/api/conferences/", StringComparison.Ordinal), UriKind.Relative), Ct)).Dispose();
         caller.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "wrong-" + IntegrationApiTests.Key);
         (await caller.PostAsync(new Uri("/integration/v1/meetings", UriKind.Relative), null, Ct)).Dispose();
 
         string all = string.Join('\n', factory.Logs.Records);
         Assert.Contains("Scheduled meeting started", all, StringComparison.Ordinal);
         Assert.Contains("Integration request with a missing or wrong API key", all, StringComparison.Ordinal);
-        foreach (string secret in (string[])[token, apiToken, instantKey, IntegrationApiTests.Key, ScheduledMeetingTests.Secret, token[..20]])
+        foreach (string secret in (string[])[token, apiToken, instantKey, launch, launch[..20], IntegrationApiTests.Key, ScheduledMeetingTests.Secret, token[..20]])
         {
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
         }

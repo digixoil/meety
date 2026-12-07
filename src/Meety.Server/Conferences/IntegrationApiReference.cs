@@ -26,6 +26,7 @@ public static partial class IntegrationApiReference
     public const string DocumentPath = IntegrationEndpoints.Prefix + "/openapi/" + DocumentName + ".json";
     public const string ReferencePath = IntegrationEndpoints.Prefix + "/reference";
     public const string SecuritySchemeName = "ApiKey";
+    public const string StartMeetingOperation = "StartMeeting";
 
     private static readonly string[] ScheduleStateValues =
         [ScheduleStates.NotYetOpen, ScheduleStates.Early, ScheduleStates.Open, ScheduleStates.Overtime, ScheduleStates.Ended];
@@ -40,7 +41,29 @@ public static partial class IntegrationApiReference
             options.AddOperationTransformer((operation, context, _) =>
             {
                 operation.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(SecuritySchemeName, context.Document)] = [] }];
+                // Retry-After as the server sends it: with every 429, and with the 503 of a busy server.
+                AddRetryAfter(operation, "429", required: true, "Seconds until wrong keys from this address are counted again.");
+                AddRetryAfter(operation, "503", required: false, "Seconds to wait; sent with urn:meety:server-busy only.");
                 return Task.CompletedTask;
+            });
+            options.AddOperationTransformer(async (operation, context, cancellationToken) =>
+            {
+                if (operation.OperationId != StartMeetingOperation)
+                {
+                    return;
+                }
+
+                OpenApiSchema schema = await context.GetOrCreateSchemaAsync(typeof(IntegrationMeetingRequest), cancellationToken: cancellationToken).ConfigureAwait(false);
+                context.Document!.AddComponent(nameof(IntegrationMeetingRequest), schema);
+                operation.RequestBody = new OpenApiRequestBody
+                {
+                    Required = false,
+                    Description = "Optional: how the link opens. Without a body (or with all false) the link is the plain meeting link.",
+                    Content = new Dictionary<string, OpenApiMediaType>
+                    {
+                        ["application/json"] = new() { Schema = new OpenApiSchemaReference(nameof(IntegrationMeetingRequest), context.Document) },
+                    },
+                };
             });
             options.AddSchemaTransformer((schema, context, _) =>
             {
@@ -56,6 +79,20 @@ public static partial class IntegrationApiReference
             });
         });
         return services;
+    }
+
+    private static void AddRetryAfter(OpenApiOperation operation, string status, bool required, string description)
+    {
+        if (operation.Responses?.TryGetValue(status, out IOpenApiResponse? response) == true && response is OpenApiResponse concrete)
+        {
+            concrete.Headers ??= new Dictionary<string, IOpenApiHeader>();
+            concrete.Headers["Retry-After"] = new OpenApiHeader
+            {
+                Description = description,
+                Required = required,
+                Schema = new OpenApiSchema { Type = JsonSchemaType.Integer },
+            };
+        }
     }
 
     /// <summary>Maps the document while the API is on, and the reference page only when

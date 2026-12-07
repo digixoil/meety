@@ -98,8 +98,42 @@ curl -sS -X POST https://meet.example.com/integration/v1/meetings \
 ```http
 HTTP/1.1 201 Created
 
-{ "key": "Xq…", "url": "https://meet.example.com/conference/Xq…", "testMeeting": false, "schedule": null }
+{ "key": "Xq…", "url": "https://meet.example.com/conference/Xq…", "testMeeting": false, "schedule": null, "launch": null }
 ```
+
+An optional JSON body says how the link opens, for everyone who follows it:
+
+```sh
+curl -sS -X POST https://meet.example.com/integration/v1/meetings \
+  -H "Authorization: Bearer $MEETY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"camera":true,"microphone":true,"joinDirectly":true}'
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `camera` | `false` | Camera on when the visitor joins |
+| `microphone` | `false` | Microphone on when the visitor joins |
+| `joinDirectly` | `false` | Join at once, without the **Ready to join?** screen |
+
+With any of them true, `url` carries a `launch` parameter
+(`…/conference/Xq…?launch=…`) and `launch` repeats the options. The
+options are signed by the server for this meeting only: they cannot be
+added to, or copied onto, other links. A changed, foreign or damaged
+`launch` value is ignored and the link opens as usual.
+
+- Without `joinDirectly`, the switches are set but the visitor still
+  chooses **Join meeting**.
+- With `joinDirectly`, a visitor who has used Meety before joins at once; a
+  first-time visitor types a name first, then joins. If joining fails (for
+  example the meeting is full), the **Ready to join?** screen shows why.
+- The browser still asks for camera and microphone permission unless it was
+  given before. If the visitor refuses, they join with that device off.
+- The options apply to the first opening only: Meety removes `launch` from
+  the address, so a reload, a return from the meeting and the link copied
+  inside Meety open the ordinary page.
+- Values other than `true`, `false` or `null` are refused with 400; nothing
+  is created then.
 
 The meeting exists from this answer. If nobody joins within the server's
 empty timeout (5 minutes in the Compose example), it ends and the link
@@ -113,7 +147,7 @@ meetings in advance (use a scheduled meeting for that).
 | 400 | `urn:meety:invalid-schedule` (with `field`) | Fix the request; do not retry |
 | 401 | `urn:meety:api-key-invalid` | Check the key |
 | 404 | — | The API or scheduled meetings are off on this server |
-| 413, 415 | — | Body too large, or not JSON |
+| 413, 415 | — | Body too large, or not JSON; nothing is created |
 | 429 | `urn:meety:rate-limited` | Too many wrong keys from your address; wait for `Retry-After` |
 | 503 | `urn:meety:server-busy` | Retry after `Retry-After` (2 s) |
 | 503 | `urn:meety:capacity-reached`, `urn:meety:media-unavailable` | Retry later, or tell the user |
@@ -126,7 +160,8 @@ timeout. Retry only on 503 or a network error, a few times with a pause.
 ## What the participants see
 
 The link opens Meety's normal meeting page: name, devices off until they
-choose otherwise, **Join meeting**. For a scheduled meeting the page also
+choose otherwise, **Join meeting** (an instant meeting's launch options can
+switch devices on or join at once, see above). For a scheduled meeting the page also
 shows the planned time in the visitor's time zone and its state: not open
 yet (with the opening time), early, open, after the planned time (joining
 still possible), or ended.

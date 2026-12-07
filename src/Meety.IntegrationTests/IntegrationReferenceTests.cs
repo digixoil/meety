@@ -134,10 +134,25 @@ public sealed partial class IntegrationReferenceTests
         {
             JsonNode operation = document["paths"]![path]!["post"]!;
             Assert.Equal("ApiKey", operation["security"]![0]!.AsObject().Single().Key);
+
+            // What the middleware and filters answer, with Retry-After where the server sends it.
+            JsonNode responses = operation["responses"]!;
+            foreach (string status in (string[])["201", "400", "401", "413", "415", "429"])
+            {
+                Assert.NotNull(responses[status]);
+            }
+
+            Assert.True(responses["429"]!["headers"]!["Retry-After"]!["required"]!.GetValue<bool>());
         }
+
+        JsonNode start = document["paths"]!["/integration/v1/meetings"]!["post"]!;
+        Assert.False(start["responses"]!["503"]!["headers"]!["Retry-After"]!["required"]?.GetValue<bool>() ?? false);
+        Assert.False(start["requestBody"]!["required"]?.GetValue<bool>() ?? false);
+        Assert.NotNull(document["paths"]!["/integration/v1/scheduled-meetings"]!["post"]!["requestBody"]);
 
         JsonNode schemas = document["components"]!["schemas"]!;
         Assert.Equal(["startsAt", "endsAt"], schemas["IntegrationScheduleRequest"]!["required"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Equal(["camera", "microphone", "joinDirectly"], schemas["IntegrationMeetingRequest"]!["properties"]!.AsObject().Select(property => property.Key));
         Assert.Equal(
             [ScheduleStates.NotYetOpen, ScheduleStates.Early, ScheduleStates.Open, ScheduleStates.Overtime, ScheduleStates.Ended],
             schemas["ScheduleInfo"]!["properties"]!["state"]!["enum"]!.AsArray().Select(node => node!.GetValue<string>()));

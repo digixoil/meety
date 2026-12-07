@@ -36,8 +36,14 @@ export function PlanMeeting({
     event.preventDefault();
     if (inFlight.current) return;
     const period = localPeriod(form.date, form.from, form.to);
-    if (period === null) {
-      setError('Choose a date and both times.');
+    if (!period.ok) {
+      setError(
+        period.problem === 'skipped'
+          ? `${period.time} does not exist that day (clocks go forward). Choose another time.`
+          : period.problem === 'repeated'
+            ? `${period.time} happens twice that day (clocks go back). Choose another time.`
+            : 'Choose a date and both times.',
+      );
       return;
     }
     if (codeNeeded && code.trim() === '') {

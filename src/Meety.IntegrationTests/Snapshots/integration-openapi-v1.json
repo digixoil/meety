@@ -44,8 +44,37 @@
               }
             }
           },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until wrong keys from this address are counted again.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -98,8 +127,18 @@
           "Meetings"
         ],
         "summary": "Start an ordinary meeting now",
-        "description": "Starts an ordinary meeting and returns its link, for example after a call is answered. The meeting exists from this answer; if nobody joins within the server's empty timeout (5 minutes in the Compose example) it ends. Send the link at once. A repeated request starts another meeting.",
+        "description": "Starts an ordinary meeting and returns its link, for example after a call is answered. The meeting exists from this answer; if nobody joins within the server's empty timeout (5 minutes in the Compose example) it ends. Send the link at once. A repeated request starts another meeting. The optional body says how the link opens (camera, microphone, joining without the pre-join screen); the options are signed into the link's launch parameter, so they cannot be added to other links.",
         "operationId": "StartMeeting",
+        "requestBody": {
+          "description": "Optional: how the link opens. Without a body (or with all false) the link is the plain meeting link.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationMeetingRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "401": {
             "description": "Unauthorized",
@@ -111,8 +150,37 @@
               }
             }
           },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until wrong keys from this address are counted again.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -131,8 +199,26 @@
               }
             }
           },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; sent with urn:meety:server-busy only.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -178,9 +264,46 @@
                 "$ref": "#/components/schemas/ScheduleInfo"
               }
             ]
+          },
+          "launch": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LaunchOptions"
+              }
+            ]
           }
         },
-        "description": "A meeting's link. `TestMeeting`: the operator's test meeting, whose link keeps working.\n    `Schedule`: only for scheduled meetings."
+        "description": "A meeting's link. `TestMeeting`: the operator's test meeting, whose link keeps working.\n    `Schedule`: only for scheduled meetings. `Launch`: only when the link carries signed\n    launch options (see LaunchLinks)."
+      },
+      "IntegrationMeetingRequest": {
+        "type": "object",
+        "properties": {
+          "camera": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "The camera is on when the visitor joins (the browser asks for permission as usual)."
+          },
+          "microphone": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "The microphone is on when the visitor joins."
+          },
+          "joinDirectly": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Join at once, without the pre-join screen; a visitor without a saved name gives it first."
+          }
+        },
+        "description": "Optional body of an instant-meeting request: how the link opens for everyone who\n    follows it. All default to false; without any of them the link is the plain meeting link."
       },
       "IntegrationScheduleRequest": {
         "required": [
@@ -209,6 +332,29 @@
           }
         },
         "description": "Body of a scheduled-meeting request: ISO 8601 times with an offset (for example\n    `2026-12-14T09:00:00Z`), rounded down to whole seconds."
+      },
+      "LaunchOptions": {
+        "required": [
+          "camera",
+          "microphone",
+          "joinDirectly"
+        ],
+        "type": "object",
+        "properties": {
+          "camera": {
+            "type": "boolean"
+          },
+          "microphone": {
+            "type": "boolean"
+          },
+          "joinDirectly": {
+            "type": "boolean"
+          },
+          "any": {
+            "type": "boolean"
+          }
+        },
+        "description": "How a meeting link opens for whoever follows it: camera and microphone switched on in\n    advance, and joining without the pre-join screen. Only an integration caller can ask for them."
       },
       "ProblemDetails": {
         "type": "object",

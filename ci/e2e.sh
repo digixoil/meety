@@ -28,6 +28,8 @@ export MEETY_TEST_MEETING_KEY
 MEETY_SCHEDULING_SIGNING_SECRET="$(node -p "require('crypto').randomBytes(32).toString('base64')")"
 MEETY_INTEGRATION_API_KEY="$(node -p "require('crypto').randomBytes(32).toString('base64url')")"
 export MEETY_SCHEDULING_SIGNING_SECRET MEETY_INTEGRATION_API_KEY
+# The API reference page, for its browser test.
+export MEETY_INTEGRATION_REFERENCE_PAGE=true
 api="http://127.0.0.1:${MEETY_APP_PORT:-8080}"
 
 compose() {

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expectNoMediaAccess, json, mockApi, problem, watchMediaDevices } from '../test-utils';
 import { HomePage } from './HomePage';
@@ -325,5 +325,29 @@ describe('HomePage', () => {
       'Enter the code above to plan a meeting.',
     );
     expect(calls.some((call) => call.path === '/api/scheduled-meetings')).toBe(false);
+  });
+
+  it('refuses a time the clocks repeat instead of guessing it', async () => {
+    vi.stubEnv('TZ', 'Europe/Stockholm');
+    try {
+      const { calls } = mockApi({
+        'GET /api/identity': () => json({ displayName: 'Alice' }),
+        'GET /api/features': () => json({ creationCodeRequired: false, schedulingAvailable: true }),
+      });
+      render(<HomePage />);
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Plan for later' }));
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-10-25' } });
+      fireEvent.change(screen.getByLabelText('From'), { target: { value: '02:30' } });
+      fireEvent.change(screen.getByLabelText('To'), { target: { value: '04:00' } });
+      await userEvent.click(screen.getByRole('button', { name: 'Create link' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        '02:30 happens twice that day (clocks go back). Choose another time.',
+      );
+      expect(calls.some((call) => call.path === '/api/scheduled-meetings')).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

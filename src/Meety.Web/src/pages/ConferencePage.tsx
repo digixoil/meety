@@ -27,7 +27,8 @@ type Lookup =
 
 /** Conference page: checks the meeting, asks for a missing name, then shows the pre-join screen.
  * Nothing here touches camera or microphone. The pre-join switches only record which devices to
- * start once the meeting is connected; they are off whenever the screen opens. */
+ * start once the meeting is connected; they are off whenever the screen opens, except on the first
+ * opening of a link whose launch options the server confirmed (made by the integration API). */
 export type SessionFactory = (join: JoinInfo, devices: DeviceChoice) => MeetingSession;
 
 const liveKitSessions: SessionFactory = (join, devices) => new LiveKitMeetingSession(join, devices);
@@ -48,6 +49,7 @@ export function ConferencePage({
   const [meeting, setMeeting] = useState<{
     session: MeetingSession;
     devices: DeviceChoice;
+    conference: ConferenceInfo;
   } | null>(null);
   // Set synchronously, so a second click before the next render cannot join twice.
   const joinInFlight = useRef(false);
@@ -61,6 +63,14 @@ export function ConferencePage({
   }, []);
   // In memory only, never stored: off on every visit, reload and return from a meeting.
   const [devices, setDevices] = useState<DeviceChoice>(noDevices);
+  // A link's launch value, read once and removed from the address bar: a reload, the copied link and
+  // the return from the meeting open the plain page. It is applied only if the server confirms it.
+  const [launchToken] = useState(readLaunchToken);
+  const launchHandled = useRef(launchToken === null);
+  const directJoinPending = useRef(false);
+  useEffect(() => {
+    if (launchToken !== null) removeLaunchToken();
+  }, [launchToken]);
   // Asking the server again (a scheduled meeting's boundary passed, or its room closed).
   const [lookupRound, setLookupRound] = useState(0);
   const recheck = () => setLookupRound((round) => round + 1);
@@ -70,10 +80,20 @@ export function ConferencePage({
   useEffect(() => {
     let active = true;
     api
-      .getConference(conferenceKey)
+      .getConference(conferenceKey, launchHandled.current ? null : launchToken)
       .then((conference) => {
         if (!active) return;
         receivedAt.current = performance.now();
+        if (!launchHandled.current) {
+          launchHandled.current = true;
+          if (conference.launch) {
+            setDevices({
+              camera: conference.launch.camera,
+              microphone: conference.launch.microphone,
+            });
+            directJoinPending.current = conference.launch.joinDirectly;
+          }
+        }
         setLookup({ status: 'found', conference });
       })
       .catch((error: unknown) => {
@@ -87,7 +107,7 @@ export function ConferencePage({
     return () => {
       active = false;
     };
-  }, [conferenceKey, lookupRound]);
+  }, [conferenceKey, lookupRound, launchToken]);
 
   // A scheduled meeting changes state at its opening, start and end: one timer to the next of them
   // (from the server's clock), and one check when the page becomes visible again after a boundary
@@ -117,8 +137,21 @@ export function ConferencePage({
     };
   }, [schedule, inMeeting]);
 
+  // Joining without the pre-join screen, once, as soon as the visitor has a name and the meeting can
+  // be joined. A failure shows the pre-join screen with its message; nothing is retried.
+  useEffect(() => {
+    if (!directJoinPending.current || meeting || editingName) return;
+    if (lookup.status !== 'found' || identity.status !== 'ready' || identity.displayName === null)
+      return;
+    directJoinPending.current = false;
+    const state = lookup.conference.schedule?.state;
+    if (state !== 'notYetOpen' && state !== 'ended') void join();
+  });
+
   async function join() {
-    if (joinInFlight.current) return;
+    if (joinInFlight.current || lookup.status !== 'found') return;
+    // The meeting keeps the conference it was joined with: later lookups cannot replace it.
+    const { conference } = lookup;
     joinInFlight.current = true;
     // The click allows the meeting's notification sounds later (iOS Safari needs a gesture).
     unlockSounds();
@@ -130,17 +163,19 @@ export function ConferencePage({
       // The token stays in memory only; it is never stored or put in the URL.
       const join = await api.joinConference(conferenceKey);
       if (!mounted.current) return;
-      setMeeting({ session: createSession(join, chosen), devices: chosen });
+      setMeeting({ session: createSession(join, chosen), devices: chosen, conference });
     } catch (error) {
       if (error instanceof ApiError && error.type === ProblemTypes.conferenceNotFound) {
         setLookup({ status: 'notFound' });
-      } else if (error instanceof ApiError && error.schedule && lookup.status === 'found') {
+      } else if (error instanceof ApiError && error.schedule) {
         // Not open yet, or ended meanwhile: the answer carries the current state.
+        const schedule = error.schedule;
         receivedAt.current = performance.now();
-        setLookup({
-          status: 'found',
-          conference: { ...lookup.conference, schedule: error.schedule },
-        });
+        setLookup((current) =>
+          current.status === 'found'
+            ? { status: 'found', conference: { ...current.conference, schedule } }
+            : current,
+        );
       } else if (error instanceof ApiError && error.type === ProblemTypes.displayNameRequired) {
         setDisplayName(null);
       } else {
@@ -150,6 +185,33 @@ export function ConferencePage({
       joinInFlight.current = false;
       setJoining(false);
     }
+  }
+
+  // An established meeting comes first: a lookup answering late (a schedule check started before
+  // joining, a server that briefly failed) must never replace it and end its media session.
+  if (meeting) {
+    const joined = meeting.conference;
+    return (
+      <MeetingView
+        session={meeting.session}
+        inviteUrl={joined.url}
+        testMeeting={joined.testMeeting === true}
+        microphoneOnJoin={meeting.devices.microphone}
+        onRejoin={() => {
+          setDevices(noDevices);
+          setMeeting(null);
+          // The schedule shown before joining is stale by now (its server time and state).
+          if (joined.schedule) recheck();
+        }}
+        onGone={() => {
+          setDevices(noDevices);
+          setMeeting(null);
+          // A scheduled meeting may start again within its period: ask instead of assuming the end.
+          if (joined.schedule) recheck();
+          else setLookup({ status: 'notFound' });
+        }}
+      />
+    );
   }
 
   if (lookup.status === 'loading' || identity.status === 'loading') {
@@ -180,28 +242,6 @@ export function ConferencePage({
   }
 
   const { conference } = lookup;
-
-  if (meeting) {
-    return (
-      <MeetingView
-        session={meeting.session}
-        inviteUrl={conference.url}
-        testMeeting={conference.testMeeting === true}
-        microphoneOnJoin={meeting.devices.microphone}
-        onRejoin={() => {
-          setDevices(noDevices);
-          setMeeting(null);
-        }}
-        onGone={() => {
-          setDevices(noDevices);
-          setMeeting(null);
-          // A scheduled meeting may start again within its period: ask instead of assuming the end.
-          if (conference.schedule) recheck();
-          else setLookup({ status: 'notFound' });
-        }}
-      />
-    );
-  }
 
   if (conference.schedule?.state === 'ended') {
     return <ScheduledEnded schedule={conference.schedule} />;
@@ -371,4 +411,15 @@ function Unavailable() {
       <a href="/">Back to start</a>
     </section>
   );
+}
+
+/** The launch value of the address, if any (one parameter; anything else is left alone). */
+function readLaunchToken(): string | null {
+  return new URLSearchParams(window.location.search).get('launch');
+}
+
+function removeLaunchToken() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('launch');
+  window.history.replaceState(window.history.state, '', url);
 }

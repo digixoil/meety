@@ -21,6 +21,15 @@ public sealed class IntegrationKeysTests
     }
 
     [Fact]
+    public void LongestValidKey_IsAccepted_LongerHeaderValue_IsNot()
+    {
+        string longest = MeetyOptionsValidatorTests.Base64Like(IntegrationOptions.MaximumKeyLength);
+        using IntegrationKeys keys = Keys(5, longest);
+        Assert.Equal(IntegrationKeyResult.Accepted, keys.Evaluate("a", "Bearer " + longest));
+        Assert.Equal(IntegrationKeyResult.Rejected, keys.Evaluate("a", "Bearer " + longest + "x"));
+    }
+
+    [Fact]
     public void NoKeys_IsOff()
     {
         using IntegrationKeys keys = Keys(2, "", " ");

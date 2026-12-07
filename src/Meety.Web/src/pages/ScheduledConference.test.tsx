@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expectNoMediaAccess, json, mockApi, watchMediaDevices } from '../test-utils';
+import { expectNoMediaAccess, json, mockApi, problem, watchMediaDevices } from '../test-utils';
 import { FakeSession } from '../meeting/fakeSession';
 import type { ScheduleInfo } from '../api';
 import { ConferencePage } from './ConferencePage';
@@ -176,5 +176,54 @@ describe('ConferencePage with a scheduled meeting', () => {
 
     expect(await screen.findByRole('heading', { name: 'Ready to join?' })).toBeInTheDocument();
     expect(lookups(calls)).toBe(2);
+  });
+
+  it('a late lookup answer cannot end an established meeting; returning asks again', async () => {
+    let round = 0;
+    let answerLate: (response: Response) => void = () => undefined;
+    const { calls } = mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: () => {
+        round += 1;
+        if (round === 2) return new Promise<Response>((resolve) => (answerLate = resolve));
+        return json({
+          key,
+          url,
+          schedule: schedule({
+            state: round === 1 ? 'early' : 'overtime',
+            now: '2026-12-14T08:50:00Z',
+          }),
+        });
+      },
+      [`POST /api/conferences/${key}/join`]: joinInfo,
+    });
+    render(<ConferencePage conferenceKey={key} createSession={() => new FakeSession()} />);
+    await screen.findByRole('heading', { name: 'Ready to join?' });
+
+    // A check starts (the page became visible after a long sleep), then the visitor joins.
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 2 * 60 * 60_000);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    clock.mockRestore();
+    await waitFor(() => expect(lookups(calls)).toBe(2));
+    await userEvent.click(screen.getByRole('button', { name: 'Join meeting' }));
+    expect(await screen.findByRole('toolbar', { name: 'Meeting controls' })).toBeInTheDocument();
+
+    // The check fails late: the meeting stays.
+    await act(async () => {
+      answerLate(problem(503, 'urn:meety:media-unavailable'));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('toolbar', { name: 'Meeting controls' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Meeting not reachable right now' }),
+    ).not.toBeInTheDocument();
+
+    // Back on the pre-join screen, the state is asked again instead of trusting the old one.
+    await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Rejoin' }));
+    await waitFor(() => expect(lookups(calls)).toBe(3));
+    expect(await screen.findByRole('status')).toHaveTextContent('The planned time has ended');
   });
 });

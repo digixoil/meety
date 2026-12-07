@@ -49,6 +49,12 @@ public sealed class IntegrationOptions
 {
     public const int MinimumKeyLength = 32;
 
+    /// <summary>Longest key a request may present; longer configured keys could never match.</summary>
+    public const int MaximumKeyLength = 512;
+
+    /// <summary>A key travels in the Authorization header: visible ASCII only, no spaces.</summary>
+    public static bool IsKeyText(string key) => key.All(c => c is > ' ' and <= '~');
+
     /// <summary>Shared keys; any of them gives full access to the API. A list, so a key can be
     /// replaced without a gap. Blank entries are ignored.</summary>
     public IList<string> ApiKeys { get; } = [];

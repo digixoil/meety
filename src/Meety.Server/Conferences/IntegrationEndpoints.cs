@@ -13,6 +13,13 @@ namespace Meety.Server.Conferences;
 /// <param name="OpensAt">From when the link may start the meeting; default 15 minutes before the start. A time in the past means now.</param>
 public sealed record IntegrationScheduleRequest(DateTimeOffset StartsAt, DateTimeOffset EndsAt, DateTimeOffset? OpensAt = null);
 
+/// <summary>Optional body of an instant-meeting request: how the link opens for everyone who
+/// follows it. All default to false; without any of them the link is the plain meeting link.</summary>
+/// <param name="Camera">The camera is on when the visitor joins (the browser asks for permission as usual).</param>
+/// <param name="Microphone">The microphone is on when the visitor joins.</param>
+/// <param name="JoinDirectly">Join at once, without the pre-join screen; a visitor without a saved name gives it first.</param>
+public sealed record IntegrationMeetingRequest(bool? Camera = null, bool? Microphone = null, bool? JoinDirectly = null);
+
 /// <summary>The optional API for other applications: a scheduled meeting's link, or an ordinary
 /// meeting started now. Mapped only when at least one key is configured; without keys every
 /// <c>/integration</c> path answers 404. Callers are servers: the API middleware applies its JSON,
@@ -34,6 +41,8 @@ public static class IntegrationEndpoints
             .WithGroupName(IntegrationApiReference.GroupName)
             .AddEndpointFilter<IntegrationKeyFilter>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
         group.MapPost("/scheduled-meetings", ScheduleAsync)
             .WithName("CreateScheduledMeeting")
@@ -49,12 +58,17 @@ public static class IntegrationEndpoints
         // Starting calls LiveKit: the same bound on requests in progress as the browser's conference requests.
         group.MapPost("/meetings", StartAsync)
             .AddEndpointFilter<UpstreamAdmissionFilter>()
-            .WithName("StartMeeting")
+            .WithName(IntegrationApiReference.StartMeetingOperation)
             .WithSummary("Start an ordinary meeting now")
             .WithDescription(
                 "Starts an ordinary meeting and returns its link, for example after a call is answered. The meeting exists "
                 + "from this answer; if nobody joins within the server's empty timeout (5 minutes in the Compose example) it "
-                + "ends. Send the link at once. A repeated request starts another meeting.")
+                + "ends. Send the link at once. A repeated request starts another meeting. The optional body says how the "
+                + "link opens (camera, microphone, joining without the pre-join screen); the options are signed into the "
+                + "link's launch parameter, so they cannot be added to other links.")
+            // The optional body is described by the document only: content-type metadata would make
+            // routing skip this endpoint for requests without a body.
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         return app;
     }
@@ -81,9 +95,30 @@ public static class IntegrationEndpoints
     // The room closes after LiveKit's empty timeout if nobody joins. (A plain comment: XML comments on
     // endpoint handlers become the published OpenAPI summary.)
     internal static async Task<Results<Created<ConferenceResponse>, ProblemHttpResult>> StartAsync(
-        HttpContext context, RoomCreationCoordinator creator, IOptions<MeetyOptions> options, ILoggerFactory loggers,
-        CancellationToken cancellationToken)
+        HttpContext context, RoomCreationCoordinator creator, LaunchLinks launchLinks, IOptions<MeetyOptions> options,
+        ILoggerFactory loggers, CancellationToken cancellationToken)
     {
+        // Optional body, read here (as for the browser's start): no body, an empty body and JSON null
+        // all mean "plain link". Read before anything is created, so a bad body creates nothing.
+        IntegrationMeetingRequest? request = null;
+        if (RequestBody.CanHaveBody(context))
+        {
+            try
+            {
+                request = await context.Request.ReadFromJsonAsync<IntegrationMeetingRequest>(cancellationToken).ConfigureAwait(false);
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return ConferenceEndpoints.InvalidBody();
+            }
+            catch (BadHttpRequestException exception)
+            {
+                return TypedResults.Problem(statusCode: exception.StatusCode, title: exception.StatusCode == StatusCodes.Status413PayloadTooLarge
+                    ? "Request body too large" : "Invalid request body");
+            }
+        }
+
+        LaunchOptions launch = new(request?.Camera == true, request?.Microphone == true, request?.JoinDirectly == true);
         string key = InvitationKey.Create();
         try
         {
@@ -98,6 +133,7 @@ public static class IntegrationEndpoints
         }
 
         loggers.CreateLogger(typeof(IntegrationEndpoints)).ConferenceCreated();
-        return TypedResults.Created($"/api/conferences/{key}", new ConferenceResponse(key, ConferenceEndpoints.InvitationUrl(options.Value, key)));
+        string url = launchLinks.Url(ConferenceEndpoints.InvitationUrl(options.Value, key), key, launch);
+        return TypedResults.Created($"/api/conferences/{key}", new ConferenceResponse(key, url, Launch: launch.Any ? launch : null));
     }
 }

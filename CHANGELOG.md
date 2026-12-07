@@ -24,6 +24,11 @@ All notable changes are recorded here. The format follows
   `/integration/reference` (`MEETY_INTEGRATION_REFERENCE_PAGE=true`) shows
   it and lets developers try requests with a key. Both show the server's
   version and commit.
+- Instant meetings from the integration API can open with camera and
+  microphone on and join without the pre-join screen
+  (`{"camera":true,"microphone":true,"joinDirectly":true}`). The options are
+  signed into the link for that meeting only and apply to its first
+  opening.
 
 - A **Feedback** link at the bottom of every page opens a short page (in a new
   tab, so a meeting keeps running) with links to ask questions, share ideas,
@@ -34,6 +39,12 @@ All notable changes are recorded here. The format follows
   SECURITY explain where to go, including private vulnerability reports.
 - Funding links: GitHub Sponsors and Buy Me a Coffee (README badges and the
   repository's Sponsor button), and a badge for the latest GitHub release.
+
+### Changed
+
+- Integration API keys must be 32 to 512 visible ASCII characters without
+  spaces, the keys a request can present; the server refuses to start with
+  others (keys from `openssl rand -base64 32` are fine).
 
 ## [0.1.7] - 2026-12-07
 

@@ -8,8 +8,9 @@ using Microsoft.Extensions.Options;
 namespace Meety.Server.Conferences;
 
 /// <summary>A meeting's link. <c>TestMeeting</c>: the operator's test meeting, whose link keeps working.
-/// <c>Schedule</c>: only for scheduled meetings.</summary>
-public sealed record ConferenceResponse(string Key, string Url, bool TestMeeting = false, ScheduleInfo? Schedule = null);
+/// <c>Schedule</c>: only for scheduled meetings. <c>Launch</c>: only when the link carries signed
+/// launch options (see <see cref="LaunchLinks"/>).</summary>
+public sealed record ConferenceResponse(string Key, string Url, bool TestMeeting = false, ScheduleInfo? Schedule = null, LaunchOptions? Launch = null);
 
 /// <summary>A scheduled meeting's planned times and where it stands now (server time;
 /// <c>State</c> is one of <see cref="ScheduleStates"/>).</summary>
@@ -104,9 +105,12 @@ public static class ConferenceEndpoints
     }
 
     internal static async Task<Results<Ok<ConferenceResponse>, ProblemHttpResult>> GetAsync(
-        string key, ILiveKitRooms rooms, TestMeeting testMeeting, ScheduledMeetings scheduled, TimeProvider time,
-        IOptions<MeetyOptions> options, CancellationToken cancellationToken)
+        string key, string? launch, ILiveKitRooms rooms, TestMeeting testMeeting, ScheduledMeetings scheduled, LaunchLinks launchLinks,
+        TimeProvider time, IOptions<MeetyOptions> options, CancellationToken cancellationToken)
     {
+        // The answer's url is always the plain link (what visitors copy and pass on); genuine launch
+        // options come back separately, an invalid launch value is ignored.
+        LaunchOptions? launchOptions = launchLinks.TryRead(key, launch);
         if (!InvitationKey.IsCanonical(key))
         {
             if (!scheduled.TryVerify(key, out ScheduledMeeting meeting))
@@ -120,7 +124,7 @@ public static class ConferenceEndpoints
             {
                 bool running = await rooms.RoomExistsAsync(meeting.RoomName, cancellationToken).ConfigureAwait(false);
                 return TypedResults.Ok(new ConferenceResponse(
-                    key, InvitationUrl(options.Value, key), Schedule: ScheduleInfo.For(meeting, time.GetUtcNow(), running)));
+                    key, InvitationUrl(options.Value, key), Schedule: ScheduleInfo.For(meeting, time.GetUtcNow(), running), Launch: launchOptions));
             }
             catch (LiveKitUnavailableException)
             {
@@ -132,13 +136,13 @@ public static class ConferenceEndpoints
         // preview, a reload) creates nothing.
         if (testMeeting.Is(key))
         {
-            return TypedResults.Ok(new ConferenceResponse(key, InvitationUrl(options.Value, key), TestMeeting: true));
+            return TypedResults.Ok(new ConferenceResponse(key, InvitationUrl(options.Value, key), TestMeeting: true, Launch: launchOptions));
         }
 
         try
         {
             return await rooms.RoomExistsAsync(RoomName.For(key), cancellationToken).ConfigureAwait(false)
-                ? TypedResults.Ok(new ConferenceResponse(key, InvitationUrl(options.Value, key)))
+                ? TypedResults.Ok(new ConferenceResponse(key, InvitationUrl(options.Value, key), Launch: launchOptions))
                 : NotFound();
         }
         catch (LiveKitUnavailableException)
@@ -194,8 +198,9 @@ public static class ConferenceEndpoints
             }
             else if (occupancy is null && meeting is not null)
             {
-                // Not running: the link may start it from the opening until the planned end. The end
-                // is asked again inside the creation turn, which a join may wait for.
+                // Not running: the link may start it from the opening until the planned end. The
+                // whole condition is asked again inside the creation turn, which a join may wait
+                // for, and once more right before creating.
                 DateTimeOffset now = time.GetUtcNow();
                 if (!meeting.MayStartAt(now))
                 {
@@ -204,7 +209,7 @@ public static class ConferenceEndpoints
                 }
 
                 RoomCreation started = await creator.CreateAsync(
-                    room, onlyIfMissing: true, cancellationToken, stillAllowed: () => time.GetUtcNow() < meeting.EndsAt).ConfigureAwait(false);
+                    room, onlyIfMissing: true, cancellationToken, stillAllowed: () => meeting.MayStartAt(time.GetUtcNow())).ConfigureAwait(false);
                 if (started == RoomCreation.NotAllowed)
                 {
                     logger.ScheduledStartRefused();

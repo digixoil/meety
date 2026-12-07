@@ -71,8 +71,9 @@ public sealed class RoomCreationCoordinator(ILiveKitRooms rooms, RoomCreationGat
     /// <summary>Creates <paramref name="room"/> unless the cap is reached. With
     /// <paramref name="onlyIfMissing"/> nothing is counted or created when the room exists by the
     /// time this request's turn comes (simultaneous joins of the test meeting).
-    /// <paramref name="stillAllowed"/>, when given, is asked inside the turn, after that lookup and
-    /// just before counting and creating: a start that waited past its moment creates nothing.
+    /// <paramref name="stillAllowed"/>, when given, is asked inside the turn before counting and
+    /// again after the count's answer, right before creating: a start that waited (for its turn or
+    /// for LiveKit) past its moment creates nothing.
     /// Throws <see cref="LiveKitUnavailableException"/> when LiveKit cannot answer.</summary>
     public async Task<RoomCreation> CreateAsync(string room, bool onlyIfMissing, CancellationToken cancellationToken, Func<bool>? stillAllowed = null)
     {
@@ -104,6 +105,12 @@ public sealed class RoomCreationCoordinator(ILiveKitRooms rooms, RoomCreationGat
             {
                 logger.ActiveRoomCapReached(cap);
                 return RoomCreation.CapacityReached;
+            }
+
+            // Counting awaited LiveKit: ask again as close to the creation as possible.
+            if (stillAllowed is not null && !stillAllowed())
+            {
+                return RoomCreation.NotAllowed;
             }
 
             try

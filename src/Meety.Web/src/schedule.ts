@@ -10,27 +10,65 @@ export const openingChoices: { value: Opening; label: string }[] = [
   { value: 'anytime', label: 'Any time before' },
 ];
 
+export type LocalPeriod =
+  | { ok: true; startsAt: Date; endsAt: Date }
+  | { ok: false; problem: 'unreadable' }
+  /** The time does not exist that day (clocks go forward) or exists twice (clocks go back). */
+  | { ok: false; problem: 'skipped' | 'repeated'; time: string };
+
 /** Start and end from a local date ("2026-12-14") and local times ("10:00"). An end at or before
- * the start means the next day (23:00–01:00). A local time that does not exist (the hour skipped
- * when clocks go forward) or exists twice (when they go back) is resolved the way Date does:
- * forward in the gap, the first occurrence in the overlap. Null for unreadable input. */
-export function localPeriod(
-  date: string,
-  from: string,
-  to: string,
-): { startsAt: Date; endsAt: Date } | null {
+ * the start means the next day (23:00–01:00). A local time that does not exist on its day (the
+ * hour skipped when clocks go forward) or exists twice (when they go back) is refused rather than
+ * guessed, so a meeting is never planned at a time the visitor did not mean. */
+export function localPeriod(date: string, from: string, to: string): LocalPeriod {
   const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   const start = /^(\d{2}):(\d{2})$/.exec(from);
   const end = /^(\d{2}):(\d{2})$/.exec(to);
-  if (!day || !start || !end) return null;
+  if (!day || !start || !end) return { ok: false, problem: 'unreadable' };
   const [year, month, dayOfMonth] = [Number(day[1]), Number(day[2]) - 1, Number(day[3])];
-  const startsAt = new Date(year, month, dayOfMonth, Number(start[1]), Number(start[2]));
-  let endsAt = new Date(year, month, dayOfMonth, Number(end[1]), Number(end[2]));
-  if (endsAt <= startsAt) {
-    endsAt = new Date(year, month, dayOfMonth + 1, Number(end[1]), Number(end[2]));
+  const [startHour, startMinute] = [Number(start[1]), Number(start[2])];
+  const [endHour, endMinute] = [Number(end[1]), Number(end[2])];
+  if (startHour > 23 || endHour > 23 || startMinute > 59 || endMinute > 59) {
+    return { ok: false, problem: 'unreadable' };
   }
-  if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime())) return null;
-  return { startsAt, endsAt };
+  const endDay =
+    endHour * 60 + endMinute <= startHour * 60 + startMinute ? dayOfMonth + 1 : dayOfMonth;
+  const startsAt = wallTime(year, month, dayOfMonth, startHour, startMinute);
+  const endsAt = wallTime(year, month, endDay, endHour, endMinute);
+  if (startsAt.problem) return { ok: false, problem: startsAt.problem, time: from };
+  if (endsAt.problem) return { ok: false, problem: endsAt.problem, time: to };
+  if (Number.isNaN(startsAt.at.getTime()) || Number.isNaN(endsAt.at.getTime())) {
+    return { ok: false, problem: 'unreadable' };
+  }
+  return { ok: true, startsAt: startsAt.at, endsAt: endsAt.at };
+}
+
+/** The instant of a local wall time, and whether that wall time is skipped or repeated that day. */
+function wallTime(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  minute: number,
+): { at: Date; problem?: 'skipped' | 'repeated' } {
+  const at = new Date(year, month, day, hour, minute);
+  // Date moves a skipped time forward: the clock then shows something else.
+  if (at.getHours() !== hour || at.getMinutes() !== minute) return { at, problem: 'skipped' };
+  // Repeated: another nearby UTC offset gives a second instant with the same clock time.
+  const offset = at.getTimezoneOffset();
+  for (const near of [at.getTime() - 86_400_000, at.getTime() + 86_400_000]) {
+    const otherOffset = new Date(near).getTimezoneOffset();
+    if (otherOffset === offset) continue;
+    const other = new Date(at.getTime() + (otherOffset - offset) * 60_000);
+    if (
+      other.getTimezoneOffset() === otherOffset &&
+      other.getHours() === hour &&
+      other.getMinutes() === minute
+    ) {
+      return { at, problem: 'repeated' };
+    }
+  }
+  return { at };
 }
 
 /** The opening for a choice; "any time before" opens now (the server never opens in the past). */
