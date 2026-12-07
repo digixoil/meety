@@ -167,6 +167,34 @@ public sealed class LiveKitContractTests(LiveKitServer server) : IClassFixture<L
     }
 
     [Fact]
+    public async Task ScheduledRoom_ClosesAndStartsAgainUnderItsName_OldTokenDoesNotRecreateIt()
+    {
+        server.SkipIfUnavailable();
+        using HttpClient http = new();
+        string room = new ScheduledMeeting(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16),
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddHours(1)).RoomName;
+        await Client(http).CreateRoomAsync(room, Ct);
+        string token = Tokens().CreateJoinToken(room, Guid.NewGuid().ToString(), "Alice");
+        Assert.Equal(HttpStatusCode.OK, await ValidateAsync(http, token));
+
+        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddSeconds(LiveKitServer.EmptyTimeoutSeconds + 30);
+        while (await Client(http).RoomExistsAsync(room, Ct))
+        {
+            Assert.True(DateTimeOffset.UtcNow < deadline, "room did not expire in time");
+            await Task.Delay(500, Ct);
+        }
+
+        // A media token issued before the room closed cannot bring it back (auto_create is off).
+        Assert.Equal(HttpStatusCode.NotFound, await ValidateAsync(http, token));
+        Assert.False(await Client(http).RoomExistsAsync(room, Ct));
+
+        // Within its period Meety starts it again under the same name; the old token then works again
+        // for its remaining join window, as for any room of that name.
+        await Client(http).CreateRoomAsync(room, Ct);
+        Assert.True(await Client(http).RoomExistsAsync(room, Ct));
+    }
+
+    [Fact]
     public async Task RoomClient_WrongSecret_ThrowsUnavailable()
     {
         server.SkipIfUnavailable();

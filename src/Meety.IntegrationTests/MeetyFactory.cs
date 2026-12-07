@@ -27,6 +27,9 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
     /// <summary>Every log record the application writes (all levels).</summary>
     public CapturingLoggerProvider Logs { get; } = new();
 
+    /// <summary>The server's clock: real time until a test moves it.</summary>
+    public MovableTime Time { get; } = new();
+
     /// <summary>In-memory stand-in for the LiveKit room API.</summary>
     public FakeRooms Rooms { get; } = new();
 
@@ -81,6 +84,7 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
                 services.AddSingleton<ILiveKitRooms>(Rooms);
             }
 
+            services.AddSingleton<TimeProvider>(Time);
             services.AddSingleton(_ => new Meety.Server.Api.UpstreamAdmission(UpstreamPermits));
             services.AddSingleton<IStartupFilter>(new PeerAddressFilter(() => PeerAddress));
         });
@@ -142,6 +146,18 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
                 : Task.FromResult(new HttpResponseMessage(code.Value) { Content = new StringContent("OK") });
         }
     }
+}
+
+/// <summary>A clock that starts at the real time and moves only when a test says so.</summary>
+public sealed class MovableTime : TimeProvider
+{
+    private long _ticks = DateTimeOffset.UtcNow.UtcTicks;
+
+    public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
+
+    public void Set(DateTimeOffset value) => Interlocked.Exchange(ref _ticks, value.UtcTicks);
+
+    public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
 }
 
 /// <summary>Rooms kept in memory; <see cref="Unavailable"/> simulates LiveKit being down.</summary>
@@ -252,6 +268,18 @@ public sealed class FakeRooms : ILiveKitRooms
         lock (_lock)
         {
             return _rooms.Contains(name);
+        }
+    }
+
+    /// <summary>The rooms that exist now.</summary>
+    public IReadOnlyList<string> Names
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _rooms];
+            }
         }
     }
 

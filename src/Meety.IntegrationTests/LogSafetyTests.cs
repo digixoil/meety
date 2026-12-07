@@ -46,6 +46,39 @@ public sealed class LogSafetyTests
     }
 
     [Fact]
+    public async Task ScheduledAndIntegrationFlows_LogNoLinksKeysOrSecrets()
+    {
+        using MeetyFactory factory = ScheduledMeetingTests.Factory();
+        factory.Overrides["Meety:Integration:ApiKeys:0"] = IntegrationApiTests.Key;
+        using HttpClient browser = factory.CreateBrowserClient();
+        (await browser.PutAsJsonAsync(new Uri("/api/identity", UriKind.Relative), new { displayName = "Alice" }, Ct)).Dispose();
+        using HttpClient caller = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        caller.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", IntegrationApiTests.Key);
+        DateTimeOffset now = factory.Time.GetUtcNow();
+        string Iso(DateTimeOffset t) => t.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture);
+
+        using HttpResponseMessage planned = await browser.PostAsJsonAsync(new Uri("/api/scheduled-meetings", UriKind.Relative), new { startsAt = Iso(now.AddMinutes(1)), endsAt = Iso(now.AddHours(1)), opensAt = Iso(now) }, Ct);
+        string token = JsonDocument.Parse(await planned.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("key").GetString()!;
+        (await browser.GetAsync(new Uri($"/api/conferences/{token}", UriKind.Relative), Ct)).Dispose();
+        (await browser.PostAsync(new Uri($"/api/conferences/{token}/join", UriKind.Relative), null, Ct)).Dispose();
+        using HttpResponseMessage scheduled = await caller.PostAsJsonAsync(new Uri("/integration/v1/scheduled-meetings", UriKind.Relative), new { startsAt = Iso(now.AddHours(2)), endsAt = Iso(now.AddHours(3)) }, Ct);
+        string apiToken = JsonDocument.Parse(await scheduled.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("key").GetString()!;
+        using HttpResponseMessage instant = await caller.PostAsync(new Uri("/integration/v1/meetings", UriKind.Relative), null, Ct);
+        string instantKey = JsonDocument.Parse(await instant.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("key").GetString()!;
+        (await browser.PostAsync(new Uri($"/api/conferences/{apiToken}/join", UriKind.Relative), null, Ct)).Dispose(); // refused: not open
+        caller.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "wrong-" + IntegrationApiTests.Key);
+        (await caller.PostAsync(new Uri("/integration/v1/meetings", UriKind.Relative), null, Ct)).Dispose();
+
+        string all = string.Join('\n', factory.Logs.Records);
+        Assert.Contains("Scheduled meeting started", all, StringComparison.Ordinal);
+        Assert.Contains("Integration request with a missing or wrong API key", all, StringComparison.Ordinal);
+        foreach (string secret in (string[])[token, apiToken, instantKey, IntegrationApiTests.Key, ScheduledMeetingTests.Secret, token[..20]])
+        {
+            Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public async Task RealRoomClient_Unreachable_LogsNoCredentials()
     {
         // The real client against an address nobody listens on: transport exceptions are logged.

@@ -281,4 +281,80 @@ public sealed class MeetyOptionsValidatorTests
             Assert.Contains(expected, result.FailureMessage, StringComparison.Ordinal);
         }
     }
+
+    private const string GoodSigningSecret = "q8Vh0Zr3xT2mB9kLw4Yp6sN1cF7jD5aE0uR8iO3gH2M=";
+    private const string GoodApiKey = "Zk3vQ9pL2mX7wR4tY8nB1cF6hJ0sD5gA";
+
+    [Fact]
+    public void Validate_SchedulingAndIntegrationOff_Succeeds()
+    {
+        MeetyOptions options = Valid();
+        options.Integration.ApiKeys.Add("");
+        options.Integration.ApiKeys.Add("   ");
+        Assert.True(Validate(options).Succeeded);
+        Assert.Empty(options.Integration.EffectiveKeys());
+    }
+
+    [Fact]
+    public void Validate_GoodSigningSecretAndKey_Succeed()
+    {
+        MeetyOptions options = Valid();
+        options.Scheduling.SigningSecret = GoodSigningSecret;
+        options.Integration.ApiKeys.Add(GoodApiKey);
+        Assert.True(Validate(options).Succeeded);
+    }
+
+    [Theory]
+    [InlineData("not base64 at all!")]
+    [InlineData("c2hvcnQ=")]                                      // 5 bytes
+    [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")]   // 32 zero bytes: a pattern
+    public void Validate_BadSigningSecret_FailsWithoutEchoingIt(string secret)
+    {
+        MeetyOptions options = Valid();
+        options.Scheduling.SigningSecret = secret;
+        ValidateOptionsResult result = Validate(options);
+        Assert.True(result.Failed);
+        Assert.Contains("Meety:Scheduling:SigningSecret", result.FailureMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain(secret, result.FailureMessage, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(0, 12)]
+    [InlineData(90, 0)]
+    [InlineData(4000, 12)]
+    [InlineData(90, 200)]
+    public void Validate_SchedulingLimitsOutOfRange_Fail(int days, int hours)
+    {
+        MeetyOptions options = Valid();
+        options.Scheduling.MaxDaysAhead = days;
+        options.Scheduling.MaxHours = hours;
+        Assert.True(Validate(options).Failed);
+    }
+
+    [Theory]
+    [InlineData("too-short")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")]
+    public void Validate_WeakApiKey_FailsWithoutEchoingIt(string key)
+    {
+        MeetyOptions options = Valid();
+        options.Integration.ApiKeys.Add(key);
+        ValidateOptionsResult result = Validate(options);
+        Assert.True(result.Failed);
+        Assert.Contains("Meety:Integration:ApiKeys:0", result.FailureMessage, StringComparison.Ordinal);
+        Assert.DoesNotContain(key, result.FailureMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Validate_RepeatedOrSharedSecrets_Fail()
+    {
+        MeetyOptions repeated = Valid();
+        repeated.Integration.ApiKeys.Add(GoodApiKey);
+        repeated.Integration.ApiKeys.Add(GoodApiKey);
+        Assert.Contains("must not repeat", Validate(repeated).FailureMessage, StringComparison.Ordinal);
+
+        MeetyOptions shared = Valid();
+        shared.Scheduling.SigningSecret = GoodSigningSecret;
+        shared.Integration.ApiKeys.Add(GoodSigningSecret);
+        Assert.Contains("must differ", Validate(shared).FailureMessage, StringComparison.Ordinal);
+    }
 }

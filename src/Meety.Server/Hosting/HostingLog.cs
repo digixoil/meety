@@ -17,6 +17,12 @@ internal static partial class HostingLog
     [LoggerMessage(EventId = 1001, Level = LogLevel.Warning, Message = "Test meeting enabled: its link keeps working and needs no creation code. Remove Meety:TestMeeting:Key when testing is done")]
     public static partial void TestMeetingEnabled(this ILogger logger);
 
+    [LoggerMessage(EventId = 1003, Level = LogLevel.Information, Message = "Scheduled meetings enabled")]
+    public static partial void SchedulingEnabled(this ILogger logger);
+
+    [LoggerMessage(EventId = 1004, Level = LogLevel.Information, Message = "Integration API enabled with {Count} key(s)")]
+    public static partial void IntegrationEnabled(this ILogger logger, int count);
+
     [LoggerMessage(EventId = 1100, Level = LogLevel.Warning, Message = "Cross-origin {Method} request to the API rejected")]
     public static partial void CrossOriginRequestRejected(this ILogger logger, string method);
 
@@ -25,6 +31,10 @@ internal static partial class HostingLog
 
     [LoggerMessage(EventId = 1102, Level = LogLevel.Information, Message = "API request body too large")]
     public static partial void RequestBodyTooLarge(this ILogger logger);
+
+    // Neither the sent value nor any part of a key is logged.
+    [LoggerMessage(EventId = 1103, Level = LogLevel.Warning, Message = "Integration request with a missing or wrong API key")]
+    public static partial void IntegrationKeyRejected(this ILogger logger);
 
     [LoggerMessage(EventId = 1200, Level = LogLevel.Information, Message = "Identity cookie could not be read; treated as no saved name")]
     public static partial void IdentityCookieRejected(this ILogger logger);
@@ -52,6 +62,15 @@ internal static partial class HostingLog
 
     [LoggerMessage(EventId = 1307, Level = LogLevel.Warning, Message = "Room creation answer was lost, but the room exists: treated as created")]
     public static partial void RoomCreationConfirmed(this ILogger logger);
+
+    [LoggerMessage(EventId = 1308, Level = LogLevel.Information, Message = "Scheduled meeting planned")]
+    public static partial void ScheduledMeetingPlanned(this ILogger logger);
+
+    [LoggerMessage(EventId = 1309, Level = LogLevel.Information, Message = "Scheduled meeting started")]
+    public static partial void ScheduledMeetingStarted(this ILogger logger);
+
+    [LoggerMessage(EventId = 1310, Level = LogLevel.Information, Message = "Scheduled meeting not started: outside its period")]
+    public static partial void ScheduledStartRefused(this ILogger logger);
 
     [LoggerMessage(EventId = 1400, Level = LogLevel.Warning, Message = "LiveKit {Operation} failed with status {StatusCode}")]
     public static partial void LiveKitCallFailed(this ILogger logger, string operation, int statusCode);

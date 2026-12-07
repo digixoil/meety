@@ -1,0 +1,63 @@
+using Meety.Server.Api;
+using Meety.Server.Hosting;
+using Microsoft.Extensions.Options;
+
+namespace Meety.UnitTests;
+
+public sealed class IntegrationKeysTests
+{
+    private const string First = "Zk3vQ9pL2mX7wR4tY8nB1cF6hJ0sD5gA";
+    private const string Second = "Pq7wE2rT9yU4iO1pA6sD3fG8hJ5kL0zX";
+
+    private static IntegrationKeys Keys(int budget = 2, params string[] keys)
+    {
+        MeetyOptions options = new() { Abuse = new AbuseOptions { FailedCodesPerQuarterHour = budget } };
+        foreach (string key in keys)
+        {
+            options.Integration.ApiKeys.Add(key);
+        }
+
+        return new IntegrationKeys(Options.Create(options));
+    }
+
+    [Fact]
+    public void NoKeys_IsOff()
+    {
+        using IntegrationKeys keys = Keys(2, "", " ");
+        Assert.False(keys.Enabled);
+    }
+
+    [Theory]
+    [InlineData("Bearer " + First)]
+    [InlineData("bearer " + Second)]
+    [InlineData("Bearer  " + First + " ")]
+    public void AnyConfiguredKey_IsAccepted(string header)
+    {
+        using IntegrationKeys keys = Keys(2, First, Second);
+        Assert.Equal(IntegrationKeyResult.Accepted, keys.Evaluate("a", header));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(First)]
+    [InlineData("Basic " + First)]
+    [InlineData("Bearer ")]
+    [InlineData("Bearer " + First + "x")]
+    public void MissingOrWrongKey_IsRejected(string? header)
+    {
+        using IntegrationKeys keys = Keys(5, First);
+        Assert.Equal(IntegrationKeyResult.Rejected, keys.Evaluate("a", header));
+    }
+
+    [Fact]
+    public void Failures_AreLimitedPerAddress_ButARightKeyStillWorks()
+    {
+        using IntegrationKeys keys = Keys(2, First);
+        Assert.Equal(IntegrationKeyResult.Rejected, keys.Evaluate("a", "Bearer wrong"));
+        Assert.Equal(IntegrationKeyResult.Rejected, keys.Evaluate("a", "Bearer wrong"));
+        Assert.Equal(IntegrationKeyResult.Limited, keys.Evaluate("a", "Bearer wrong"));
+        Assert.Equal(IntegrationKeyResult.Rejected, keys.Evaluate("b", "Bearer wrong"));
+        Assert.Equal(IntegrationKeyResult.Accepted, keys.Evaluate("a", "Bearer " + First));
+    }
+}

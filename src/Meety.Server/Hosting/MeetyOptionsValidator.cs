@@ -112,6 +112,65 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
             failures.Add("Meety:TestMeeting:Key must be empty or a generated invitation key: 16 random bytes as base64url without padding (22 characters).");
         }
 
+        SchedulingOptions scheduling = options.Scheduling;
+        string signingSecret = scheduling.SigningSecret?.Trim() ?? string.Empty;
+        if (signingSecret.Length > 0)
+        {
+            byte[]? decoded = Conferences.ScheduledMeetings.DecodeSecret(signingSecret);
+            if (decoded is null || decoded.Length < SchedulingOptions.MinimumSecretBytes)
+            {
+                failures.Add($"Meety:Scheduling:SigningSecret must be empty or base64 of at least {SchedulingOptions.MinimumSecretBytes} random bytes (openssl rand -base64 32).");
+            }
+            else if (decoded.Distinct().Count() < SchedulingOptions.MinimumSecretBytes / 2)
+            {
+                failures.Add("Meety:Scheduling:SigningSecret looks like a pattern, not random bytes; generate one with openssl rand -base64 32.");
+            }
+        }
+
+        if (scheduling.MaxDaysAhead is < 1 or > 3650)
+        {
+            failures.Add("Meety:Scheduling:MaxDaysAhead must be between 1 and 3650.");
+        }
+
+        if (scheduling.MaxHours is < 1 or > 168)
+        {
+            failures.Add("Meety:Scheduling:MaxHours must be between 1 and 168.");
+        }
+
+        IReadOnlyList<string> apiKeys = options.Integration.EffectiveKeys();
+        string liveKitSecret = options.LiveKit.ApiSecret ?? string.Empty;
+        for (int i = 0; i < options.Integration.ApiKeys.Count; i++)
+        {
+            string key = options.Integration.ApiKeys[i]?.Trim() ?? string.Empty;
+            if (key.Length == 0)
+            {
+                continue;
+            }
+
+            if (key.Length < IntegrationOptions.MinimumKeyLength || key.Distinct().Count() < 8)
+            {
+                failures.Add($"Meety:Integration:ApiKeys:{i} must be empty or at least {IntegrationOptions.MinimumKeyLength} random characters (openssl rand -base64 32).");
+            }
+
+            // Each secret has one purpose: a key must not double as another secret.
+            if (string.Equals(key, signingSecret, StringComparison.Ordinal)
+                || string.Equals(key, liveKitSecret, StringComparison.Ordinal)
+                || string.Equals(key, options.Abuse.CreationCode.Trim(), StringComparison.Ordinal))
+            {
+                failures.Add($"Meety:Integration:ApiKeys:{i} must differ from the other secrets (signing secret, LiveKit secret, creation code).");
+            }
+        }
+
+        if (apiKeys.Distinct(StringComparer.Ordinal).Count() != apiKeys.Count)
+        {
+            failures.Add("Meety:Integration:ApiKeys must not repeat a key.");
+        }
+
+        if (signingSecret.Length > 0 && string.Equals(signingSecret, liveKitSecret, StringComparison.Ordinal))
+        {
+            failures.Add("Meety:Scheduling:SigningSecret must differ from Meety:LiveKit:ApiSecret.");
+        }
+
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 

@@ -60,6 +60,8 @@ builder.Services.AddSingleton(_ => new RoomCreationGate());
 builder.Services.AddTransient<RoomCreationCoordinator>();
 builder.Services.AddSingleton(_ => new UpstreamAdmission());
 builder.Services.AddSingleton<TestMeeting>();
+builder.Services.AddSingleton<ScheduledMeetings>();
+builder.Services.AddSingleton<IntegrationKeys>();
 builder.Services.AddMeetyRateLimits();
 
 // LiveKit is a private service: no redirects are followed (an answer from elsewhere is a failure)
@@ -105,6 +107,18 @@ if (TestMeeting.Normalize(settings.TestMeeting.Key).Length > 0)
     app.Logger.TestMeetingEnabled();
 }
 
+ScheduledMeetings scheduledMeetings = app.Services.GetRequiredService<ScheduledMeetings>();
+if (scheduledMeetings.Enabled)
+{
+    app.Logger.SchedulingEnabled();
+}
+
+IntegrationKeys integrationKeys = app.Services.GetRequiredService<IntegrationKeys>();
+if (integrationKeys.Enabled)
+{
+    app.Logger.IntegrationEnabled(integrationKeys.Count);
+}
+
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
@@ -129,9 +143,10 @@ app.MapDiagnosticsEndpoints();
 app.MapGroup("/api")
     .MapIdentityEndpoints()
     .MapConferenceEndpoints();
+app.MapIntegrationEndpoints(integrationKeys);
 
-// Unknown API, health and system paths answer with ProblemDetails 404, never with the SPA page.
-foreach (string prefix in (string[])["/api", "/health", "/system"])
+// Unknown API, integration, health and system paths answer with ProblemDetails 404, never with the SPA page.
+foreach (string prefix in (string[])["/api", IntegrationEndpoints.Prefix, "/health", "/system"])
 {
     app.Map(prefix + "/{**rest}", () => Results.Problem(statusCode: StatusCodes.Status404NotFound));
 }

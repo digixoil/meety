@@ -18,6 +18,44 @@ public sealed class MeetyOptions
     public AbuseOptions Abuse { get; set; } = new();
 
     public TestMeetingOptions TestMeeting { get; set; } = new();
+
+    public SchedulingOptions Scheduling { get; set; } = new();
+
+    public IntegrationOptions Integration { get; set; } = new();
+}
+
+/// <summary>Scheduled meetings: signed links that may start their meeting during a planned period.
+/// Off unless the signing secret is set.</summary>
+public sealed class SchedulingOptions
+{
+    /// <summary>Fewest bytes the decoded secret must have.</summary>
+    public const int MinimumSecretBytes = 32;
+
+    /// <summary>Base64 of at least 32 random bytes (<c>openssl rand -base64 32</c>), used only to
+    /// sign scheduled-meeting links. Changing or losing it makes every link issued before stop
+    /// working. Empty: no scheduled meetings.</summary>
+    public string SigningSecret { get; set; } = string.Empty;
+
+    /// <summary>Latest planned end, in days from now, when a link is made.</summary>
+    public int MaxDaysAhead { get; set; } = 90;
+
+    /// <summary>Longest planned meeting, in hours.</summary>
+    public int MaxHours { get; set; } = 12;
+}
+
+/// <summary>The optional API for other applications (<c>/integration/v1</c>). Off unless at least
+/// one key is set.</summary>
+public sealed class IntegrationOptions
+{
+    public const int MinimumKeyLength = 32;
+
+    /// <summary>Shared keys; any of them gives full access to the API. A list, so a key can be
+    /// replaced without a gap. Blank entries are ignored.</summary>
+    public IList<string> ApiKeys { get; } = [];
+
+    /// <summary>The keys as used: trimmed, blank entries removed.</summary>
+    public IReadOnlyList<string> EffectiveKeys() =>
+        ApiKeys.Select(key => key?.Trim() ?? string.Empty).Where(key => key.Length > 0).ToList();
 }
 
 /// <summary>A meeting with a fixed link for testing: its link keeps working after the meeting

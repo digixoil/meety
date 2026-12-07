@@ -7,7 +7,9 @@ namespace Meety.Server.Api;
 /// responses are never cached (they carry names and tokens), state-changing requests must come
 /// from the application's own origin and send JSON bodies only (cross-site request forgery
 /// protection on top of SameSite: HTML forms cannot send JSON), and bodies are small.
-/// Same-origin headers protect browsers from other sites; they do not authenticate a client.</summary>
+/// Same-origin headers protect browsers from other sites; they do not authenticate a client.
+/// The integration API (<c>/integration</c>) gets the same rules except same-origin: its callers
+/// are servers, authenticated by key.</summary>
 public sealed class ApiProtectionMiddleware(RequestDelegate next, IOptions<MeetyOptions> options, IProblemDetailsService problemDetails, ILogger<ApiProtectionMiddleware> logger)
 {
     /// <summary>Largest request body: the API's bodies are a name or a code (well under 1 KiB).</summary>
@@ -18,7 +20,8 @@ public sealed class ApiProtectionMiddleware(RequestDelegate next, IOptions<Meety
     public async Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (!context.Request.Path.StartsWithSegments("/api"))
+        bool browserApi = context.Request.Path.StartsWithSegments("/api");
+        if (!browserApi && !context.Request.Path.StartsWithSegments(Conferences.IntegrationEndpoints.Prefix))
         {
             await next(context).ConfigureAwait(false);
             return;
@@ -30,7 +33,7 @@ public sealed class ApiProtectionMiddleware(RequestDelegate next, IOptions<Meety
             return Task.CompletedTask;
         });
 
-        if (IsStateChanging(context.Request.Method) && !IsSameOrigin(context.Request))
+        if (browserApi && IsStateChanging(context.Request.Method) && !IsSameOrigin(context.Request))
         {
             logger.CrossOriginRequestRejected(context.Request.Method);
             // The configured origin is public information; the request's own origin is not echoed.

@@ -119,6 +119,44 @@ public sealed class RoomCreationCoordinatorTests
         Assert.Equal(0, rooms.Creates);
     }
 
+    [Fact]
+    public async Task NoLongerAllowed_WhenTheTurnComes_CreatesNothing()
+    {
+        ScriptedRooms rooms = new();
+        using RoomCreationGate gate = new();
+
+        Assert.Equal(RoomCreation.NotAllowed, await Coordinator(rooms, gate).CreateAsync("s", onlyIfMissing: true, Ct, stillAllowed: () => false));
+        Assert.Equal(0, rooms.Creates);
+    }
+
+    [Fact]
+    public async Task NoLongerAllowed_ButCreatedMeanwhile_JoinsTheExistingRoom()
+    {
+        ScriptedRooms rooms = new();
+        rooms.Existing.Add("s");
+        using RoomCreationGate gate = new();
+        bool asked = false;
+
+        Assert.Equal(RoomCreation.AlreadyExists, await Coordinator(rooms, gate).CreateAsync("s", onlyIfMissing: true, Ct, stillAllowed: () => asked = true));
+        Assert.False(asked);
+    }
+
+    [Fact]
+    public async Task StillAllowed_IsAskedInsideTheTurn_AfterWaiting()
+    {
+        ScriptedRooms rooms = new();
+        using RoomCreationGate gate = new();
+        IDisposable held = (await gate.EnterAsync(Ct))!;
+        bool allowed = true;
+        Task<RoomCreation> waiting = Coordinator(rooms, gate).CreateAsync("s", onlyIfMissing: true, Ct, stillAllowed: () => allowed);
+
+        allowed = false; // the end passes while the start waits for its turn
+        held.Dispose();
+
+        Assert.Equal(RoomCreation.NotAllowed, await waiting);
+        Assert.Equal(0, rooms.Creates);
+    }
+
     private sealed class ScriptedRooms : ILiveKitRooms
     {
         public HashSet<string> Existing { get; } = [];
