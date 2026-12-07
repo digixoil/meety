@@ -32,8 +32,9 @@ part of the Meety stack.
 
 | Meety does | Meety does not |
 | --- | --- |
-| Anonymous meetings behind unguessable links | Accounts, contacts, chat history, scheduling |
-| Camera, microphone and screen only after you switch them on | Start capture automatically, record, or track you |
+| Anonymous meetings behind unguessable links, now or planned for later | Accounts, contacts, chat history, calendars |
+| Camera, microphone and screen only after you switch them on (or a signed link from an app the host integrated) | Record or track you |
+| Optional API for other applications, described by OpenAPI | Store anything for a planned meeting |
 | Grid, focus and full view on desktop and phone | Need an app or a browser extension |
 | End meetings by itself when everyone has left | Keep anything about a meeting after it ends |
 | Run with Docker Compose or on Kubernetes (example included) | Need a database, Redis or a SaaS media provider |
