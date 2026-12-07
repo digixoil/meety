@@ -18,6 +18,8 @@ import { unlockSounds } from '../meeting/sounds';
 import { MicrophoneIcon, CameraIcon } from '../meeting/Icons';
 import { noDevices, type DeviceChoice, type MeetingSession } from '../meeting/session';
 import { formatMoment, formatPeriod, maxRecheckMs, nextBoundaryDelay } from '../schedule';
+import { useTimeZone } from '../timeZone';
+import { TimeZoneLine } from '../components/TimeZoneLine';
 
 type Lookup =
   | { status: 'loading' }
@@ -278,7 +280,12 @@ export function ConferencePage({
         <PageHeading>{notYetOpen ? 'Not open yet' : 'Ready to join?'}</PageHeading>
       </div>
       {conference.testMeeting === true && <TestMeetingNote />}
-      {conference.schedule && <ScheduleNote schedule={conference.schedule} />}
+      {conference.schedule && (
+        <>
+          <ScheduleNote schedule={conference.schedule} />
+          <TimeZoneLine />
+        </>
+      )}
       <p className="greeting">
         You will join as <strong>{identity.displayName}</strong>.{' '}
         <button
@@ -329,10 +336,16 @@ export function ConferencePage({
   );
 }
 
-/** Where a scheduled meeting stands, in the visitor's local time. */
+/** Where a scheduled meeting stands, in the visitor's time zone. */
 function ScheduleNote({ schedule }: { schedule: ScheduleInfo }) {
-  const period = formatPeriod(new Date(schedule.startsAt), new Date(schedule.endsAt));
-  const opens = formatMoment(new Date(schedule.opensAt), new Date(schedule.now));
+  const zone = useTimeZone();
+  const period = formatPeriod(
+    new Date(schedule.startsAt),
+    new Date(schedule.endsAt),
+    undefined,
+    zone,
+  );
+  const opens = formatMoment(new Date(schedule.opensAt), new Date(schedule.now), undefined, zone);
   return (
     <p className="schedule-note" role="status">
       {schedule.state === 'notYetOpen' && `Planned for ${period}. It can be opened from ${opens}.`}
@@ -345,15 +358,18 @@ function ScheduleNote({ schedule }: { schedule: ScheduleInfo }) {
 }
 
 function ScheduledEnded({ schedule }: { schedule: ScheduleInfo }) {
+  const zone = useTimeZone();
   return (
     <section className="stack" aria-labelledby="ended-title">
       <div id="ended-title">
         <PageHeading>This meeting has ended</PageHeading>
       </div>
       <p>
-        It was planned for {formatPeriod(new Date(schedule.startsAt), new Date(schedule.endsAt))}{' '}
-        and can no longer be started.
+        It was planned for{' '}
+        {formatPeriod(new Date(schedule.startsAt), new Date(schedule.endsAt), undefined, zone)} and
+        can no longer be started.
       </p>
+      <TimeZoneLine />
       <a href="/">Back to start</a>
     </section>
   );

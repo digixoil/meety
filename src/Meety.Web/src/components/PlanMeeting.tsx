@@ -6,13 +6,16 @@ import {
   localPeriod,
   openingChoices,
   openingTime,
-  timeZoneName,
   type Opening,
 } from '../schedule';
+import { useTimeZone } from '../timeZone';
 import { CopyLink } from './CopyLink';
+import { TimeZoneLine } from './TimeZoneLine';
 
 /** "Plan for later": a date, two times and when the meeting may be opened; the server signs one
- * link for it and keeps nothing. The code is the start form's (same rule as starting). */
+ * link for it and keeps nothing. The code is the start form's (same rule as starting). Date and
+ * times are read in the visitor's time zone; changing the zone keeps them as typed (they then
+ * mean that time in the new zone). */
 export function PlanMeeting({
   code,
   codeNeeded,
@@ -30,12 +33,12 @@ export function PlanMeeting({
   const [error, setError] = useState<string | null>(null);
   const [planned, setPlanned] = useState<ConferenceInfo | null>(null);
   const inFlight = useRef(false);
-  const zone = timeZoneName();
+  const zone = useTimeZone();
 
   async function plan(event: FormEvent) {
     event.preventDefault();
     if (inFlight.current) return;
-    const period = localPeriod(form.date, form.from, form.to);
+    const period = localPeriod(form.date, form.from, form.to, zone);
     if (!period.ok) {
       setError(
         period.problem === 'skipped'
@@ -77,7 +80,9 @@ export function PlanMeeting({
     const { startsAt, endsAt } = planned.schedule;
     return (
       <section className="plan-meeting stack" aria-labelledby={ids.title}>
-        <h2 id={ids.title}>Planned: {formatPeriod(new Date(startsAt), new Date(endsAt))}</h2>
+        <h2 id={ids.title}>
+          Planned: {formatPeriod(new Date(startsAt), new Date(endsAt), undefined, zone)}
+        </h2>
         <CopyLink
           url={planned.url}
           share
@@ -132,7 +137,7 @@ export function PlanMeeting({
           />
         </div>
       </div>
-      {zone && <p className="hint">Times in {zone}.</p>}
+      <TimeZoneLine />
       <fieldset className="plan-opening">
         <legend>Can be opened</legend>
         {openingChoices.map((choice) => (

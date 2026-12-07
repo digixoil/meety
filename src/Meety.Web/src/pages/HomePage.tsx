@@ -4,6 +4,7 @@ import { NameForm } from '../components/NameForm';
 import { PlanMeeting } from '../components/PlanMeeting';
 import { PageHeading } from '../components/PageHeading';
 import { useIdentity } from '../identity';
+import { setTimeZone } from '../timeZone';
 import { invitationPath, navigate } from '../navigation';
 
 export function HomePage() {
@@ -67,6 +68,7 @@ export function HomePage() {
   async function forget() {
     try {
       await api.forgetIdentity();
+      setTimeZone(null);
       setDisplayName(null);
     } catch (caught) {
       setError(describeError(caught));

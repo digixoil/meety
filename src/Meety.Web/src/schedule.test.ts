@@ -1,4 +1,5 @@
 import {
+  defaultPlan,
   formatMoment,
   formatPeriod,
   localPeriod,
@@ -116,5 +117,76 @@ describe('schedule helpers', () => {
     expect(nextBoundaryDelay({ ...times, now: '2026-12-14T08:45:00Z' })).toBe(15 * 60_000);
     expect(nextBoundaryDelay({ ...times, now: '2026-12-14T09:59:59Z' })).toBe(1_000);
     expect(nextBoundaryDelay({ ...times, now: '2026-12-14T10:00:00Z' })).toBeNull();
+  });
+
+  describe("in a chosen zone, not the device's", () => {
+    const inZone = (zone: string, date: string, from: string, to: string) => {
+      const period = localPeriod(date, from, to, zone);
+      return period.ok ? [period.startsAt.toISOString(), period.endsAt.toISOString()] : period;
+    };
+
+    it('converts wall times of another zone', () => {
+      expect(inZone('America/New_York', '2026-12-14', '10:00', '11:00')).toEqual([
+        '2026-12-14T15:00:00.000Z',
+        '2026-12-14T16:00:00.000Z',
+      ]);
+      expect(inZone('Asia/Kolkata', '2026-12-14', '10:00', '10:30')).toEqual([
+        '2026-12-14T04:30:00.000Z',
+        '2026-12-14T05:00:00.000Z',
+      ]);
+      expect(inZone('UTC', '2026-12-14', '23:30', '00:30')).toEqual([
+        '2026-12-14T23:30:00.000Z',
+        '2026-12-15T00:30:00.000Z',
+      ]);
+    });
+
+    it("refuses that zone's skipped and repeated times, not the device's", () => {
+      // New York: 8 March 2026 02:00 → 03:00; 1 November 2026 01:00–02:00 twice.
+      expect(inZone('America/New_York', '2026-03-08', '02:30', '04:00')).toEqual({
+        ok: false,
+        problem: 'skipped',
+        time: '02:30',
+      });
+      expect(inZone('America/New_York', '2026-11-01', '01:30', '03:00')).toEqual({
+        ok: false,
+        problem: 'repeated',
+        time: '01:30',
+      });
+      // The same wall times are ordinary in Stockholm on those days.
+      expect((inZone('Europe/Stockholm', '2026-03-08', '02:30', '04:00') as string[])[0]).toBe(
+        '2026-03-08T01:30:00.000Z',
+      );
+      // Southern hemisphere: Sydney goes back on 5 April 2026 (03:00 → 02:00).
+      expect(inZone('Australia/Sydney', '2026-04-05', '02:30', '04:00')).toMatchObject({
+        problem: 'repeated',
+      });
+    });
+
+    it('starts the form at the next full hour of that zone', () => {
+      const now = new Date('2026-12-14T23:20:00Z');
+      expect(defaultPlan(now, 'America/New_York')).toEqual({
+        date: '2026-12-14',
+        from: '19:00',
+        to: '20:00',
+      });
+      expect(defaultPlan(now, 'Asia/Tokyo')).toEqual({
+        date: '2026-12-15',
+        from: '09:00',
+        to: '10:00',
+      });
+    });
+
+    it('shows instants in that zone', () => {
+      const startsAt = new Date('2026-12-14T15:00:00Z');
+      const endsAt = new Date('2026-12-14T16:00:00Z');
+      expect(formatPeriod(startsAt, endsAt, 'en-GB', 'America/New_York')).toBe(
+        'Mon 14 Dec, 10:00–11:00',
+      );
+      expect(formatPeriod(startsAt, endsAt, 'en-GB', 'Asia/Tokyo')).toBe('Tue 15 Dec, 00:00–01:00');
+      // Same day in Tokyo as the reference only when Tokyo's dates agree.
+      expect(formatMoment(new Date('2026-12-14T14:30:00Z'), startsAt, 'en-GB', 'Asia/Tokyo')).toBe(
+        'Mon 14 Dec, 23:30',
+      );
+    });
   });
 });

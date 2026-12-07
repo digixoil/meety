@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from '@playwright/test';
 
 /** Records every media API call and every captured track, before any page script runs. */
 const mediaInstrumentation = () => {
@@ -28,8 +28,11 @@ export interface MediaRecord {
   endedTracks: number;
 }
 
-export async function newVisitor(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext();
+export async function newVisitor(
+  browser: Browser,
+  options: BrowserContextOptions = {},
+): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext(options);
   await context.addInitScript(mediaInstrumentation);
   const page = await context.newPage();
   return { context, page };

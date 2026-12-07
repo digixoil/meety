@@ -112,6 +112,14 @@ a test vector in the unit tests). Its room is `s_` + base64url(SHA-256(meeting
 id)), so invitation keys (`r_` rooms) and scheduled links never reach each
 other's rooms.
 
+The server and the API work in UTC instants only. The web app converts in
+the visitor's time zone (`src/timeZone.ts`): the device's zone, or one the
+visitor chose, kept in `localStorage` (`meety.timeZone`, only when it
+differs from the device's; Forget me removes it). `src/schedule.ts` turns
+local date and times into instants in that zone with `Intl` (any IANA
+zone, not only the device's) and refuses wall times the zone skips or
+repeats on clock changes.
+
 ```mermaid
 stateDiagram-v2
     [*] --> NotYetOpen: link signed (nothing created)

@@ -328,6 +328,25 @@ input:focus-visible {
   outline-offset: 2px;
 }
 
+.time-zone-line .link {
+  font-size: inherit;
+}
+
+.time-zone-picker {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 40rem;
+  padding-bottom: 0.5rem;
+}
+
+.time-zone-picker p {
+  margin: 0;
+}
+
+.time-zone-picker label {
+  margin: 0;
+}
+
 .schedule-note {
   margin: 0;
   padding: 0.5rem 0.75rem;

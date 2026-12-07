@@ -89,3 +89,41 @@ test('Integration API: instant and scheduled meetings by key; a wrong key is ref
   expect(((await lookup.json()) as { schedule: { running: boolean } }).schedule.running).toBe(false);
   await context.close();
 });
+
+test('Scheduled: planned in a chosen time zone, shown in each visitor\'s own zone', async ({ browser }) => {
+  const alice = await newVisitor(browser, { timezoneId: 'Europe/Stockholm', locale: 'en-GB' });
+  const bob = await newVisitor(browser, { timezoneId: 'Asia/Tokyo', locale: 'en-GB' });
+  const page = alice.page;
+  const day = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+
+  await page.goto('/');
+  await setName(page, 'Alice');
+  await page.getByRole('button', { name: 'Plan for later' }).click();
+  await expect(page.getByText(/^Times in Europe\/Stockholm/u)).toBeVisible();
+  await page.getByLabel('Date').fill(day);
+  await page.getByLabel('From').fill('10:00');
+  await page.getByLabel('To').fill('11:00');
+  await page.getByRole('button', { name: 'Change time zone' }).click();
+  await page.getByLabel('Time zone').fill('America/New_York');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText(/^Times in America\/New York/u)).toBeVisible();
+  await expectAccessible(page, 'plan form with a chosen zone');
+  await page.getByRole('button', { name: 'Create link' }).click();
+  await expect(page.getByRole('heading', { name: /^Planned: .*10:00–11:00/u })).toBeVisible();
+  const url = await page.getByLabel('Invitation link', { exact: true }).inputValue();
+
+  // The link carries an instant: 10:00 in New York, whatever the planner's device zone.
+  const lookup = await page.request.get(`/api/conferences/${url.split('/').pop() ?? ''}`);
+  const startsAt = new Date(((await lookup.json()) as { schedule: { startsAt: string } }).schedule.startsAt);
+  const clock = (zone: string) =>
+    startsAt.toLocaleTimeString('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' });
+  expect(clock('America/New_York')).toBe('10:00');
+
+  // Bob's device is in Tokyo and he chose nothing: the page shows Tokyo time.
+  await bob.page.goto(url);
+  await setName(bob.page, 'Bob');
+  await expect(bob.page.getByRole('status')).toContainText(clock('Asia/Tokyo'));
+  await expect(bob.page.getByText(/^Times in Asia\/Tokyo/u)).toBeVisible();
+  await alice.context.close();
+  await bob.context.close();
+});

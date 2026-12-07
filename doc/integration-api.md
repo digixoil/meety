@@ -206,6 +206,7 @@ timeout. Retry only on 503 or a network error, a few times with a pause.
 The link opens Meety's normal meeting page: name, devices off until they
 choose otherwise, **Join meeting** (an instant meeting's launch options can
 switch devices on or join at once, see above). For a scheduled meeting the page also
-shows the planned time in the visitor's time zone and its state: not open
+shows the planned time in the visitor's time zone (the device's, or one they
+chose) and its state: not open
 yet (with the opening time), early, open, after the planned time (joining
 still possible), or ended.

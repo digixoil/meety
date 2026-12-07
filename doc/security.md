@@ -231,7 +231,8 @@ nothing, and audio and video work over TURN/UDP and TURN/TLS. Limits:
 Meety stores no account data. The display name is a nickname, not a proof of
 who someone is: two people can use the same name. It lives in a cookie for up to a
 year and can be changed or removed by the visitor; a visitor who turns meeting
-sounds off has that choice kept in the browser's local storage; while connected, LiveKit
+sounds off, or chooses a time zone other than the device's, has that choice
+kept in the browser's local storage (never sent to the server); while connected, LiveKit
 holds it in memory. IP addresses are processed by Traefik and LiveKit to
 deliver traffic. Nothing about meetings is stored after they end.
 

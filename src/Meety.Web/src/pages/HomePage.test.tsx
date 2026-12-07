@@ -7,6 +7,7 @@ const key = 'AbCdEfGhIjKlMnOpQrSt_g';
 
 describe('HomePage', () => {
   beforeEach(() => window.history.replaceState(null, '', '/'));
+  afterEach(() => localStorage.clear());
 
   it('asks a first-time visitor for a name, then offers to start', async () => {
     const media = watchMediaDevices();
@@ -139,6 +140,20 @@ describe('HomePage', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Forget me' }));
 
     expect(await screen.findByLabelText('Your name')).toHaveValue('');
+  });
+
+  it('forgets a chosen time zone with the name', async () => {
+    localStorage.setItem('meety.timeZone', 'Asia/Tokyo');
+    mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      'DELETE /api/identity': () => new Response(null, { status: 204 }),
+    });
+    render(<HomePage />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Forget me' }));
+
+    expect(await screen.findByLabelText('Your name')).toHaveValue('');
+    expect(localStorage.getItem('meety.timeZone')).toBeNull();
   });
 
   it('opens a pasted invitation link from this site only', async () => {
@@ -346,6 +361,91 @@ describe('HomePage', () => {
         '02:30 happens twice that day (clocks go back). Choose another time.',
       );
       expect(calls.some((call) => call.path === '/api/scheduled-meetings')).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('plans in a chosen time zone; the times stay as typed and mean that zone', async () => {
+    vi.stubEnv('TZ', 'Europe/Stockholm');
+    try {
+      const { calls } = mockApi({
+        'GET /api/identity': () => json({ displayName: 'Alice' }),
+        'GET /api/features': () => json({ creationCodeRequired: false, schedulingAvailable: true }),
+        'POST /api/scheduled-meetings': () =>
+          json(
+            {
+              key,
+              url: `https://meet.example.test/conference/${key}`,
+              schedule: {
+                opensAt: '2026-12-14T14:45:00Z',
+                startsAt: '2026-12-14T15:00:00Z',
+                endsAt: '2026-12-14T16:00:00Z',
+                now: '2026-12-07T12:00:00Z',
+                state: 'notYetOpen',
+                running: false,
+              },
+            },
+            201,
+          ),
+      });
+      render(<HomePage />);
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Plan for later' }));
+      expect(screen.getByText(/^Times in Europe\/Stockholm/u)).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-14' } });
+      fireEvent.change(screen.getByLabelText('From'), { target: { value: '10:00' } });
+      fireEvent.change(screen.getByLabelText('To'), { target: { value: '11:00' } });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Change time zone' }));
+      const zone = screen.getByLabelText('Time zone');
+      await userEvent.clear(zone);
+      await userEvent.type(zone, 'New York{Enter}');
+
+      expect(screen.getByText(/^Times in America\/New York \(GMT-5\)/u)).toBeInTheDocument();
+      expect(localStorage.getItem('meety.timeZone')).toBe('America/New_York');
+      expect(calls.some((call) => call.path === '/api/scheduled-meetings')).toBe(false);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Create link' }));
+      expect(await screen.findByRole('heading', { name: /^Planned/u })).toHaveTextContent(
+        /10:00.*11:00/u,
+      );
+      const sent = calls.find((call) => call.path === '/api/scheduled-meetings')?.body as {
+        startsAt: string;
+        endsAt: string;
+      };
+      expect(sent.startsAt).toBe('2026-12-14T15:00:00.000Z');
+      expect(sent.endsAt).toBe('2026-12-14T16:00:00.000Z');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('refuses an unknown zone and goes back to the device zone on request', async () => {
+    vi.stubEnv('TZ', 'Europe/Stockholm');
+    localStorage.setItem('meety.timeZone', 'Asia/Tokyo');
+    try {
+      mockApi({
+        'GET /api/identity': () => json({ displayName: 'Alice' }),
+        'GET /api/features': () => json({ creationCodeRequired: false, schedulingAvailable: true }),
+      });
+      render(<HomePage />);
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Plan for later' }));
+      expect(screen.getByText(/^Times in Asia\/Tokyo/u)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Change time zone' }));
+      const zone = screen.getByLabelText('Time zone');
+      await userEvent.clear(zone);
+      await userEvent.type(zone, 'Atlantis');
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('Unknown time zone.');
+      expect(localStorage.getItem('meety.timeZone')).toBe('Asia/Tokyo');
+
+      await userEvent.click(
+        screen.getByRole('button', { name: "Use this device's (Europe/Stockholm)" }),
+      );
+      expect(screen.getByText(/^Times in Europe\/Stockholm/u)).toBeInTheDocument();
+      expect(localStorage.getItem('meety.timeZone')).toBeNull();
     } finally {
       vi.unstubAllEnvs();
     }

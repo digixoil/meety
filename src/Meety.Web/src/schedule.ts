@@ -1,5 +1,8 @@
+import { currentTimeZone } from './timeZone';
+
 /** Local-time helpers for scheduled meetings. The server works in UTC instants only; the browser
- * converts the visitor's local date and times and shows instants back in local time. */
+ * converts the visitor's local date and times and shows instants back in local time. "Local" is
+ * the visitor's time zone (timeZone.ts): the device's unless they chose another. */
 
 export type Opening = 'start' | 'early15' | 'early60' | 'anytime';
 
@@ -16,11 +19,16 @@ export type LocalPeriod =
   /** The time does not exist that day (clocks go forward) or exists twice (clocks go back). */
   | { ok: false; problem: 'skipped' | 'repeated'; time: string };
 
-/** Start and end from a local date ("2026-12-14") and local times ("10:00"). An end at or before
- * the start means the next day (23:00–01:00). A local time that does not exist on its day (the
- * hour skipped when clocks go forward) or exists twice (when they go back) is refused rather than
- * guessed, so a meeting is never planned at a time the visitor did not mean. */
-export function localPeriod(date: string, from: string, to: string): LocalPeriod {
+/** Start and end from a local date ("2026-12-14") and local times ("10:00") in a time zone. An
+ * end at or before the start means the next day (23:00–01:00). A local time that does not exist on
+ * its day (the hour skipped when clocks go forward) or exists twice (when they go back) is refused
+ * rather than guessed, so a meeting is never planned at a time the visitor did not mean. */
+export function localPeriod(
+  date: string,
+  from: string,
+  to: string,
+  zone: string = currentTimeZone(),
+): LocalPeriod {
   const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
   const start = /^(\d{2}):(\d{2})$/.exec(from);
   const end = /^(\d{2}):(\d{2})$/.exec(to);
@@ -33,42 +41,79 @@ export function localPeriod(date: string, from: string, to: string): LocalPeriod
   }
   const endDay =
     endHour * 60 + endMinute <= startHour * 60 + startMinute ? dayOfMonth + 1 : dayOfMonth;
-  const startsAt = wallTime(year, month, dayOfMonth, startHour, startMinute);
-  const endsAt = wallTime(year, month, endDay, endHour, endMinute);
+  const startsAt = wallTime(Date.UTC(year, month, dayOfMonth, startHour, startMinute), zone);
+  const endsAt = wallTime(Date.UTC(year, month, endDay, endHour, endMinute), zone);
+  if (!startsAt || !endsAt) return { ok: false, problem: 'unreadable' };
   if (startsAt.problem) return { ok: false, problem: startsAt.problem, time: from };
   if (endsAt.problem) return { ok: false, problem: endsAt.problem, time: to };
-  if (Number.isNaN(startsAt.at.getTime()) || Number.isNaN(endsAt.at.getTime())) {
-    return { ok: false, problem: 'unreadable' };
-  }
   return { ok: true, startsAt: startsAt.at, endsAt: endsAt.at };
 }
 
-/** The instant of a local wall time, and whether that wall time is skipped or repeated that day. */
-function wallTime(
-  year: number,
-  month: number,
-  day: number,
-  hour: number,
-  minute: number,
-): { at: Date; problem?: 'skipped' | 'repeated' } {
-  const at = new Date(year, month, day, hour, minute);
-  // Date moves a skipped time forward: the clock then shows something else.
-  if (at.getHours() !== hour || at.getMinutes() !== minute) return { at, problem: 'skipped' };
-  // Repeated: another nearby UTC offset gives a second instant with the same clock time.
-  const offset = at.getTimezoneOffset();
-  for (const near of [at.getTime() - 86_400_000, at.getTime() + 86_400_000]) {
-    const otherOffset = new Date(near).getTimezoneOffset();
-    if (otherOffset === offset) continue;
-    const other = new Date(at.getTime() + (otherOffset - offset) * 60_000);
-    if (
-      other.getTimezoneOffset() === otherOffset &&
-      other.getHours() === hour &&
-      other.getMinutes() === minute
-    ) {
-      return { at, problem: 'repeated' };
-    }
+/** A wall clock reading as numbers, comparable across zones. */
+type Wall = { year: number; month: number; day: number; hour: number; minute: number };
+
+const wallFormats = new Map<string, Intl.DateTimeFormat>();
+
+/** What a clock in the zone shows at the instant (to the minute). */
+function wallIn(instant: number, zone: string): Wall {
+  let format = wallFormats.get(zone);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+    });
+    wallFormats.set(zone, format);
   }
-  return { at };
+  const parts = Object.fromEntries(
+    format.formatToParts(instant).map((part) => [part.type, Number(part.value)]),
+  );
+  return {
+    year: parts.year ?? 0,
+    month: parts.month ?? 0,
+    day: parts.day ?? 0,
+    hour: (parts.hour ?? 0) % 24,
+    minute: parts.minute ?? 0,
+  };
+}
+
+/** A wall reading written as if it were UTC: lets wall times be added and compared as numbers. */
+function wallAsUtc(wall: Wall): number {
+  return Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute);
+}
+
+/** The zone's offset from UTC at the instant, in milliseconds. */
+function offsetAt(instant: number, zone: string): number {
+  return wallAsUtc(wallIn(instant, zone)) - Math.floor(instant / 60_000) * 60_000;
+}
+
+/** The instant a wall time (written as UTC) happens in the zone, and whether that wall time is
+ * skipped or repeated there. Every offset in use around that day is tried: no match means
+ * skipped, two mean repeated. Null when the zone cannot be read. */
+function wallTime(
+  wall: number,
+  zone: string,
+): { at: Date; problem?: 'skipped' | 'repeated' } | null {
+  try {
+    const matches = new Set<number>();
+    for (const probe of [wall - 86_400_000, wall, wall + 86_400_000]) {
+      const instant = wall - offsetAt(probe, zone);
+      if (wallAsUtc(wallIn(instant, zone)) === wall) matches.add(instant);
+    }
+    const [first] = [...matches].sort((a, b) => a - b);
+    if (first === undefined) {
+      return { at: new Date(wall - offsetAt(wall, zone)), problem: 'skipped' };
+    }
+    return matches.size > 1
+      ? { at: new Date(first), problem: 'repeated' }
+      : { at: new Date(first) };
+  } catch {
+    return null;
+  }
 }
 
 /** The opening for a choice; "any time before" opens now (the server never opens in the past). */
@@ -85,56 +130,60 @@ export function openingTime(choice: Opening, startsAt: Date, now: Date = new Dat
   }
 }
 
-/** Today's date and the next full hour in local time, for the form's first values. */
-export function defaultPlan(now: Date = new Date()): { date: string; from: string; to: string } {
-  const start = new Date(now);
-  start.setMinutes(0, 0, 0);
-  start.setHours(start.getHours() + 1);
+/** Today's date and the next full hour in the zone, for the form's first values. */
+export function defaultPlan(
+  now: Date = new Date(),
+  zone: string = currentTimeZone(),
+): { date: string; from: string; to: string } {
+  const wall = wallIn(now.getTime(), zone);
+  const start = new Date(Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour + 1, 0));
   const end = new Date(start.getTime() + 60 * 60_000);
-  return { date: localDate(start), from: localTime(start), to: localTime(end) };
+  return { date: utcDate(start), from: utcTime(start), to: utcTime(end) };
 }
 
-export function localDate(value: Date): string {
-  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+function utcDate(value: Date): string {
+  return `${value.getUTCFullYear()}-${pad(value.getUTCMonth() + 1)}-${pad(value.getUTCDate())}`;
 }
 
-function localTime(value: Date): string {
-  return `${pad(value.getHours())}:${pad(value.getMinutes())}`;
+function utcTime(value: Date): string {
+  return `${pad(value.getUTCHours())}:${pad(value.getUTCMinutes())}`;
 }
 
 function pad(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-/** The browser's time zone name (for example Europe/Stockholm), or an empty string. */
-export function timeZoneName(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? '';
-  } catch {
-    return '';
-  }
-}
-
 const dayFormat: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short' };
 const timeFormat: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
 
-/** "Mon 14 Dec, 10:00–11:00"; across midnight both days are named. */
-export function formatPeriod(startsAt: Date, endsAt: Date, locale?: string): string {
-  const startDay = startsAt.toLocaleDateString(locale, dayFormat);
-  const endDay = endsAt.toLocaleDateString(locale, dayFormat);
-  const startTime = startsAt.toLocaleTimeString(locale, timeFormat);
-  const endTime = endsAt.toLocaleTimeString(locale, timeFormat);
+/** "Mon 14 Dec, 10:00–11:00" in the zone; across midnight both days are named. */
+export function formatPeriod(
+  startsAt: Date,
+  endsAt: Date,
+  locale?: string,
+  zone: string = currentTimeZone(),
+): string {
+  const startDay = startsAt.toLocaleDateString(locale, { ...dayFormat, timeZone: zone });
+  const endDay = endsAt.toLocaleDateString(locale, { ...dayFormat, timeZone: zone });
+  const startTime = startsAt.toLocaleTimeString(locale, { ...timeFormat, timeZone: zone });
+  const endTime = endsAt.toLocaleTimeString(locale, { ...timeFormat, timeZone: zone });
   return startDay === endDay
     ? `${startDay}, ${startTime}–${endTime}`
     : `${startDay}, ${startTime} – ${endDay}, ${endTime}`;
 }
 
-/** "10:00" on the same day as <paramref name="reference"/>, otherwise "Mon 14 Dec, 10:00". */
-export function formatMoment(value: Date, reference: Date, locale?: string): string {
-  const time = value.toLocaleTimeString(locale, timeFormat);
-  return value.toDateString() === reference.toDateString()
+/** "10:00" on the same day (in the zone) as the reference, otherwise "Mon 14 Dec, 10:00". */
+export function formatMoment(
+  value: Date,
+  reference: Date,
+  locale?: string,
+  zone: string = currentTimeZone(),
+): string {
+  const time = value.toLocaleTimeString(locale, { ...timeFormat, timeZone: zone });
+  const day = (date: Date) => date.toLocaleDateString('en-CA', { timeZone: zone });
+  return day(value) === day(reference)
     ? time
-    : `${value.toLocaleDateString(locale, dayFormat)}, ${time}`;
+    : `${value.toLocaleDateString(locale, { ...dayFormat, timeZone: zone })}, ${time}`;
 }
 
 /** Longest single wait before asking the server again (browser timers overflow at 24.8 days). */

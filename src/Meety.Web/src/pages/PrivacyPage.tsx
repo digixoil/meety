@@ -15,6 +15,10 @@ export function PrivacyPage() {
           year. Change it at any time, or remove it with “Forget me” on the start page.
         </li>
         <li>
+          <strong>Your time zone</strong>, in this browser&apos;s storage, only if you chose one
+          other than your device&apos;s. “Forget me” removes it.
+        </li>
+        <li>
           <strong>Whether you turned meeting sounds off</strong>, in this browser&apos;s storage,
           only if you did.
         </li>

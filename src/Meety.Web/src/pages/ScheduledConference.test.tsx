@@ -226,4 +226,24 @@ describe('ConferencePage with a scheduled meeting', () => {
     await waitFor(() => expect(lookups(calls)).toBe(3));
     expect(await screen.findByRole('status')).toHaveTextContent('The planned time has ended');
   });
+
+  it("shows the planned time in the visitor's chosen zone", async () => {
+    vi.stubEnv('TZ', 'Europe/Stockholm');
+    localStorage.setItem('meety.timeZone', 'America/New_York');
+    try {
+      mockApi({
+        'GET /api/identity': () => json({ displayName: 'Alice' }),
+        [`GET /api/conferences/${key}`]: conference({}),
+      });
+      render(<ConferencePage conferenceKey={key} />);
+
+      const note = await screen.findByText(/^Planned for/u);
+      expect(note.textContent).toMatch(/04:00/u);
+      expect(note.textContent).toMatch(/03:45/u);
+      expect(screen.getByText(/^Times in America\/New York/u)).toBeInTheDocument();
+    } finally {
+      localStorage.clear();
+      vi.unstubAllEnvs();
+    }
+  });
 });

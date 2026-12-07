@@ -15,6 +15,10 @@ All notable changes are recorded here. The format follows
   starts the meeting when someone joins in the planned period, keeps working
   while the meeting runs, and says when it can be opened or that it has
   ended. Planning follows the creation code rule of starting.
+- Planned times use the visitor's time zone: the device's by default, or
+  another one chosen with **Change** (kept in the browser only; **Forget
+  me** removes it). Planning in another zone, and links opened in any zone,
+  need no mental conversion. The API stays in UTC.
 - Optional integration API for other applications (`/integration/v1`, keys in
   `MEETY_INTEGRATION_API_KEY`): get a scheduled meeting's link, or start an
   ordinary meeting now (for example after an answered call). See

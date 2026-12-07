@@ -25,11 +25,18 @@ to whoever should join.
 ## Plan a meeting for later
 
 Some servers also offer **Plan for later** next to **Start a meeting**.
-Choose the date, the times (in your own time zone; a time the clocks skip
-or repeat that day is refused) and when the meeting
+Choose the date, the times (a time the clocks skip or repeat that day is
+refused) and when the meeting
 **Can be opened**: at the start, 15 minutes early, 1 hour early, or any time
 before (to try camera and microphone in advance). **Create link** gives one
 link for everyone: **Copy link** or **Share** it.
+
+Times are in your device's time zone, shown under the times ("Times in
+Europe/Stockholm (GMT+1)"). **Change** picks another one, for example to
+plan in the participants' zone or when the device's zone is wrong. The
+choice stays in this browser for planning and for planned links you open;
+**Forget me** removes it. Everyone who opens the link sees the planned time
+in their own zone.
 
 - Meety does not keep the link. Save it before you leave the page.
 - Anyone with the link can join. It cannot be cancelled or changed: to move
