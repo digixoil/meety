@@ -6,6 +6,13 @@ using Microsoft.Extensions.Options;
 
 namespace Meety.Server.Conferences;
 
+/// <summary>Body of a scheduled-meeting request: ISO 8601 times with an offset (for example
+/// <c>2026-12-14T09:00:00Z</c>), rounded down to whole seconds.</summary>
+/// <param name="StartsAt">Planned start. May lie in the past (the meeting is then open at once).</param>
+/// <param name="EndsAt">Planned end: after the start, at most MaxHours (default 12) later, and at most MaxDaysAhead (default 90) days from now.</param>
+/// <param name="OpensAt">From when the link may start the meeting; default 15 minutes before the start. A time in the past means now.</param>
+public sealed record IntegrationScheduleRequest(DateTimeOffset StartsAt, DateTimeOffset EndsAt, DateTimeOffset? OpensAt = null);
+
 /// <summary>The optional API for other applications: a scheduled meeting's link, or an ordinary
 /// meeting started now. Mapped only when at least one key is configured; without keys every
 /// <c>/integration</c> path answers 404. Callers are servers: the API middleware applies its JSON,
@@ -22,10 +29,33 @@ public static class IntegrationEndpoints
             return app;
         }
 
-        RouteGroupBuilder group = app.MapGroup(Prefix + "/v1").WithTags("Integration").AddEndpointFilter<IntegrationKeyFilter>();
-        group.MapPost("/scheduled-meetings", ScheduleAsync);
+        RouteGroupBuilder group = app.MapGroup(Prefix + "/v1")
+            .WithTags("Meetings")
+            .WithGroupName(IntegrationApiReference.GroupName)
+            .AddEndpointFilter<IntegrationKeyFilter>()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+        group.MapPost("/scheduled-meetings", ScheduleAsync)
+            .WithName("CreateScheduledMeeting")
+            .WithSummary("Get a scheduled meeting's link")
+            .WithDescription(
+                "Signs a link for a meeting at a planned time; nothing is created and nothing is stored. The link starts the "
+                + "meeting when someone joins between opensAt and endsAt; while it runs everyone with the link joins it, also "
+                + "after endsAt; after endsAt a meeting that is not running cannot be started again. One link for everyone; "
+                + "it cannot be withdrawn and cannot be produced again: store it. 404 when the server has no signing secret.")
+            .Accepts<IntegrationScheduleRequest>("application/json")
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         // Starting calls LiveKit: the same bound on requests in progress as the browser's conference requests.
-        group.MapPost("/meetings", StartAsync).AddEndpointFilter<UpstreamAdmissionFilter>();
+        group.MapPost("/meetings", StartAsync)
+            .AddEndpointFilter<UpstreamAdmissionFilter>()
+            .WithName("StartMeeting")
+            .WithSummary("Start an ordinary meeting now")
+            .WithDescription(
+                "Starts an ordinary meeting and returns its link, for example after a call is answered. The meeting exists "
+                + "from this answer; if nobody joins within the server's empty timeout (5 minutes in the Compose example) it "
+                + "ends. Send the link at once. A repeated request starts another meeting.")
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         return app;
     }
 
@@ -47,8 +77,9 @@ public static class IntegrationEndpoints
         return ConferenceEndpoints.Sign(scheduled, request!, time, options.Value, loggers.CreateLogger(typeof(IntegrationEndpoints)));
     }
 
-    /// <summary>The start page's start without a display name or code: same key, same coordinator,
-    /// same cap. The room closes after LiveKit's empty timeout if nobody joins.</summary>
+    // The start page's start without a display name or code: same key, same coordinator, same cap.
+    // The room closes after LiveKit's empty timeout if nobody joins. (A plain comment: XML comments on
+    // endpoint handlers become the published OpenAPI summary.)
     internal static async Task<Results<Created<ConferenceResponse>, ProblemHttpResult>> StartAsync(
         HttpContext context, RoomCreationCoordinator creator, IOptions<MeetyOptions> options, ILoggerFactory loggers,
         CancellationToken cancellationToken)

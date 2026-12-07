@@ -10,6 +10,14 @@ The API is optional and off until the operator sets at least one key
 `Meety:Integration:ApiKeys:N`). Without keys every `/integration` path
 answers 404.
 
+## Reference
+
+While the API is on, its OpenAPI 3.1 document is at
+`/integration/openapi/v1.json`, for client generators and API tools. With
+`Meety:Integration:ReferencePage` set, `/integration/reference` shows the
+same contract as a page where requests can be tried with a key. Both name
+the server's version and commit, and need no key.
+
 ## Access
 
 Send a configured key on every request:

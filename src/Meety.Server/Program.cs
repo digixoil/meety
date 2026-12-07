@@ -62,6 +62,7 @@ builder.Services.AddSingleton(_ => new UpstreamAdmission());
 builder.Services.AddSingleton<TestMeeting>();
 builder.Services.AddSingleton<ScheduledMeetings>();
 builder.Services.AddSingleton<IntegrationKeys>();
+builder.Services.AddIntegrationOpenApi();
 builder.Services.AddMeetyRateLimits();
 
 // LiveKit is a private service: no redirects are followed (an answer from elsewhere is a failure)
@@ -123,6 +124,7 @@ app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseMeetySecurityHeaders(settings.LiveKit.PublicUrl, settings.PublicBaseUrl);
+app.UseIntegrationReferencePolicy(integrationKeys, settings.Integration.ReferencePage);
 
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
@@ -144,6 +146,7 @@ app.MapGroup("/api")
     .MapIdentityEndpoints()
     .MapConferenceEndpoints();
 app.MapIntegrationEndpoints(integrationKeys);
+app.MapIntegrationReference(integrationKeys, settings.Integration.ReferencePage);
 
 // Unknown API, integration, health and system paths answer with ProblemDetails 404, never with the SPA page.
 foreach (string prefix in (string[])["/api", IntegrationEndpoints.Prefix, "/health", "/system"])

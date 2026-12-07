@@ -53,6 +53,11 @@ public sealed class IntegrationOptions
     /// replaced without a gap. Blank entries are ignored.</summary>
     public IList<string> ApiKeys { get; } = [];
 
+    /// <summary>Serve the interactive API reference page (<c>/integration/reference</c>) while the API
+    /// is on. Off by default; the OpenAPI document (<c>/integration/openapi/v1.json</c>) is served
+    /// whenever the API is on.</summary>
+    public bool ReferencePage { get; set; }
+
     /// <summary>The keys as used: trimmed, blank entries removed.</summary>
     public IReadOnlyList<string> EffectiveKeys() =>
         ApiKeys.Select(key => key?.Trim() ?? string.Empty).Where(key => key.Length > 0).ToList();

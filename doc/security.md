@@ -43,7 +43,7 @@ Threats and mitigations:
 | Using the TURN relay to reach other hosts | standard TURN (default): LiveKit's built-in rules (no private addresses, LiveKit's own address only on its media ports, no TCP relays, 12 relays per participant), but other public addresses are reachable; hardened TURN (`set-turn-scope.sh`): only LiveKit's media ports at the server's address; TURN can be turned off ([TURN](#turn)) | relay checks for both levels, with standard as the control that shows the exposure; media over TURN/UDP and TURN/TLS in real browsers (`ci/turn-check.sh`) |
 | Eavesdropping on the network | HTTPS/WSS (HSTS; the server refuses to start with plain HTTP/WS public addresses other than this computer), WebRTC DTLS-SRTP, TURN over TLS | validation tests, deployment checks |
 | Secrets, names or links in logs | no request scopes in logs, no response bodies from LiveKit, log-safety tests; LiveKit sees only hashed room names | log-safety tests, stack log scans |
-| Clickjacking, injected scripts | CSP without third-party origins, `frame-ancestors 'none'`, no inline scripts | header tests |
+| Clickjacking, injected scripts | CSP without third-party origins, `frame-ancestors 'none'`, no inline scripts (the optional API reference page: its start script by hash, in that answer only) | header tests |
 
 Accepted risks (documented, not mitigated in this version):
 
@@ -114,6 +114,7 @@ Accepted risks (documented, not mitigated in this version):
 | Participants per meeting (LiveKit `max_participants`) | 10 | 409 `conference-full` before joining; LiveKit refuses at connect time as well |
 | Scheduled links (`MEETY_SCHEDULING_SIGNING_SECRET`) | off | planning needs the creation code when one is set; a link starts only its own room, only within its period, through the cap; outside it 409 |
 | Integration API keys (`MEETY_INTEGRATION_API_KEY`) | off | 401 without a configured key; after 5 wrong keys from one address within 15 minutes, wrong keys get 429 (a right key always works); instant meetings count against the cap and the 64 in progress |
+| Integration reference page (`MEETY_INTEGRATION_REFERENCE_PAGE`) | off | describes the contract only, without a key; the page (Scalar, embedded in the server) loads nothing from other origins, with its telemetry, AI chat and MCP features off. A key typed in it to try a request goes to this server only |
 
 Client addresses come from `X-Forwarded-For` only when the request arrives from
 a trusted proxy network (`MEETY_TRUSTED_PROXY_NETWORK`); otherwise the direct

@@ -48,6 +48,7 @@ joined) and `departure_timeout` (after the last participant left);
 | `/api/conferences/{key}` | `GET` exists → 200, unknown or ended → 404. A scheduled link (82 characters) → 200 with its `schedule` (times, server `now`, state, running) whenever the link is genuine |
 | `/api/conferences/{key}/join` | `POST` (name required) → LiveKit URL, join token, participant id; 409 when the meeting is full. A scheduled link may start its meeting within its period; outside it 409 `meeting-not-open` or `meeting-ended` with the schedule |
 | `/integration/v1/scheduled-meetings`, `/integration/v1/meetings` | Optional API for other applications, by key ([integration-api.md](integration-api.md)); without keys every `/integration` path answers ProblemDetails 404 |
+| `/integration/openapi/v1.json`, `/integration/reference/` | `GET` the integration API's OpenAPI 3.1 document (while the API is on) and its reference page (only with `Meety:Integration:ReferencePage`); no key needed. The page's inline start script is allowed by its hash in that answer's policy only |
 | other `/api/*` | ProblemDetails 404, never the client page |
 | `/health/live`, `/health/ready` | Liveness (process) and readiness (LiveKit's room API accepts Meety's credentials within 3 s; result reused for 5 s) |
 | `/system/component-identity` | Version, commit, branch and repository of the running build |

@@ -12,6 +12,10 @@
 
   <!-- Application scope (framework packages track the runtime version). -->
   <ItemGroup Condition="'$(PackageScope)' == 'App'">
+    <!-- OpenAPI document of the integration API (framework package, tracks the runtime). -->
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+    <!-- API reference page; its bundle is embedded (no CDN). Telemetry and AI features turned off in code. -->
+    <PackageVersion Include="Scalar.AspNetCore" Version="3.4.3" />
   </ItemGroup>
 
   <!-- Tests scope. -->

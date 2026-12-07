@@ -1,0 +1,308 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Meety integration API",
+    "description": "Served by **<build identity>**.\n\nMeeting links for other applications: a scheduled meeting's link (nothing is created until someone joins within its period), or an ordinary meeting started now. Every request needs one of the server's keys as `Authorization: Bearer <key>`. Requests are not deduplicated: retry only on 503 or a network error. Guide: doc/integration-api.md in the Meety repository.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "<build version>"
+  },
+  "servers": [
+    {
+      "url": "https://meet.example.test"
+    }
+  ],
+  "paths": {
+    "/integration/v1/scheduled-meetings": {
+      "post": {
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Get a scheduled meeting's link",
+        "description": "Signs a link for a meeting at a planned time; nothing is created and nothing is stored. The link starts the meeting when someone joins between opensAt and endsAt; while it runs everyone with the link joins it, also after endsAt; after endsAt a meeting that is not running cannot be started again. One link for everyone; it cannot be withdrawn and cannot be produced again: store it. 404 when the server has no signing secret.",
+        "operationId": "CreateScheduledMeeting",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntegrationScheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConferenceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
+    "/integration/v1/meetings": {
+      "post": {
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Start an ordinary meeting now",
+        "description": "Starts an ordinary meeting and returns its link, for example after a call is answered. The meeting exists from this answer; if nobody joins within the server's empty timeout (5 minutes in the Compose example) it ends. Send the link at once. A repeated request starts another meeting.",
+        "operationId": "StartMeeting",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConferenceResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ConferenceResponse": {
+        "required": [
+          "key",
+          "url"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "testMeeting": {
+            "type": "boolean",
+            "default": false
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ScheduleInfo"
+              }
+            ]
+          }
+        },
+        "description": "A meeting's link. `TestMeeting`: the operator's test meeting, whose link keeps working.\n    `Schedule`: only for scheduled meetings."
+      },
+      "IntegrationScheduleRequest": {
+        "required": [
+          "startsAt",
+          "endsAt"
+        ],
+        "type": "object",
+        "properties": {
+          "startsAt": {
+            "type": "string",
+            "description": "Planned start. May lie in the past (the meeting is then open at once).",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "description": "Planned end: after the start, at most MaxHours (default 12) later, and at most MaxDaysAhead (default 90) days from now.",
+            "format": "date-time"
+          },
+          "opensAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "From when the link may start the meeting; default 15 minutes before the start. A time in the past means now.",
+            "format": "date-time"
+          }
+        },
+        "description": "Body of a scheduled-meeting request: ISO 8601 times with an offset (for example\n    `2026-12-14T09:00:00Z`), rounded down to whole seconds."
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ScheduleInfo": {
+        "required": [
+          "opensAt",
+          "startsAt",
+          "endsAt",
+          "now",
+          "state",
+          "running"
+        ],
+        "type": "object",
+        "properties": {
+          "opensAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "state": {
+            "enum": [
+              "notYetOpen",
+              "early",
+              "open",
+              "overtime",
+              "ended"
+            ],
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          }
+        },
+        "description": "A scheduled meeting's planned times and where it stands now (server time;\n    `State` is one of ScheduleStates)."
+      }
+    },
+    "securitySchemes": {
+      "ApiKey": {
+        "type": "http",
+        "description": "One of the keys in Meety:Integration:ApiKeys. Keep it on servers, never in browsers or apps.",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Meetings"
+    }
+  ]
+}

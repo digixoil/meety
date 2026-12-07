@@ -47,6 +47,7 @@ services:
       Meety__Scheduling__MaxHours: ${MEETY_SCHEDULING_MAX_HOURS:-12}
       Meety__Integration__ApiKeys__0: ${MEETY_INTEGRATION_API_KEY:-}
       Meety__Integration__ApiKeys__1: ${MEETY_INTEGRATION_API_KEY_2:-}
+      Meety__Integration__ReferencePage: ${MEETY_INTEGRATION_REFERENCE_PAGE:-false}
     volumes:
       - app-keys:/data/keys
     ports:

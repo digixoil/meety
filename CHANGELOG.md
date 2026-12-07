@@ -19,6 +19,11 @@ All notable changes are recorded here. The format follows
   `MEETY_INTEGRATION_API_KEY`): get a scheduled meeting's link, or start an
   ordinary meeting now (for example after an answered call). See
   `doc/integration-api.md`.
+- The integration API is described by an OpenAPI 3.1 document at
+  `/integration/openapi/v1.json`. An optional reference page at
+  `/integration/reference` (`MEETY_INTEGRATION_REFERENCE_PAGE=true`) shows
+  it and lets developers try requests with a key. Both show the server's
+  version and commit.
 
 - A **Feedback** link at the bottom of every page opens a short page (in a new
   tab, so a meeting keeps running) with links to ask questions, share ideas,

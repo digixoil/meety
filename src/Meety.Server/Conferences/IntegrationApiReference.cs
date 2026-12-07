@@ -1,0 +1,178 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using Meety.Server.Diagnostics;
+using Meety.Server.Hosting;
+using Microsoft.AspNetCore.OpenApi;
+using Microsoft.Extensions.Options;
+using Microsoft.OpenApi;
+using Scalar.AspNetCore;
+
+namespace Meety.Server.Conferences;
+
+/// <summary>The integration API's OpenAPI document and its reference page (Scalar). The document
+/// exists while the API is on (at least one key), at <c>/integration/openapi/v1.json</c>; the page
+/// at <c>/integration/reference</c> only when <c>Meety:Integration:ReferencePage</c> is true as well. They describe the contract only and need no key; trying a request
+/// on the page needs one, typed by the reader and sent to this server only.
+/// <para>The browser API (<c>/api</c>) is not part of the document: it is the web client's own,
+/// same-origin interface, not a contract for other applications.</para>
+/// <para>The reference page loads its script from this server (embedded in the package): no CDN,
+/// no web fonts. Telemetry, the AI chat and MCP integration are turned off.</para></summary>
+public static partial class IntegrationApiReference
+{
+    public const string DocumentName = "v1";
+    public const string GroupName = "integration-v1";
+    public const string DocumentRoutePattern = IntegrationEndpoints.Prefix + "/openapi/{documentName}.json";
+    public const string DocumentPath = IntegrationEndpoints.Prefix + "/openapi/" + DocumentName + ".json";
+    public const string ReferencePath = IntegrationEndpoints.Prefix + "/reference";
+    public const string SecuritySchemeName = "ApiKey";
+
+    private static readonly string[] ScheduleStateValues =
+        [ScheduleStates.NotYetOpen, ScheduleStates.Early, ScheduleStates.Open, ScheduleStates.Overtime, ScheduleStates.Ended];
+
+    public static IServiceCollection AddIntegrationOpenApi(this IServiceCollection services)
+    {
+        services.AddOpenApi(DocumentName, options =>
+        {
+            options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_1;
+            options.ShouldInclude = description => description.GroupName == GroupName;
+            options.AddDocumentTransformer<DocumentTransformer>();
+            options.AddOperationTransformer((operation, context, _) =>
+            {
+                operation.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(SecuritySchemeName, context.Document)] = [] }];
+                return Task.CompletedTask;
+            });
+            options.AddSchemaTransformer((schema, context, _) =>
+            {
+                // The schedule state is a string with five values: say which.
+                if (context.JsonTypeInfo.Type == typeof(ScheduleInfo)
+                    && schema.Properties?.TryGetValue("state", out IOpenApiSchema? state) == true
+                    && state is OpenApiSchema stateSchema)
+                {
+                    stateSchema.Enum = [.. ScheduleStateValues.Select(value => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(value))];
+                }
+
+                return Task.CompletedTask;
+            });
+        });
+        return services;
+    }
+
+    /// <summary>Maps the document while the API is on, and the reference page only when
+    /// <c>Meety:Integration:ReferencePage</c> is also true.</summary>
+    public static IEndpointRouteBuilder MapIntegrationReference(this IEndpointRouteBuilder app, Api.IntegrationKeys keys, bool referencePage)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        if (!keys.Enabled)
+        {
+            return app;
+        }
+
+        app.MapOpenApi(DocumentRoutePattern);
+        if (!referencePage)
+        {
+            return app;
+        }
+
+        app.MapScalarApiReference(ReferencePath, options => options
+            .WithTitle("Meety integration API")
+            .WithOpenApiRoutePattern(DocumentRoutePattern)
+            .AddDocument(DocumentName, "Integration API v1")
+            .AddPreferredSecuritySchemes(SecuritySchemeName)
+            .WithDefaultHttpClient(ScalarTarget.Shell, ScalarClient.Curl)
+            .DisableTelemetry()
+            .DisableAgent()
+            .DisableMcp()
+            .HideDeveloperTools());
+        return app;
+    }
+
+    /// <summary>The reference page starts from a small inline script, which the site-wide policy
+    /// (<c>script-src 'self'</c>) blocks. For that one HTML answer this adds the script's SHA-256 to
+    /// <c>script-src</c>; no <c>'unsafe-inline'</c>, and every other answer keeps the site-wide policy.
+    /// Runs after the security headers and only when the page is on.</summary>
+    public static IApplicationBuilder UseIntegrationReferencePolicy(this IApplicationBuilder app, Api.IntegrationKeys keys, bool referencePage)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        if (!keys.Enabled || !referencePage)
+        {
+            return app;
+        }
+
+        return app.Use(async (context, next) =>
+        {
+            if (!HttpMethods.IsGet(context.Request.Method)
+                || !string.Equals(context.Request.Path.Value, ReferencePath + "/", StringComparison.Ordinal))
+            {
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+
+            Stream body = context.Response.Body;
+            using MemoryStream page = new();
+            context.Response.Body = page;
+            try
+            {
+                await next(context).ConfigureAwait(false);
+            }
+            finally
+            {
+                context.Response.Body = body;
+            }
+
+            if (context.Response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                context.Response.Headers.ContentSecurityPolicy =
+                    AllowInlineScripts(context.Response.Headers.ContentSecurityPolicy.ToString(), Encoding.UTF8.GetString(page.ToArray()));
+            }
+
+            context.Response.ContentLength = page.Length;
+            page.Position = 0;
+            await page.CopyToAsync(body, context.RequestAborted).ConfigureAwait(false);
+        });
+    }
+
+    /// <summary>The policy with the SHA-256 of each inline script in <paramref name="html"/> added to
+    /// <c>script-src</c>.</summary>
+    internal static string AllowInlineScripts(string policy, string html)
+    {
+        string hashes = string.Join(' ', InlineScript().Matches(html)
+            .Select(match => $"'sha256-{Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(match.Groups["body"].Value)))}'")
+            .Distinct(StringComparer.Ordinal));
+        return hashes.Length == 0 ? policy : policy.Replace("script-src 'self'", "script-src 'self' " + hashes, StringComparison.Ordinal);
+    }
+
+    [GeneratedRegex(@"<script(?![^>]*\bsrc\s*=)[^>]*>(?<body>.*?)</script>", RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex InlineScript();
+
+    /// <summary>Title, the running build's identity (the version badge and the first line of the
+    /// description, as in the footer), the public server (never the request's Host header) and the key
+    /// scheme. The contract's version is the path's <c>v1</c>.</summary>
+    private sealed class DocumentTransformer(IOptions<MeetyOptions> options) : IOpenApiDocumentTransformer
+    {
+        public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)
+        {
+            document.Info = new OpenApiInfo
+            {
+                Title = "Meety integration API",
+                Version = ComponentIdentity.Current.Version,
+                Description = $"Served by **{ComponentIdentity.Current}**.\n\n"
+                    + "Meeting links for other applications: a scheduled meeting's link (nothing is created until "
+                    + "someone joins within its period), or an ordinary meeting started now. Every request needs one of the "
+                    + "server's keys as `Authorization: Bearer <key>`. Requests are not deduplicated: retry only on 503 or a "
+                    + "network error. Guide: doc/integration-api.md in the Meety repository.",
+                License = new OpenApiLicense { Name = "MIT", Identifier = "MIT" },
+            };
+            document.Servers = [new OpenApiServer { Url = options.Value.PublicBaseUrl.TrimEnd('/') }];
+            document.Components ??= new OpenApiComponents();
+            document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+            document.Components.SecuritySchemes[SecuritySchemeName] = new OpenApiSecurityScheme
+            {
+                Type = SecuritySchemeType.Http,
+                Scheme = "bearer",
+                Description = "One of the keys in Meety:Integration:ApiKeys. Keep it on servers, never in browsers or apps.",
+            };
+            return Task.CompletedTask;
+        }
+    }
+}
