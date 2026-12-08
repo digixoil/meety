@@ -315,8 +315,10 @@ works, then the meeting drops after a few seconds without media.
 Useful places: `Program.cs` (the pipeline), `Conferences/RoomCreationCoordinator.cs`
 (every room creation), `Media/LiveKitRooms.cs` (every LiveKit call),
 `Hosting/HostingLog.cs` (all log messages with event ids). Settings errors
-stop the server at start with a message naming each key. In Development,
-`Microsoft.AspNetCore` logs every request at Information.
+stop the server at start with a message naming each key. Every API request
+writes one line with its route template, status, duration and trace id
+(`Meety.Server.Requests`); raw paths are never logged, since they carry
+invitation keys ([observability.md](observability.md#logs)).
 
 ### Web client
 

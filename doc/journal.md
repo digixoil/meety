@@ -5,6 +5,10 @@ fix, evidence. Read it before debugging something similar.
 
 ## Contents
 
+- [2026-12-08 — Aspire dashboard showed no traces for the server](#2026-12-08--aspire-dashboard-showed-no-traces-for-the-server)
+- [2026-12-08 — Development stack: web-installer exited with code 1 on Windows](#2026-12-08--development-stack-web-installer-exited-with-code-1-on-windows)
+- [2026-12-08 — Integration API unreachable on the development origin](#2026-12-08--integration-api-unreachable-on-the-development-origin)
+- [2026-12-08 — `ci/e2e.sh`: "ports are not available"](#2026-12-08--cie2esh-ports-are-not-available)
 - [2026-12-05 — Black floating player on a Samsung phone; desktop window did not grow](#2026-12-05--black-floating-player-on-a-samsung-phone-desktop-window-did-not-grow)
 - [2026-12-05 — Phone floating view: a meeting sign instead of a participant's video](#2026-12-05--phone-floating-view-a-meeting-sign-instead-of-a-participants-video)
 - [2026-12-05 — Phone floating window changed size](#2026-12-05--phone-floating-window-changed-size)
@@ -28,6 +32,51 @@ fix, evidence. Read it before debugging something similar.
 - [2026-12-01 — Traefik router names stayed literal](#2026-12-01--traefik-router-names-stayed-literal)
 - [2026-12-01 — Docker build failed on `RUN --mount`](#2026-12-01--docker-build-failed-on-run---mount)
 - [2026-12-01 — `COMPOSE_FILE` with two files failed on Windows](#2026-12-01--compose_file-with-two-files-failed-on-windows)
+
+## 2026-12-08 — Aspire dashboard showed no traces for the server
+
+- **Symptom (owner, Windows):** the dashboard's Traces page was empty for
+  the `server` resource, while a second "server" appeared under Telemetry
+  sources.
+- **Cause:** `AddService` generated a random `service.instance.id`, which
+  overrode the one Aspire passes in `OTEL_RESOURCE_ATTRIBUTES`; the dashboard
+  links telemetry to a resource by that id. The Aspire CLI's `otel` commands
+  find telemetry by name, so checks with them passed.
+- **Fix:** a given instance id wins; without one, the host name is used.
+- **Evidence:** `TelemetryTests.ResourceIdentity_KeepsTheGivenInstanceId`
+  failed before the fix (a random id instead of the given one).
+
+## 2026-12-08 — Development stack: web-installer exited with code 1 on Windows
+
+- **Symptom (owner):** `web` never started; Aspire reported only that
+  `web-installer` finished with exit code 1, with a long stack trace.
+- **Cause:** Node.js 20; the web client requires 24 (`engines`) and
+  `.npmrc` sets `engine-strict`, so `npm install` refused at once.
+- **Fix:** the AppHost checks the Node.js version first and stops with one
+  line naming the found and the needed version; the developer guide shows
+  how to switch versions.
+- **Evidence:** the AppHost run with a fake Node 20 and without Node on the
+  `PATH`.
+
+## 2026-12-08 — Integration API unreachable on the development origin
+
+- **Symptom:** end-to-end integration tests failed against the Aspire stack
+  (`http://127.0.0.1:5173`); the reference page answered with the web app.
+- **Cause:** Vite forwarded only `/api`, `/health` and `/system` to the
+  server.
+- **Fix:** Vite also forwards `/integration`.
+- **Evidence:** the integration and scheduled end-to-end specs, 6 passed
+  against the Aspire stack after the change (3 failed before).
+
+## 2026-12-08 — `ci/e2e.sh`: "ports are not available"
+
+- **Symptom:** the test stack did not start: Docker Desktop reported ports
+  7881 or 8080 as not available, though nothing in WSL listened on them.
+- **Cause:** another development stack held them, here the Aspire stack
+  started from Windows (its orchestrator `dcp` held `127.0.0.1:8080`).
+- **Fix:** stop the other stack, or move the test stack to other ports
+  ([developer guide](developer-guide.md#8-troubleshooting)).
+- **Evidence:** `ci/e2e.sh` with moved ports, 44 passed + 2 skipped.
 
 ## 2026-12-05 — Black floating player on a Samsung phone; desktop window did not grow
 

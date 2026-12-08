@@ -126,7 +126,7 @@ All documents by reader and task: [doc/README.md](doc/README.md).
 | `ci/` | Gate, end-to-end and release scripts used locally and by CI |
 | `.woodpecker/` | Woodpecker CI workflows |
 | `.github/` | Issue forms, links to Discussions and private security reports, funding links |
-| `doc/` | User guide, deployment, configuration, security, testing, architecture |
+| `doc/` | User guide, deployment, configuration, observability, security, developer guide, testing, architecture ([index](doc/README.md)) |
 | `doc/branding/` | Logo, symbol, icons, banners and palette (SVG masters with PNG exports) |
 
 ## Status

@@ -8,18 +8,16 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
-- Optional OpenTelemetry export of logs, traces and metrics: set
-  `MEETY_OTLP_ENDPOINT` (Compose) or `OTEL_EXPORTER_OTLP_ENDPOINT`. Nothing is
-  sent without it. Spans are named by route and carry no meeting keys, tokens,
-  names or user agents; incoming trace headers are ignored. New metrics for room
-  creation, LiveKit calls and the bound on conference requests
-  ([configuration.md](doc/configuration.md#telemetry)).
-- Observability for development and operations
-  ([observability.md](doc/observability.md)): one log line per API request by
-  route template, status, duration and trace id (event 1005); LiveKit calls
-  named in traces (`meety.livekit.CreateRoom`, `ListRooms`); metrics for joins
-  by meeting kind and for planned meetings; environment and commit in the
-  telemetry resource; health probes left out of traces and request logs.
+- Observability ([observability.md](doc/observability.md)): optional
+  OpenTelemetry export of logs, traces and metrics (set `MEETY_OTLP_ENDPOINT`
+  in Compose or `OTEL_EXPORTER_OTLP_ENDPOINT`; nothing is sent without it).
+  One log line per API request by route template, status, duration and trace
+  id (event 1005). Traces named by route, with room creation and LiveKit calls
+  (`meety.livekit.CreateRoom`, `ListRooms`) inside; health probes left out.
+  Metrics for room creation, LiveKit calls, joins by meeting kind, planned
+  meetings and the bound on conference requests. Telemetry carries no meeting
+  keys, links, tokens, names or user agents, and ignores incoming trace
+  headers.
 - A development stack with one command (`dotnet run --project src/Meety.AppHost`,
   Aspire): LiveKit, server and web client with matching settings, a dashboard,
   profiles for the integration API and for limits, launch configurations for

@@ -188,7 +188,9 @@ cd ../../src && dotnet run --project Meety.Server        # http://127.0.0.1:8080
 cd Meety.Web && npm ci && npm run dev                     # http://127.0.0.1:5173
 ```
 
-Vite proxies `/api`, `/health` and `/system` to the server. The server uses
+Vite proxies `/api`, `/health`, `/system` and `/integration` to the server.
+The Aspire development stack starts all three with one command
+([developer guide](developer-guide.md#a-development-stack-aspire)). The server uses
 `appsettings.Development.json`, whose LiveKit key and secret match the preset.
 Phones on the LAN reach the media ports through the same LAN address, but
 browsers need HTTPS for camera access except on `localhost`/`127.0.0.1`, so test
