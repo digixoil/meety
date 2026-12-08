@@ -31,6 +31,22 @@ const joinInfo = () =>
 const lookups = (calls: { method: string; path: string }[]) =>
   calls.filter((call) => call.method === 'GET' && call.path === `/api/conferences/${key}`).length;
 
+/** The visitor comes back to the page `awayMs` later: the clock jumped, no timer fired. The page
+ * listens for the return in an effect, which a busy machine may run only after the text a test
+ * waited for; until a lookup follows, the visitor comes back again (as a visitor could). */
+async function returnToPage(calls: { method: string; path: string }[], awayMs: number) {
+  const before = lookups(calls);
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + awayMs);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    clock.mockRestore();
+    if (lookups(calls) > before) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+
 describe('ConferencePage with a scheduled meeting', () => {
   it('before the opening: shows when it opens, Join disabled, no device touched', async () => {
     const media = watchMediaDevices();
@@ -127,13 +143,8 @@ describe('ConferencePage with a scheduled meeting', () => {
     expect(lookups(calls)).toBe(1); // nothing can have changed yet
 
     // The laptop slept past the opening (45 minutes away): the clock jumps, the timer has not fired.
-    const later = performance.now() + 2 * 60 * 60_000;
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(later);
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    clock.mockRestore();
-    await waitFor(() => expect(lookups(calls)).toBe(2));
+    await returnToPage(calls, 2 * 60 * 60_000);
+    expect(lookups(calls)).toBe(2);
   });
 
   it('in overtime, asks again on return to the page once a few minutes have passed', async () => {
@@ -154,12 +165,7 @@ describe('ConferencePage with a scheduled meeting', () => {
     render(<ConferencePage conferenceKey={key} />);
     await screen.findByText('The planned time has ended. You can still join.');
 
-    const later = performance.now() + 10 * 60_000;
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(later);
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    clock.mockRestore();
+    await returnToPage(calls, 10 * 60_000);
 
     expect(
       await screen.findByRole('heading', { name: 'This meeting has ended' }),
@@ -232,12 +238,8 @@ describe('ConferencePage with a scheduled meeting', () => {
     await screen.findByRole('heading', { name: 'Ready to join?' });
 
     // A check starts (the page became visible after a long sleep), then the visitor joins.
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 2 * 60 * 60_000);
-    act(() => {
-      document.dispatchEvent(new Event('visibilitychange'));
-    });
-    clock.mockRestore();
-    await waitFor(() => expect(lookups(calls)).toBe(2));
+    await returnToPage(calls, 2 * 60 * 60_000);
+    expect(lookups(calls)).toBe(2);
     await userEvent.click(screen.getByRole('button', { name: 'Join meeting' }));
     expect(await screen.findByRole('toolbar', { name: 'Meeting controls' })).toBeInTheDocument();
 

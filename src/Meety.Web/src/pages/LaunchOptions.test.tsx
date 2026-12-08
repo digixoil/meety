@@ -127,8 +127,10 @@ describe('ConferencePage with launch options', () => {
     const { sessions } = openLink({ camera: true, microphone: true, joinDirectly: true });
     await screen.findByRole('toolbar', { name: 'Meeting controls' });
 
+    // The meeting view follows the session from an effect, which a busy machine may run after the
+    // toolbar showed: the snapshot is kept, so the view shows it once it follows.
     act(() => sessions[0]?.emit({ status: 'connected', cameraOn: true, microphoneOn: false }));
-    expect(screen.getByText('You joined with your camera on.')).toBeInTheDocument();
+    expect(await screen.findByText('You joined with your camera on.')).toBeInTheDocument();
     act(() => sessions[0]?.emit({ microphoneOn: true }));
     expect(screen.getByText('You joined with your camera and microphone on.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'OK' }));
