@@ -46,6 +46,14 @@ public static class Telemetry
         // nothing a browser sends travels on to LiveKit or into exported spans.
         builder.Services.AddSingleton<DistributedContextPropagator>(new IgnoreIncomingTraceContext());
 
+        // ASP.NET Core's own request logs print the raw path (invitation keys, scheduled links) and
+        // repeat what the completion log (RequestLogging) says by route template: never below Warning,
+        // whatever Logging:LogLevel says for Microsoft.AspNetCore, in the console and in exports.
+        foreach (string category in (string[])["Microsoft.AspNetCore.Hosting.Diagnostics", "Microsoft.AspNetCore.Routing.EndpointMiddleware", "Microsoft.AspNetCore.Http.Result"])
+        {
+            builder.Logging.AddFilter(category, LogLevel.Warning);
+        }
+
         if (!IsExportConfigured(builder.Configuration))
         {
             return;
@@ -74,11 +82,19 @@ public static class Telemetry
         builder.Logging.AddFilter<OpenTelemetryLoggerProvider>("Microsoft.AspNetCore", LogLevel.Warning);
 
         builder.Services.AddOpenTelemetry()
-            .ConfigureResource(resource => resource.AddService(
-                serviceName: builder.Configuration["OTEL_SERVICE_NAME"] is { Length: > 0 } name ? name : "meety",
-                serviceVersion: version))
+            .ConfigureResource(resource => resource
+                .AddService(
+                    serviceName: builder.Configuration["OTEL_SERVICE_NAME"] is { Length: > 0 } name ? name : "meety",
+                    serviceVersion: version)
+                .AddAttributes(ResourceAttributes(builder.Environment.EnvironmentName)))
             .WithTracing(tracing => tracing
-                .AddAspNetCoreInstrumentation(options => options.RecordException = false)
+                .AddAspNetCoreInstrumentation(options =>
+                {
+                    options.RecordException = false;
+                    // Probes (every few seconds from Docker, Kubernetes or Aspire) would drown the
+                    // traces; the LiveKit check they trigger is left out with them.
+                    options.Filter = context => !RequestLogging.IsProbe(context.Request.Path);
+                })
                 .AddSource("System.Net.Http", MeetyMetrics.ActivitySourceName)
                 .AddProcessor(new RequestRedactor()))
             .WithMetrics(metrics => metrics
@@ -91,6 +107,19 @@ public static class Telemetry
                     "System.Runtime",
                     MeetyMetrics.MeterName))
             .UseOtlpExporter();
+    }
+
+    /// <summary>Which build runs in which environment; OTEL_RESOURCE_ATTRIBUTES adds platform identity
+    /// (for example k8s.pod.name) through the SDK's own detector.</summary>
+    private static Dictionary<string, object> ResourceAttributes(string environment)
+    {
+        Dictionary<string, object> attributes = new(StringComparer.Ordinal) { ["deployment.environment.name"] = environment };
+        if (ComponentIdentity.Current.Commit is { } commit)
+        {
+            attributes["vcs.ref.head.revision"] = commit;
+        }
+
+        return attributes;
     }
 
     /// <summary>Server spans keep only these attributes; everything else (the path and query, where

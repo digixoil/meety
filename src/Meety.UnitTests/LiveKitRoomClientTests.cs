@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using Meety.Server.Hosting;
@@ -83,6 +84,37 @@ public sealed class LiveKitRoomClientTests
         Assert.Equal(LiveKitFailure.InvalidResponse, error.Failure);
         await Assert.ThrowsAsync<LiveKitUnavailableException>(() => client.RoomExistsAsync("r", Ct));
         await Assert.ThrowsAsync<LiveKitUnavailableException>(() => client.GetOccupancyAsync("r", Ct));
+    }
+
+    [Fact]
+    public async Task Calls_AreNamedInTheTrace_WithTheirOutcome()
+    {
+        using ActivitySource test = new("Meety.UnitTests.LiveKitTrace");
+        List<Activity> spans = [];
+        using ActivityListener listener = new()
+        {
+            ShouldListenTo = source => source.Name is "Meety.Server" or "Meety.UnitTests.LiveKitTrace",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+        };
+        ActivitySource.AddActivityListener(listener);
+        using Activity parent = test.StartActivity("test")!;
+        listener.ActivityStopped = span =>
+        {
+            if (span.TraceId == parent.TraceId)
+            {
+                lock (spans)
+                {
+                    spans.Add(span);
+                }
+            }
+        };
+
+        await Client("{\"sid\": \"RM_x\", \"name\": \"r\", \"empty_timeout\": 300}").CreateRoomAsync("r", Ct);
+        await Assert.ThrowsAsync<LiveKitUnavailableException>(() => Client("{}", status: HttpStatusCode.BadGateway).CountRoomsAsync(Ct));
+
+        Assert.Contains(spans, span => span.OperationName == "meety.livekit.CreateRoom" && Equals(span.GetTagItem("meety.outcome"), "ok"));
+        Assert.Contains(spans, span => span.OperationName == "meety.livekit.ListRooms" && Equals(span.GetTagItem("meety.outcome"), "server_error")
+            && span.Status == ActivityStatusCode.Error);
     }
 
     [Fact]

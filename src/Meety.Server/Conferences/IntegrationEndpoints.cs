@@ -1,4 +1,5 @@
 using Meety.Server.Api;
+using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
@@ -75,7 +76,7 @@ public static class IntegrationEndpoints
 
     internal static async Task<Results<Created<ConferenceResponse>, ProblemHttpResult>> ScheduleAsync(
         HttpContext context, ScheduledMeetings scheduled, TimeProvider time, IOptions<MeetyOptions> options,
-        ILoggerFactory loggers, CancellationToken cancellationToken)
+        MeetyMetrics metrics, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         if (!scheduled.Enabled)
         {
@@ -89,7 +90,8 @@ public static class IntegrationEndpoints
             return invalid;
         }
 
-        return ConferenceOperations.PlanScheduledMeeting(scheduled, request!, time, options.Value, loggers.CreateLogger(typeof(IntegrationEndpoints)));
+        return ConferenceOperations.PlanScheduledMeeting(
+            scheduled, request!, time, options.Value, metrics, PlanningSource.Integration, loggers.CreateLogger(typeof(IntegrationEndpoints)));
     }
 
     // The start page's start without a display name or code: same key, same coordinator, same cap.

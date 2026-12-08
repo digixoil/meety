@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
 using Meety.Server.Media;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -31,7 +32,8 @@ internal static partial class ConferenceOperations
     /// <summary>Checks the times of a planning request, signs the meeting, and answers 201 with its
     /// link (or 400 naming the field). Requires <see cref="ScheduledMeetings.Enabled"/>.</summary>
     public static Results<Created<ConferenceResponse>, ProblemHttpResult> PlanScheduledMeeting(
-        ScheduledMeetings scheduled, ScheduleRequest request, TimeProvider time, MeetyOptions options, ILogger logger)
+        ScheduledMeetings scheduled, ScheduleRequest request, TimeProvider time, MeetyOptions options,
+        MeetyMetrics metrics, PlanningSource source, ILogger logger)
     {
         if (!TryParseTime(request.StartsAt, required: true, out DateTimeOffset? startsAt))
         {
@@ -54,6 +56,7 @@ internal static partial class ConferenceOperations
         }
 
         logger.ScheduledMeetingPlanned();
+        metrics.MeetingPlanned(source);
         return TypedResults.Created(
             $"/api/conferences/{planned.Token}",
             new ConferenceResponse(planned.Token, InvitationUrl(options, planned.Token), Schedule: ScheduleInfo.For(planned.Meeting, time.GetUtcNow(), running: false)));

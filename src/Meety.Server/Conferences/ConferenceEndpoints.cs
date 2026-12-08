@@ -1,4 +1,5 @@
 using Meety.Server.Api;
+using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
 using Meety.Server.Identity;
 using Meety.Server.Media;
@@ -112,7 +113,7 @@ public static class ConferenceEndpoints
     internal static async Task<Results<Ok<JoinResponse>, ProblemHttpResult>> JoinAsync(
         string key, HttpContext context, VisitorIdentity identity, ILiveKitRooms rooms, LiveKitAccessTokens tokens,
         TestMeeting testMeeting, ScheduledMeetings scheduled, TimeProvider time, RoomCreationCoordinator creator,
-        IOptions<MeetyOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
+        IOptions<MeetyOptions> options, MeetyMetrics metrics, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         // An invitation key names an "r_" room; only a genuine scheduled link names an "s_" room.
         ScheduledMeeting? meeting = null;
@@ -171,6 +172,7 @@ public static class ConferenceEndpoints
         string participantId = Guid.NewGuid().ToString("D");
         string token = tokens.CreateJoinToken(room, participantId, displayName);
         logger.JoinTokenIssued();
+        metrics.Joined(meeting is not null ? MeetingKind.Scheduled : testMeeting.Is(key) ? MeetingKind.Test : MeetingKind.Instant);
         return TypedResults.Ok(new JoinResponse(options.Value.LiveKit.PublicUrl, token, participantId, displayName));
     }
 
@@ -217,7 +219,7 @@ public static class ConferenceEndpoints
     /// <summary>Signs a scheduled meeting for a visitor of the start page: same code rule as starting.</summary>
     internal static async Task<Results<Created<ConferenceResponse>, ProblemHttpResult>> PlanAsync(
         HttpContext context, CreationCodeGuard codes, ScheduledMeetings scheduled, TimeProvider time,
-        IOptions<MeetyOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
+        IOptions<MeetyOptions> options, MeetyMetrics metrics, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         if (!scheduled.Enabled)
         {
@@ -236,7 +238,7 @@ public static class ConferenceEndpoints
             return codeRefused;
         }
 
-        return ConferenceOperations.PlanScheduledMeeting(scheduled, request, time, options.Value, logger);
+        return ConferenceOperations.PlanScheduledMeeting(scheduled, request, time, options.Value, metrics, PlanningSource.Browser, logger);
     }
 
     /// <summary>The answer for a wrong, missing or locked-out creation code; null when accepted.</summary>

@@ -22,6 +22,8 @@ public sealed class MeetyMetrics
     private readonly Histogram<double> _turnWait;
     private readonly Histogram<double> _liveKitCalls;
     private readonly Counter<long> _refusedRequests;
+    private readonly Counter<long> _joins;
+    private readonly Counter<long> _plannedMeetings;
 
     public MeetyMetrics(IMeterFactory meters, UpstreamAdmission admission)
     {
@@ -38,6 +40,10 @@ public sealed class MeetyMetrics
             "meety.livekit.call.duration", "s", "LiveKit room service calls, by operation and outcome.");
         _refusedRequests = meter.CreateCounter<long>(
             "meety.conference.requests.refused", "{request}", "Conference requests refused or stopped by the server-wide bounds, by reason.");
+        _joins = meter.CreateCounter<long>(
+            "meety.conference.joins", "{join}", "Participants admitted to a meeting (a join token issued), by meeting kind.");
+        _plannedMeetings = meter.CreateCounter<long>(
+            "meety.scheduled_meetings.planned", "{meeting}", "Scheduled meeting links signed, by where the request came from.");
         meter.CreateObservableUpDownCounter(
             "meety.conference.requests.active", () => admission.ActiveRequests, "{request}", "Conference requests in progress (they call LiveKit).");
     }
@@ -63,6 +69,17 @@ public sealed class MeetyMetrics
     public void RequestRefused(bool budgetExceeded) =>
         _refusedRequests.Add(1, new KeyValuePair<string, object?>("meety.reason", budgetExceeded ? "budget_exceeded" : "busy"));
 
+    public void Joined(MeetingKind kind) =>
+        _joins.Add(1, new KeyValuePair<string, object?>("meety.meeting.kind", kind switch
+        {
+            MeetingKind.Scheduled => "scheduled",
+            MeetingKind.Test => "test",
+            _ => "instant",
+        }));
+
+    public void MeetingPlanned(PlanningSource source) =>
+        _plannedMeetings.Add(1, new KeyValuePair<string, object?>("meety.source", source == PlanningSource.Integration ? "integration" : "browser"));
+
     internal static string OutcomeName(RoomCreation outcome) => outcome switch
     {
         Conferences.RoomCreation.Created => "created",
@@ -73,7 +90,7 @@ public sealed class MeetyMetrics
         _ => "other",
     };
 
-    private static string FailureName(LiveKitFailure failure) => failure switch
+    internal static string FailureName(LiveKitFailure failure) => failure switch
     {
         LiveKitFailure.Unreachable => "unreachable",
         LiveKitFailure.Refused => "refused",
@@ -81,4 +98,20 @@ public sealed class MeetyMetrics
         LiveKitFailure.InvalidResponse => "invalid_response",
         _ => "other",
     };
+}
+
+/// <summary>What a link leads to: an instant meeting (invitation key), a scheduled meeting (signed
+/// link) or the configured test meeting.</summary>
+public enum MeetingKind
+{
+    Instant,
+    Scheduled,
+    Test,
+}
+
+/// <summary>Who asked for a scheduled meeting: the web app or the integration API.</summary>
+public enum PlanningSource
+{
+    Browser,
+    Integration,
 }

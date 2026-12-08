@@ -23,6 +23,11 @@ internal static partial class HostingLog
     [LoggerMessage(EventId = 1004, Level = LogLevel.Information, Message = "Integration API enabled with {Count} key(s)")]
     public static partial void IntegrationEnabled(this ILogger logger, int count);
 
+    // One line per API, integration and system request, by route template: the path itself carries
+    // invitation keys and scheduled links. The trace id finds the request's trace and error answer.
+    [LoggerMessage(EventId = 1005, Level = LogLevel.Information, Message = "{Method} {Route} answered {StatusCode} in {ElapsedMilliseconds:0.0} ms (trace {TraceId})")]
+    public static partial void RequestCompleted(this ILogger logger, string method, string route, int statusCode, double elapsedMilliseconds, string traceId);
+
     [LoggerMessage(EventId = 1100, Level = LogLevel.Warning, Message = "Cross-origin {Method} request to the API rejected")]
     public static partial void CrossOriginRequestRejected(this ILogger logger, string method);
 

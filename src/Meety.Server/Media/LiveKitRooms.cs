@@ -138,18 +138,25 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
 
     /// <summary>Times one operation, answer checks included, for the metrics. A call the caller
     /// cancelled is not recorded.</summary>
+    /// <summary>Times one LiveKit operation and names it in the trace (meety.livekit.CreateRoom): the
+    /// HTTP call inside is only "POST" to the room service.</summary>
     private async Task<T> MeasureAsync<T>(string operation, Func<Task<T>> call)
     {
+        using Activity? span = MeetyMetrics.Activities.StartActivity($"meety.livekit.{operation}", ActivityKind.Internal);
+        span?.SetTag("meety.livekit.operation", operation);
         long started = Stopwatch.GetTimestamp();
         try
         {
             T result = await call().ConfigureAwait(false);
             metrics.LiveKitCall(operation, Stopwatch.GetElapsedTime(started), failure: null);
+            span?.SetTag("meety.outcome", "ok");
             return result;
         }
         catch (LiveKitUnavailableException exception)
         {
             metrics.LiveKitCall(operation, Stopwatch.GetElapsedTime(started), exception.Failure);
+            span?.SetTag("meety.outcome", MeetyMetrics.FailureName(exception.Failure));
+            span?.SetStatus(ActivityStatusCode.Error);
             throw;
         }
     }

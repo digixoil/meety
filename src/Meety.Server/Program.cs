@@ -123,6 +123,7 @@ if (integrationKeys.Enabled)
 }
 
 app.UseForwardedHeaders();
+app.UseRequestCompletionLog(); // outside the exception handler: sees its final status
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseMeetySecurityHeaders(settings.LiveKit.PublicUrl, settings.PublicBaseUrl);

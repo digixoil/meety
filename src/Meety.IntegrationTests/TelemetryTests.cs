@@ -69,6 +69,8 @@ public sealed class TelemetryTests
         };
 
         Sensitive sensitive = await RunEveryFlowAsync(factory);
+        Dictionary<string, object> resource = factory.Services.GetRequiredService<TracerProvider>().GetResource().Attributes
+            .ToDictionary(attribute => attribute.Key, attribute => attribute.Value);
 
         // Metrics are collected on demand; stopping the host then waits for requests still
         // finishing (a server span ends after its response) and flushes spans and logs, so nothing
@@ -85,6 +87,14 @@ public sealed class TelemetryTests
         Assert.Contains(metrics, metric => metric.Name == "meety.room.creations");
         Assert.Contains(metrics, metric => metric.Name == "dotnet.process.memory.working_set");
         Assert.Contains("Conference created", exported, StringComparison.Ordinal);
+        Assert.Contains("POST /api/conferences/{key}/join answered 200", exported, StringComparison.Ordinal);
+        Assert.Contains(metrics, metric => metric.Name == "meety.conference.joins" && HasTag(metric, "meety.meeting.kind", "instant"));
+        Assert.Contains(metrics, metric => metric.Name == "meety.scheduled_meetings.planned" && HasTag(metric, "meety.source", "integration"));
+        Assert.True(resource.ContainsKey("deployment.environment.name"), "resource without the environment");
+
+        // Probes stay out of traces and request logs (they still count in the HTTP metrics).
+        Assert.DoesNotContain(spans, span => span.Kind == ActivityKind.Server && span.GetTagItem("http.route") is string route && route.StartsWith("/health", StringComparison.Ordinal));
+        Assert.DoesNotContain("/health", string.Join('\n', logs.Select(log => log.FormattedMessage)), StringComparison.Ordinal);
 
         // Request spans keep only the allowed attributes (no user agent, no address).
         Assert.All(
@@ -98,6 +108,48 @@ public sealed class TelemetryTests
         {
             Assert.False(exported.Contains(value, StringComparison.Ordinal), $"exported telemetry contains the {what}");
         }
+    }
+
+    [Fact]
+    public async Task Logs_NameRoutesNotPaths_AtDevelopmentLevels()
+    {
+        using MeetyFactory factory = ScheduledMeetingTests.Factory();
+        factory.Overrides["Meety:Integration:ApiKeys:0"] = IntegrationApiTests.Key;
+        // appsettings.Development.json: ASP.NET Core would log each request with its path.
+        factory.Overrides["Logging:LogLevel:Default"] = "Information";
+        factory.Overrides["Logging:LogLevel:Microsoft.AspNetCore"] = "Information";
+
+        Sensitive sensitive = await RunEveryFlowAsync(factory);
+        await factory.DisposeAsync();
+        string[] records = [.. factory.Logs.Records];
+
+        // One completion line per request to the server's endpoints, by route template.
+        Assert.Contains(records, record => record.StartsWith($"{RequestLogging.Category}|1005|POST /api/conferences/{{key}}/join answered 200", StringComparison.Ordinal));
+        Assert.Contains(records, record => record.StartsWith($"{RequestLogging.Category}|1005|POST /integration/v1/meetings answered 401", StringComparison.Ordinal));
+        Assert.DoesNotContain(records, record => record.StartsWith("Microsoft.AspNetCore.Hosting.Diagnostics|", StringComparison.Ordinal));
+        Assert.DoesNotContain(records, record => record.Contains("/health", StringComparison.Ordinal));
+
+        string all = string.Join('\n', records);
+        foreach ((string what, string value) in sensitive.All)
+        {
+            Assert.False(all.Contains(value, StringComparison.Ordinal), $"a log record contains the {what}");
+        }
+    }
+
+    private static bool HasTag(MetricSnapshot metric, string key, object value)
+    {
+        foreach (MetricPoint point in metric.MetricPoints)
+        {
+            foreach (KeyValuePair<string, object?> tag in point.Tags)
+            {
+                if (tag.Key == key && Equals(tag.Value, value))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Browser and integration flows that put every kind of sensitive value into a path, a
@@ -142,6 +194,9 @@ public sealed class TelemetryTests
         using HttpClient wrongKey = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         wrongKey.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "Wrong" + IntegrationApiTests.Key);
         (await wrongKey.PostAsync(new Uri("/integration/v1/meetings", UriKind.Relative), null, Ct)).Dispose();
+
+        (await browser.GetAsync(new Uri("/health/ready", UriKind.Relative), Ct)).Dispose();
+        (await browser.GetAsync(new Uri("/health/live", UriKind.Relative), Ct)).Dispose();
 
         factory.Rooms.Unavailable = true;
         (await browser.PostAsync(new Uri($"/api/conferences/{key}/join", UriKind.Relative), null, Ct)).Dispose();
