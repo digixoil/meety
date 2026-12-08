@@ -1,7 +1,8 @@
 {
   // Development stack with the Aspire extension (microsoft-aspire.aspire-vscode): LiveKit in
   // Docker, the server and Vite natively, the dashboard; breakpoints work in the server.
-  // The profiles are those of src/Meety.AppHost/Properties/launchSettings.json (doc/development.md).
+  // The profiles are those of src/Meety.AppHost/Properties/launchSettings.json (doc/developer-guide.md).
+  // "Web client (Chrome)" debugs the browser side once a stack runs on 127.0.0.1:5173.
   "version": "0.2.0",
   "configurations": [
     {
@@ -27,6 +28,13 @@
       "program": "${workspaceFolder}/src/Meety.AppHost/Meety.AppHost.csproj",
       "launchProfile": "meety-limits",
       "env": { "ASPIRE_CLI_TELEMETRY_OPTOUT": "true" }
+    },
+    {
+      "type": "chrome",
+      "request": "launch",
+      "name": "Web client (Chrome)",
+      "url": "http://127.0.0.1:5173",
+      "webRoot": "${workspaceFolder}/src/Meety.Web"
     }
   ]
 }

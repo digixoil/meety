@@ -3,7 +3,8 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 // The production build goes to Meety.Server/wwwroot, which ASP.NET Core serves.
-// In development, `npm run dev` proxies server paths to the API on 127.0.0.1:8080.
+// In development, `npm run dev` proxies server paths (API, health, identity, the integration API
+// and its reference page) to the server on 127.0.0.1:8080.
 const apiTarget = process.env.MEETY_API_URL ?? 'http://127.0.0.1:8080';
 
 export default defineConfig({
@@ -25,6 +26,7 @@ export default defineConfig({
       '/api': apiTarget,
       '/health': apiTarget,
       '/system': apiTarget,
+      '/integration': apiTarget,
     },
   },
   test: {

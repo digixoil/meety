@@ -4,7 +4,7 @@ using Microsoft.Extensions.Configuration;
 
 // Development stack: LiveKit in a container, the server and the Vite dev server as native processes,
 // with the Aspire dashboard for their state, logs and telemetry. It reproduces the manual
-// development setup (doc/development.md) and does not replace it: the browser uses Vite on
+// development setup (doc/developer-guide.md) and does not replace it: the browser uses Vite on
 // 127.0.0.1:5173, Vite forwards the API to the server, and the browser talks to LiveKit directly.
 //
 // Fixed ports on purpose: browsers reach LiveKit for signaling and media at the numbers LiveKit
@@ -59,11 +59,21 @@ IResourceBuilder<DotnetProjectResource> server = builder.AddDotnetProject("serve
     .WithHttpHealthCheck("/health/ready")
     .WaitFor(livekit);
 
+// The server's root answers 404 in development (the web client is on Vite), so its link in the
+// dashboard opens a page that exists: the API reference with the integration scenario, otherwise
+// the server's version.
+bool integration = builder.Configuration.GetValue<bool>("Scenarios:Integration");
+server.WithUrlForEndpoint("http", url =>
+{
+    url.Url = url.Url.TrimEnd('/') + (integration ? "/integration/reference" : "/system/component-identity");
+    url.DisplayText = integration ? "API reference" : "Server version";
+});
+
 // Scheduled meetings and the integration API, with a signing secret and an API key generated once
 // per machine and kept in the AppHost's secret store (stable across restarts, never committed;
 // `aspire secret list`). The dashboard shows both under Parameters; the integration API is called
 // on the server's port.
-if (builder.Configuration.GetValue<bool>("Scenarios:Integration"))
+if (integration)
 {
     // 44 letters and digits are valid base64 of 33 bytes, as the signing secret must be.
     IResourceBuilder<ParameterResource> signingSecret = builder.AddParameter(
@@ -73,8 +83,7 @@ if (builder.Configuration.GetValue<bool>("Scenarios:Integration"))
     server
         .WithEnvironment("Meety__Scheduling__SigningSecret", signingSecret)
         .WithEnvironment("Meety__Integration__ApiKeys__0", integrationKey)
-        .WithEnvironment("Meety__Integration__ReferencePage", "true")
-        .WithUrlForEndpoint("http", endpoint => new ResourceUrlAnnotation { Url = "/integration/reference", DisplayText = "API reference" });
+        .WithEnvironment("Meety__Integration__ReferencePage", "true");
 }
 
 builder.AddViteApp("web", "../Meety.Web")
