@@ -14,6 +14,12 @@ All notable changes are recorded here. The format follows
   names or user agents; incoming trace headers are ignored. New metrics for room
   creation, LiveKit calls and the bound on conference requests
   ([configuration.md](doc/configuration.md#telemetry)).
+- Observability for development and operations
+  ([observability.md](doc/observability.md)): one log line per API request by
+  route template, status, duration and trace id (event 1005); LiveKit calls
+  named in traces (`meety.livekit.CreateRoom`, `ListRooms`); metrics for joins
+  by meeting kind and for planned meetings; environment and commit in the
+  telemetry resource; health probes left out of traces and request logs.
 - A development stack with one command (`dotnet run --project src/Meety.AppHost`,
   Aspire): LiveKit, server and web client with matching settings, a dashboard,
   profiles for the integration API and for limits, launch configurations for
@@ -27,6 +33,9 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- ASP.NET Core's own request logs, which print raw paths and with them
+  invitation keys, stay below Warning in every environment; the new request
+  log replaces them.
 - `ci/gates.sh` checks that every LiveKit image pin names the same version.
 - The Vite dev server also forwards `/integration`, so the integration API and
   its reference page work on `http://127.0.0.1:5173` in development.

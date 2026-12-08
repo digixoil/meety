@@ -263,6 +263,6 @@ deliver traffic. Nothing about meetings is stored after they end.
 
 Telemetry export is off unless an operator sets a collector endpoint; what it
 carries and leaves out is listed in
-[configuration.md](configuration.md#telemetry).
+[observability.md](observability.md#privacy).
 
 Report vulnerabilities as described in [SECURITY.md](../SECURITY.md).

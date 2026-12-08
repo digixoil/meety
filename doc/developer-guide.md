@@ -348,7 +348,8 @@ renders its snapshot ([architecture.md](architecture.md#web-client-and-media)).
 
 - Aspire stack: the dashboard shows console logs, structured logs, traces
   (one per request, named by route, with LiveKit calls inside) and metrics
-  (`meety.*`, ASP.NET Core, runtime) of the server.
+  (`meety.*`, ASP.NET Core, runtime) of the server. What each operation
+  emits and what to look at: [observability.md](observability.md).
 - Any other setup: set `OTEL_EXPORTER_OTLP_ENDPOINT` to a collector
   ([configuration.md](configuration.md#telemetry)); without it nothing is
   exported.
@@ -484,6 +485,7 @@ Documentation pictures, the test lab and the manual release checks:
 | "Node.js … is too old", or `web-installer` exits with code 1 | Node.js older than 24: [switch](#nodejs-versions), open a new terminal |
 | `livekit` FailedToStart, "port is already allocated" | Another LiveKit (often the Compose one) holds 7880–7882: `docker compose down` in `deploy/compose` |
 | Resources wait for ever, "Ensure that Docker is running" | Start Docker Desktop or the Docker service |
+| `ci/e2e.sh`: "ports are not available" for 8080 or 7880–7882 | Another stack holds them, for example the Aspire stack (also one started from Windows while you work in WSL). Stop it, or move the test stack: `MEETY_APP_PORT=18080 MEETY_PUBLIC_BASE_URL=http://127.0.0.1:18080 MEETY_LIVEKIT_HTTP_PORT=17880 MEETY_LIVEKIT_PUBLIC_URL=ws://127.0.0.1:17880 MEETY_RTC_TCP_PORT=17881 MEETY_RTC_UDP_PORT=17882 ci/e2e.sh` |
 | `http://127.0.0.1:8080/` answers 404 in development | Expected: the web client is on `http://127.0.0.1:5173` |
 | 403 on starting a meeting | The page is not on the configured origin: use `http://127.0.0.1:5173` (stack A, B) or `http://127.0.0.1:8080` (C), not `localhost` |
 | 429 in tests | Per-address rate limits: raise them as in [End-to-end tests](#end-to-end-tests) |

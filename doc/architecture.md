@@ -164,7 +164,8 @@ Timeouts and the participant cap (10) are LiveKit settings
 
 One project organized by feature folder: `Hosting/` (settings, validation,
 security headers, container probe, log catalog), `Diagnostics/` (health,
-component identity, optional OpenTelemetry export and Meety's metrics),
+component identity, the request log, optional OpenTelemetry export and
+Meety's metrics and spans; [observability.md](observability.md)),
 `Api/` (protections for every `/api` request, rate limits, creation code,
 the bound on conference requests in progress),
 `Identity/` (display-name rules, protected cookie, endpoints),

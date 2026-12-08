@@ -182,8 +182,9 @@ services it does not start.
 ## Telemetry
 
 The server exports logs, traces and metrics over OpenTelemetry (OTLP) when an
-endpoint is set, and nothing otherwise. It uses the standard OpenTelemetry
-variables:
+endpoint is set, and nothing otherwise; the deployment examples leave it off.
+It uses the standard OpenTelemetry variables (the last two rows are console
+logging, which works without export):
 
 | Variable | Compose variable | Purpose |
 | --- | --- | --- |
@@ -193,40 +194,17 @@ variables:
 | `OTEL_SERVICE_NAME` | `MEETY_OTLP_SERVICE_NAME` | Service name (default `meety`); the version is added |
 | `OTEL_SDK_DISABLED` | — | `true` turns export off even with an endpoint |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` | — | Export timeout in milliseconds (default here 3000, so an unreachable collector cannot delay shutdown long) |
+| `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` | — | Trace sampling; default all. For example `parentbased_traceidratio` and `0.1` |
+| `OTEL_RESOURCE_ATTRIBUTES` | — | Extra resource attributes, for example `k8s.namespace.name=meety` |
+| `Logging__Console__FormatterName` | — | `json` for JSON console logs (log collectors); default plain text |
+| `Logging__LogLevel__Meety.Server.Requests` | — | The one-line request log (default Information); `Warning` turns it off |
 
 Per-signal endpoints (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and so on) work too.
 In Kubernetes, add the variables to the app container in an overlay.
 Requests never wait for the collector: an unreachable one only loses telemetry.
 
-**What is exported:**
-
-- Logs at the configured levels, except `Microsoft.AspNetCore` below Warning.
-- Server spans for each request, named by method and route template
-  (`POST /api/conferences/{key}/join`), a `meety.room.create` span, and outgoing
-  calls to LiveKit.
-- Metrics: ASP.NET Core and Kestrel (request duration, connections, rate
-  limiting), outgoing HTTP, .NET runtime, and these:
-
-| Metric | Type | Tags |
-| --- | --- | --- |
-| `meety.room.creations` | counter | `meety.outcome`: `created`, `already_exists`, `capacity_reached`, `busy`, `not_allowed`, `media_unavailable` |
-| `meety.room.creation.lost_answers` | counter | `meety.room.found`: whether the room existed after LiveKit's answer was lost |
-| `meety.room.creation.turn.wait` | histogram (s) | `meety.outcome`: `entered`, `busy` |
-| `meety.livekit.call.duration` | histogram (s) | `meety.livekit.operation`: `CreateRoom`, `ListRooms`; `meety.outcome`: `ok`, `unreachable`, `refused`, `server_error`, `invalid_response` |
-| `meety.conference.requests.refused` | counter | `meety.reason`: `busy`, `budget_exceeded` |
-| `meety.conference.requests.active` | up-down counter | — |
-
-Every tag has a fixed set of values, so the number of series stays bounded.
-
-**Privacy.** Telemetry never carries meeting keys, join tokens, launch tokens,
-API keys, display names, cookies, query strings, paths of unknown routes or
-user agents: server spans keep only method, route template, status, scheme,
-host, port, protocol version and error type, and drop exception messages.
-Incoming `traceparent` and `baggage` headers are ignored, so a client cannot
-join or tag the server's traces. Meety's own logs never contain those values.
-ASP.NET Core's request logs do contain paths (and so meeting keys); they are
-written to the console only in Development, where `Microsoft.AspNetCore` logs at
-Information, and are never exported.
+What is exported, the metrics and the privacy rules:
+[observability.md](observability.md).
 
 ## Generating LiveKit credentials
 

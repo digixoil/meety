@@ -282,7 +282,7 @@ Settings to check:
 | Creation code | `secrets.properties` | at least 8 characters before the address is shared |
 | Plan for later | `secrets.properties` | `Meety__Scheduling__SigningSecret` (`openssl rand -base64 32`); empty = off. Changing it invalidates every planned link sent so far |
 | Integration API | `secrets.properties`, `config.properties` | `Meety__Integration__ApiKeys__0` (32–512 visible ASCII characters, no spaces); empty = off. Optional `Meety__Integration__ReferencePage` and `LaunchMinutes`. Consider limiting `/integration` at the ingress to the calling servers' addresses |
-| Telemetry (optional) | `config.properties`; headers in `secrets.properties` | `OTEL_EXPORTER_OTLP_ENDPOINT` (for example `http://otel-collector.monitoring:4317`), optional `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_HEADERS`; absent = off ([configuration.md](../../doc/configuration.md#telemetry)). The network policies restrict only incoming traffic |
+| Telemetry (optional) | `config.properties`; headers in `secrets.properties` | `OTEL_EXPORTER_OTLP_ENDPOINT` (for example `http://otel-collector.monitoring:4317`), optional `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_HEADERS`; absent = off ([observability.md](../../doc/observability.md#turning-export-on-in-a-deployment)). The network policies restrict only incoming traffic |
 
 Every variable is described in `doc/configuration.md`, and the LiveKit settings
 mirror `LIVEKIT_CONFIG` in `../compose/compose.yaml`. An invalid value stops

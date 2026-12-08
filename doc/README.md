@@ -24,6 +24,7 @@ contents list.
 | let another application create meetings | [Integration API](integration-api.md) |
 | run Meety from source and work on it | [Developer guide](developer-guide.md) |
 | understand how it works | [Architecture](architecture.md) |
+| see what the server is doing | [Observability](observability.md) |
 | fix something that broke | [Deployment: troubleshooting](deployment.md#troubleshooting), [Developer guide: troubleshooting](developer-guide.md#8-troubleshooting), [Journal](journal.md) |
 
 ## Using Meety
@@ -38,6 +39,7 @@ contents list.
 | --- | --- |
 | [deployment.md](deployment.md) | Requirements, local and server scenarios, TURN, verification, operations, troubleshooting, Kubernetes |
 | [configuration.md](configuration.md) | Every server setting and `.env` variable, scheduled meetings, telemetry, LiveKit credentials |
+| [observability.md](observability.md) | Logs, traces, metrics and health: what each operation emits, the Aspire dashboard, turning export on, privacy |
 | [security.md](security.md) | Threat model, defaults that must stay, abuse controls, TURN, containers, operator duties, privacy |
 | [../deploy/kubernetes/README.md](../deploy/kubernetes/README.md) | The Kubernetes example: scenarios, client addresses, install, checks, upgrades |
 | [journal.md](journal.md) | Problems met before, their causes and fixes |
@@ -86,5 +88,5 @@ Pictures in [images/](images/) are generated from the running application
 | Devices, tracks, connection | `src/Meety.Web/src/meeting/livekitSession.ts` (the one owner of tracks) | `livekitSession.test.ts`, end-to-end specs | [architecture.md](architecture.md#web-client-and-media), [security.md](security.md#defaults-that-must-stay) |
 | Meeting screen | `src/Meety.Web/src/meeting/MeetingView.tsx` and its parts | `MeetingView.test.tsx` | [user-guide.md](user-guide.md) |
 | A setting | `src/Meety.Server/Hosting/MeetyOptions.cs`, `deploy/` | `MeetyOptionsValidatorTests` | [configuration.md](configuration.md) |
-| Telemetry, metrics | `src/Meety.Server/Diagnostics/Telemetry.cs`, `MeetyMetrics.cs` | `TelemetryTests`, `RoomCreationCoordinatorTests` | [configuration.md](configuration.md#telemetry) |
+| Telemetry, metrics, request log | `src/Meety.Server/Diagnostics/` (`Telemetry.cs`, `MeetyMetrics.cs`, `RequestLogging.cs`), `Hosting/HostingLog.cs` | `TelemetryTests`, `RoomCreationCoordinatorTests`, `LiveKitRoomClientTests` | [observability.md](observability.md) |
 | The development stack | `src/Meety.AppHost/` | `ci/apphost-check.sh` | [developer-guide.md](developer-guide.md#a-development-stack-aspire) |
