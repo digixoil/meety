@@ -118,7 +118,13 @@ visitor chose, kept in `localStorage` (`meety.timeZone`, only when it
 differs from the device's; Forget me removes it). `src/schedule.ts` turns
 local date and times into instants in that zone with `Intl` (any IANA
 zone, not only the device's) and refuses wall times the zone skips or
-repeats on clock changes.
+repeats on clock changes, and dates that do not exist (30 February).
+
+The page asks the server again just after each boundary (opening, start,
+end), every 5 minutes while a meeting runs past its end (it ends when the
+room closes, which no boundary announces), and when a hidden page becomes
+visible after a check fell due; never after the end and not in between
+(`src/pages/useScheduleRecheck.ts`).
 
 ```mermaid
 stateDiagram-v2
@@ -148,10 +154,20 @@ security headers, container probe, log catalog), `Diagnostics/` (health,
 component identity), `Api/` (protections for every `/api` request, rate
 limits, creation code, the bound on conference requests in progress),
 `Identity/` (display-name rules, protected cookie, endpoints),
-`Conferences/` (invitation keys, room names, the test meeting, the room
-creation coordinator, endpoints) and `Media/` (the LiveKit boundary: room
-client and token issuer). Endpoints only translate between HTTP and these
-parts; room creation for every path goes through the coordinator. Settings are
+`Conferences/` (invitation keys, room names, the test meeting, scheduled
+links, launch options, the room creation coordinator, endpoints) and `Media/`
+(the LiveKit boundary: room client and token issuer). Endpoints only translate
+between HTTP and these parts; room creation for every path goes through the
+coordinator.
+
+The browser API (`ConferenceEndpoints`) and the integration API
+(`IntegrationEndpoints`) each keep only their routes and access policy
+(display name and creation code; integration key). What both offer lives
+once: `ConferenceContracts` (request and answer records),
+`ConferenceOperations` (start an instant meeting, sign a scheduled one,
+invitation URLs) and `ConferenceProblems` (every ProblemDetails answer, so
+both APIs report a situation the same way). `Api/RequestBody` reads optional
+and required JSON bodies and turns unreadable ones into 400 or 413. Settings are
 bound from the `Meety` section (environment variables `Meety__*`), validated
 once at startup and used from that one copy; the server refuses to start with
 a message naming each missing or invalid key (never its value).
@@ -241,11 +257,15 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   is a failure, never "no rooms" or "created". Redirects are not followed;
   answers are limited to 4 MiB. A rejected token (401/403) is logged as a
   credentials problem.
-- All room creation (new meetings and the test meeting) goes through one
-  coordinator, so the active-meeting cap applies the same way to both. When
-  the answer to a creation is lost (timeout, broken connection, unusable
-  body), the room is looked up once: found, the start succeeds; not found, it
-  fails with 503. A start is never retried with a new key. A room created
+- Failures are classified (`LiveKitFailure`): `Refused` (a client error or
+  redirect: the call was not carried out), `ServerError` (5xx or 408, for
+  example from a proxy in front of LiveKit: it may have been carried out),
+  `Unreachable` (no answer) and `InvalidResponse` (an unusable success answer).
+- All room creation (new meetings, scheduled meetings and the test meeting)
+  goes through one coordinator, so the active-meeting cap applies the same way
+  to all. When a creation may have taken effect without an answer saying so
+  (every failure except `Refused`), the room is looked up once: found, the
+  start succeeds; not found, it fails with 503. A start is never retried with a new key. A room created
   after its answer was lost is empty, counts against the cap and is removed
   by LiveKit after its empty timeout. The cap is exact for one app instance.
 
@@ -308,9 +328,13 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
 - The pre-join page locks its switches and Change name while joining and
   keeps the choice of the Join click with the session; a join or meeting
   start that answers after its page is gone is dropped.
-- The API client (`src/api.ts`) gives up after 20 s (reported as "cannot be
-  reached"; nothing is retried) and checks the shape of every success answer;
-  an answer it cannot use is reported as unexpected, never passed on.
+- The API client (`src/api.ts`) gives up when the whole answer, body included,
+  has not arrived within 20 s (reported as "cannot be reached"; nothing is
+  retried) and checks the shape of every success answer, optional fields
+  included; an answer it cannot use is reported as unexpected, never passed
+  on. Reads take an `AbortSignal`: a page cancels a lookup that a newer one
+  replaces or that its unmount makes obsolete, and a cancelled read is not
+  shown as an error.
 - Leaving, closing the meeting view and page unload disconnect and stop every
   local track. LiveKit's automatic reconnect keeps only tracks that were on;
   after a full disconnect the visitor rejoins from the pre-join screen with a
@@ -388,7 +412,8 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   and the pinned SDK treats an element in the floating window or the player as
   visible, also while the page is hidden. Every request has a number: a window
   or player that arrives after a newer request, a close, the end of the meeting
-  or the view's unmount is closed, never shown. A window closed by the visitor
+  or the view's unmount is closed, never shown; a late video player answer
+leaves the player alone when a newer request has claimed the same element. A window closed by the visitor
   or the browser returns the view to the page; the controller also checks
   `closed`, because a window replaced by another floating window closes
   without a `pagehide` event. No header changes were needed (the
@@ -405,7 +430,18 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   quick returns and departures, a camera switch (the switch reconciles when it
   ends), a stop, a lost camera or leaving cannot leave the camera muted or
   turn a stopped one on again. Only the track the session muted is unmuted;
-  nothing is captured anew.
+  nothing is captured anew. When unmuting fails, the camera is turned off with
+  a message instead of being shown as on while the others see nothing (not
+  retried; turning it on captures afresh).
+- Code map of the web client: `src/pages/` holds the routes
+  (`ConferencePage` is the pre-join workflow; `ConferenceParts` what it shows
+  in each state). `src/meeting/` holds the meeting: `session.ts` (the
+  `MeetingSession` contract React uses), `livekitSession.ts` (its only
+  implementation and the single owner of tracks, generations and connection
+  state), `participantProjection.ts` and `endReasons.ts` (pure mappings from
+  SDK objects), `capture.ts` (device access), `MeetingView.tsx` (layout,
+  focus and full view) with `MeetingControls`, `CameraSwitch` and
+  `MeetingEnded`, and `floating/` (the floating view).
 
 ## Key design choices
 

@@ -79,8 +79,16 @@ Accepted risks (documented, not mitigated in this version):
     server signed for that meeting. Nobody else can add them to a link; they
     apply to the first opening only, for `Meety:Integration:LaunchMinutes`
     (default 15) after the link was made; anything else in `launch` is
-    ignored. After such a join a notice says which devices are on, and the
-    browser's own permission prompt still applies.
+    ignored. After such a join a notice says which devices are on.
+
+    Meety trusts the integrated application here: it verifies who made the
+    link, not that the person opening it agreed. Asking the person first (for
+    example by answering the call, with the camera choice made there) is the
+    application's task. The browser asks for permission only if none was given
+    to this site before; with an earlier "allow", devices start without a
+    prompt. A link forwarded within its launch window opens the same way, so
+    integrations send it only to the person who accepted. Without launch
+    options, links open the pre-join screen with everything off.
 - No device enumeration before a device is on; cameras are listed only while
   the camera is on.
 - A device that stops by itself is turned off, never replaced by another
@@ -199,9 +207,12 @@ nothing, and audio and video work over TURN/UDP and TURN/TLS. Limits:
   non-root user, with a read-only root filesystem, no capabilities and
   `no-new-privileges` in Compose.
 - LiveKit runs as an unprivileged user (65532) with a read-only root filesystem.
-- The bundled Traefik reads the Docker socket read-only to discover labels and
-  only routes containers of its own Compose project. Docker socket access is
-  powerful; on shared hosts prefer an existing Traefik or a socket proxy.
+- The bundled Traefik reads the Docker socket to discover labels and only
+  routes containers of its own Compose project. The read-only mount protects
+  the socket file, not the Docker API behind it: whoever controls Traefik
+  could ask the daemon for anything. Treat it as privileged; on shared hosts
+  prefer an existing Traefik, a socket proxy that allows only reading
+  containers, or static routing.
 - The app's admin-capable LiveKit API traffic stays on the internal network;
   the public `rtc.*` route carries signaling, which requires a valid token for
   any action, and excludes the management API (`/twirp`), so it answers 404

@@ -6,8 +6,46 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Planning a meeting with times near the ends of the calendar (for example
+  year 1) answers 400 naming the field instead of failing with 500.
+- A LiveKit server error (5xx or 408) answering a room creation is treated
+  like a lost answer: the room is looked up once, so a meeting that was
+  created anyway is not reported as failed.
+- The web app's 20 s request limit also covers reading the answer, so an
+  answer that stalls after its headers no longer waits forever.
+- A scheduled meeting running past its end is checked again every 5 minutes
+  and on return to the page, so its page no longer offers joining after the
+  room has closed.
+- Dates that do not exist (30 February) are refused when planning instead of
+  moving to the next month.
+- A camera paused in the background that cannot resume is turned off with a
+  message, instead of showing as on while the others see nothing.
+- A late answer to an earlier floating view request no longer closes the
+  video player opened by a newer request.
+- Answers with a wrongly typed optional field or an empty join credential are
+  reported as unexpected.
+
+### Changed
+
+- Obsolete lookups (identity, features, a meeting) are cancelled instead of
+  left running.
+- Code organization: the browser and integration APIs share their contracts,
+  operations and error answers from one place each; the meeting view's
+  controls, camera switch and end screen, the conference page's states and
+  schedule rechecks, and the session's participant projection and end
+  reasons are separate modules.
+
 ### Documentation
 
+- Security: what an integration's launch options trust (the integrated
+  application asks the person, not Meety; earlier browser permissions mean no
+  prompt; forwarded links), and why a read-only Docker socket mount is still
+  privileged.
+- Documentation index: where to start for common changes.
+- Architecture: the shared API modules, the LiveKit failure classes, request
+  cancellation, schedule rechecks and a code map of the web client.
 - Kubernetes example: the new secrets (signing secret, integration API keys)
   in the file list, the install steps and the settings table; a restart is
   needed after changing a secret when a secrets tool replaces the generators;
