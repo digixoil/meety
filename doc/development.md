@@ -77,7 +77,7 @@ the server is reachable.
 2. Merge to `main`; CI publishes the moving `dev` image.
 3. Tag `v<version>` on that commit and push the tag. The tag pipeline checks
    that the tag equals the build version and publishes `X.Y.Z`, `X.Y`, `X`
-   and `latest` to `registry.digixoil.se/meety` (a pre-release such
+   and `latest` to the project's build registry (a pre-release such
    as `v0.2.0-rc.1` publishes only its exact tag). No commit-SHA tags are
    published, so the registry keeps one image per release plus `dev`.
    Before the tag, pin the Docker Hub overview

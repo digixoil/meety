@@ -13,6 +13,9 @@ All notable changes are recorded here. The format follows
   needed after changing a secret when a secrets tool replaces the generators;
   how to see in LiveKit's log that hardened TURN is in use. The 0.2.0
   upgrade note names the Kubernetes variables.
+- The deployment guides name Docker Hub (`docker.io/russlank/meety`) as the
+  place to pull releases from; `dev` and branch images stay in the project's
+  build registry.
 
 ## [0.2.0] - 2026-12-07
 
@@ -635,7 +638,7 @@ server, deployed with Docker Compose.
   manual testing and test lab, architecture, development and testing guides.
 - **Tests and CI:** unit, integration and LiveKit contract tests (xUnit v3,
   Testcontainers), frontend tests (Vitest), end-to-end and accessibility tests
-  (Playwright), Woodpecker CI; images in `registry.digixoil.se/meety` tagged
+  (Playwright), Woodpecker CI; images in the project's build registry tagged
   `X.Y.Z`, `X.Y`, `X`, `latest` from release tags and `dev` from `main`.
 
 ### Known limitations

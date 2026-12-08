@@ -95,7 +95,7 @@ overlay does not change shared cluster components.
 | 9 | TLS for `meet.<domain>` and `rtc.<domain>`: cert-manager with an issuer, or certificates at an edge proxy | browsers need HTTPS for camera and microphone | `verify.sh`: certificates |
 | 10 | Optional TURN over TLS on 443 of `turn.<domain>`: a TCP route by SNI to LiveKit port 5349 (Traefik `IngressRouteTCP` component, or the edge proxy) | networks that allow only HTTPS | `verify.sh <meet> <rtc> <turn>`: STUN over TLS |
 | 11 | DNS: the names resolve to the ingress (or edge) address; synchronized node clocks | join tokens are valid for minutes | `verify.sh`: DNS |
-| 12 | Pull access to the image (`registry.digixoil.se/meety:0.2.0`; the same releases are public on Docker Hub as `docker.io/russlank/meety`, set as `newName` in the overlay's `images:`; or your copy) | | the app pod starts; for a private registry add an image pull secret to the `meety` Deployment |
+| 12 | Pull access to the image: releases are public on Docker Hub as `docker.io/russlank/meety` (set it as `newName` in the overlay's `images:`), or use your copy | | the app pod starts; for a private registry add an image pull secret to the `meety` Deployment |
 
 ## Scenarios
 
@@ -315,7 +315,7 @@ real-device checks in `doc/manual-testing.md`).
 
 | Task | How |
 |---|---|
-| Upgrade the app | set the new `newTag` under `images:` (entry `registry.digixoil.se/meety`) (read the CHANGELOG upgrade notes), `kubectl apply -k .`, check as above. Meetings continue, since only the app restarts |
+| Upgrade the app | set the new `newTag` under `images:` (the Meety image's entry) (read the CHANGELOG upgrade notes), `kubectl apply -k .`, check as above. Meetings continue, since only the app restarts |
 | Upgrade LiveKit | add an `images:` entry `name: livekit/livekit-server` with the new `newTag` and compare `livekit.yaml` with the newest example. LiveKit restarts and active meetings end |
 | Roll back | set the previous `newTag` and `kubectl apply -k .` (keep the overlay in version control to have the history). `kubectl -n meety rollout undo deploy/meety` also works, but the next `apply` reverts it |
 | Rotate the LiveKit keys | new pair in both `secrets.properties` and `livekit.yaml`, `kubectl apply -k .`; both pods restart and active meetings end |
