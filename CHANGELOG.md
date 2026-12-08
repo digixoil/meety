@@ -6,6 +6,18 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-08
+
+Fixes from a source code review, bounded waits for the media server, and a
+phone floating view that shows the number of people first.
+
+Upgrading: set `MEETY_VERSION=0.2.1` (Kubernetes: `newTag` in the overlay);
+also on Docker Hub as `docker.io/russlank/meety:0.2.1`. No new settings.
+Kubernetes overlays copied from the example: rename the `images:` entry to
+`docker.io/russlank/meety` (see Changed), or the tag set there no longer
+applies. Test servers running `dev` or branch images set `MEETY_IMAGE` to the
+build registry.
+
 ### Fixed
 
 - Planning a meeting with times near the ends of the calendar (for example
@@ -82,6 +94,42 @@ All notable changes are recorded here. The format follows
 - The deployment guides name Docker Hub (`docker.io/russlank/meety`) as the
   place to pull releases from; `dev` and branch images stay in the project's
   build registry.
+
+### Known limitations
+
+- Anyone with a link can join while the meeting exists: no host, waiting room
+  or removal of participants. A planned link cannot be withdrawn on its own
+  (only all of them, by changing the signing secret); the test meeting's link
+  does not expire while it is set.
+- Integration API keys give full access to both operations; there are no
+  per-application rights. Requests are not deduplicated: a repeated instant
+  request may start a second meeting (it ends unused after the empty
+  timeout).
+- Launch options switch devices on without a click in Meety, after the
+  calling application's own choice; the browser still asks for permission.
+  Not yet tested on real phones beyond Android Chrome.
+- No end-to-end encryption: the media server can read the media it forwards.
+- One app instance per deployment: rate limits, the bound on requests in
+  progress and the meeting cap are exact only within one instance.
+- Readiness proves that LiveKit's room API accepts the credentials, not that
+  media or TURN reach visitors; `verify.sh` and real calls check those.
+- A meeting whose creation answer was lost and that LiveKit creates later
+  stays empty and counts against the meeting cap until LiveKit removes it
+  (empty timeout, 5 minutes by default).
+- Standard TURN (the default) lets anyone in a meeting relay UDP from the
+  server to any public address; hardened TURN needs the server's address
+  (renewed by a schedule when it changes) and has no automation on Kubernetes
+  ([security.md](doc/security.md#turn)). TURN is verified in isolated tests
+  and on one real server, not yet across NAT types, mobile networks, Firefox
+  and Safari.
+- Floating view: the window with the participants needs Chrome or Edge on a
+  computer; elsewhere the browser's video player shows the number of people
+  and the state, no videos. The new look is checked in Chromium only, not yet
+  on Android Chrome or Safari.
+- Not yet checked on real devices: a device that stops by itself and the
+  pre-join prompts on Safari and Firefox ([manual-testing.md](doc/manual-testing.md),
+  M7, M9). Not yet tested: iOS Safari in the release checklist, and a network
+  that blocks UDP.
 
 ## [0.2.0] - 2026-12-07
 
@@ -721,7 +769,8 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/russlank/meety/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/russlank/meety/compare/v0.1.7...v0.2.0
 [0.1.7]: https://github.com/russlank/meety/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/russlank/meety/compare/v0.1.5...v0.1.6

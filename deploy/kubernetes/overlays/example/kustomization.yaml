@@ -23,7 +23,7 @@ resources:
 # add newName to pull it from another registry. LiveKit: name livekit/livekit-server.
 images:
   - name: docker.io/russlank/meety
-    newTag: 0.2.0
+    newTag: 0.2.1
 
 configMapGenerator:
   - name: meety-config
