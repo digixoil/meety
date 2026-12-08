@@ -96,6 +96,7 @@ debugger attached, hot reload applies too.
 | --- | --- |
 | `livekit` FailedToStart, "port is already allocated" | Another LiveKit (for example the Compose one) uses 7880–7882: stop it |
 | Resources stay waiting, "Ensure that Docker is running" | Start Docker |
+| "Node.js … is too old" or `web-installer` exits with code 1 | Node.js older than the web client's `engines` (24): install or switch to Node.js 24, check with `node --version` in the same terminal |
 | Video connects but no media arrives | Wrong media address: set `LiveKit:MediaAddress`; check the firewall allows 7881/tcp and 7882/udp |
 | Phones on the LAN cannot join | The stack serves plain HTTP on loopback; use the `local-traefik` or `server` Compose presets ([deployment.md](deployment.md)) |
 

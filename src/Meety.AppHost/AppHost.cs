@@ -21,6 +21,7 @@ try
     credentials = DevelopmentCredentials.Load(builder.AppHostDirectory);
     mediaAddress = MediaAddress.Resolve(builder.Configuration["LiveKit:MediaAddress"]);
     rooms = LiveKitRoomSettings.From(builder.Configuration.GetSection("LiveKit:Room"));
+    NodeRuntime.Require(Path.Combine(builder.AppHostDirectory, "..", "Meety.Web"));
 }
 catch (InvalidOperationException problem)
 {
