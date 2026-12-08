@@ -22,6 +22,9 @@ All notable changes are recorded here. The format follows
   moving to the next month.
 - A camera paused in the background that cannot resume is turned off with a
   message, instead of showing as on while the others see nothing.
+- The Cyrillic-extended part of the page font is a file again instead of
+  inlined data, which the Content-Security-Policy blocked (a console error;
+  those characters fell back to another font).
 - The video player's floating view now matches the browser whatever order
   its answers arrive in. A late answer to an earlier request no longer closes
   the player opened by a newer one. A late player is closed after a newer

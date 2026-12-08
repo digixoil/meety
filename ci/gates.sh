@@ -33,7 +33,15 @@ run_web() {
   step "lint";          npm run lint
   step "typecheck";     npm run typecheck
   step "unit tests";    npm test
-  step "build";         npx vite build --outDir "$(mktemp -d)" --emptyOutDir
+  local built
+  built="$(mktemp -d)"
+  step "build";         npx vite build --outDir "$built" --emptyOutDir
+  # The Content-Security-Policy allows fonts and styles only from the site itself.
+  step "no inlined fonts"
+  if grep -l 'data:font' "$built"/assets/*.css; then
+    echo "a font is inlined as a data: URL; the Content-Security-Policy blocks it" >&2
+    exit 1
+  fi
   step "npm audit";     npm audit --omit=dev --audit-level=high
   cd "$root/src/Meety.E2E"
   step "e2e npm ci";    npm ci --no-audit

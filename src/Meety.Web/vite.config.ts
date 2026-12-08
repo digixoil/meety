@@ -12,6 +12,10 @@ export default defineConfig({
     outDir: '../Meety.Server/wwwroot',
     emptyOutDir: true,
     sourcemap: false,
+    // Fonts stay files: the server's Content-Security-Policy allows fonts only from the site
+    // itself (`font-src 'self'`), so an inlined `data:` font would be blocked. Other small assets
+    // keep Vite's default.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/u.test(file) ? false : undefined),
   },
   server: {
     host: '127.0.0.1',
