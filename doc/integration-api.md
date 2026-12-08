@@ -194,7 +194,7 @@ and ignore them.
 | 413, 415 | — | Body too large, or not JSON; nothing is created |
 | 429 | `urn:meety:rate-limited` | Too many wrong keys from your address; wait for `Retry-After` |
 | 503 | `urn:meety:server-busy` | Retry after `Retry-After` (2 s) |
-| 503 | `urn:meety:capacity-reached`, `urn:meety:media-unavailable` | Retry later, or tell the user |
+| 503 | `urn:meety:capacity-reached`, `urn:meety:media-unavailable` | Retry later, or tell the user. `media-unavailable` also means LiveKit did not answer within the server's 15 s: an instant meeting may have been started anyway (an empty one ends by itself) |
 
 Requests are not deduplicated. A repeated scheduled request returns a
 second, equally valid link (use the one you stored). A repeated instant

@@ -212,7 +212,8 @@ flowchart LR
 - Conference requests (start, look up, join) call LiveKit: at most 64 run at
   the same time across all visitors; beyond that, 503 `server-busy` at once.
   Starts take turns for counting and creating rooms; a start that waits more
-  than 10 s for its turn gets the same answer.
+  than 10 s for its turn, or finds 16 starts waiting already, gets the same
+  answer. Each request has 15 s in all ([budgets](#livekit-boundary)).
 - Errors are ProblemDetails with a stable `type` (the web client chooses its
   message by type):
 
