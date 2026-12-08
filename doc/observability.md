@@ -21,7 +21,7 @@ send the same telemetry to an OpenTelemetry backend in a deployment. Settings:
 
 | Signal | Answers | Where |
 | --- | --- | --- |
-| Build identity | Which version and commit runs | startup log (event 1000), `/system/component-identity`, the web app's footer, telemetry resource (`service.version`, `vcs.ref.head.revision`) |
+| Build identity | Which version and commit runs | startup log (event 1000), `/system/component-identity`, the web app's footer, telemetry resource (`service.version`, `vcs.ref.head.revision`, `service.instance.id`: as given in `OTEL_RESOURCE_ATTRIBUTES`, else the host name) |
 | Health | Should it run, can it serve meetings | `/health/live` (the process), `/health/ready` (LiveKit accepts the credentials) |
 | Logs | What happened | console always; OTLP when export is on |
 | Traces | Where a request spent its time, which step failed | OTLP when export is on |

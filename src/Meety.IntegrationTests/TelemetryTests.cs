@@ -110,6 +110,31 @@ public sealed class TelemetryTests
         }
     }
 
+    /// <summary>The Aspire dashboard links telemetry to its resource by service.instance.id, which it
+    /// passes in OTEL_RESOURCE_ATTRIBUTES; a generated id would make the server's traces a separate,
+    /// unlinked source.</summary>
+    [Theory]
+    [InlineData("service.instance.id=server-abc123,deployment.environment.name=Development", "server-abc123")]
+    [InlineData(null, null)]
+    public async Task ResourceIdentity_KeepsTheGivenInstanceId(string? resourceAttributes, string? expectedInstance)
+    {
+        using MeetyFactory factory = new();
+        factory.Overrides["OTEL_EXPORTER_OTLP_ENDPOINT"] = UnreachableEndpoint;
+        factory.Overrides["OTEL_SERVICE_NAME"] = "server";
+        if (resourceAttributes is not null)
+        {
+            factory.Overrides["OTEL_RESOURCE_ATTRIBUTES"] = resourceAttributes;
+        }
+
+        using HttpClient client = factory.CreateBrowserClient();
+        (await client.GetAsync(new Uri("/api/features", UriKind.Relative), Ct)).Dispose();
+        Dictionary<string, object> resource = factory.Services.GetRequiredService<TracerProvider>().GetResource().Attributes
+            .ToDictionary(attribute => attribute.Key, attribute => attribute.Value);
+
+        Assert.Equal("server", resource["service.name"]);
+        Assert.Equal(expectedInstance ?? Environment.MachineName, resource["service.instance.id"]);
+    }
+
     [Fact]
     public async Task Logs_NameRoutesNotPaths_AtDevelopmentLevels()
     {

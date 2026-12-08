@@ -85,7 +85,11 @@ public static class Telemetry
             .ConfigureResource(resource => resource
                 .AddService(
                     serviceName: builder.Configuration["OTEL_SERVICE_NAME"] is { Length: > 0 } name ? name : "meety",
-                    serviceVersion: version)
+                    serviceVersion: version,
+                    // An instance id given in OTEL_RESOURCE_ATTRIBUTES wins: the Aspire dashboard links
+                    // telemetry to its resource by it. Otherwise the host name (the container or pod).
+                    autoGenerateServiceInstanceId: false,
+                    serviceInstanceId: GivesInstanceId(builder.Configuration["OTEL_RESOURCE_ATTRIBUTES"]) ? null : Environment.MachineName)
                 .AddAttributes(ResourceAttributes(builder.Environment.EnvironmentName)))
             .WithTracing(tracing => tracing
                 .AddAspNetCoreInstrumentation(options =>
@@ -108,6 +112,9 @@ public static class Telemetry
                     MeetyMetrics.MeterName))
             .UseOtlpExporter();
     }
+
+    private static bool GivesInstanceId(string? resourceAttributes) =>
+        resourceAttributes?.Split(',').Any(pair => pair.Split('=', 2)[0].Trim() == "service.instance.id") == true;
 
     /// <summary>Which build runs in which environment; OTEL_RESOURCE_ATTRIBUTES adds platform identity
     /// (for example k8s.pod.name) through the SDK's own detector.</summary>
