@@ -386,11 +386,13 @@ function installVideoPlayer() {
     get shown() {
       return shown;
     },
-    exit: vi.fn(async () => {
+    exit: vi.fn(async () => player.leave()),
+    /** The browser's player closes. */
+    leave() {
       const element = shown;
       shown = null;
       element?.dispatchEvent(new Event('leavepictureinpicture'));
-    }),
+    },
     /** The browser shows `element` in its player. */
     enter(element: HTMLVideoElement) {
       shown = element;
@@ -689,42 +691,188 @@ describe('Floating view (video player with the meeting indicator)', () => {
   });
 });
 
-describe('Floating view, video player requests that overlap', () => {
+/** The browser's player calls (opening and closing) answered when, and how, a test says: any
+ * order of answers can be played through. These are simulated answers; real browsers decide the
+ * order themselves. */
+describe('Floating view, video player answers in any order', () => {
   let player: ReturnType<typeof installVideoPlayer>;
   beforeEach(() => {
     player = installVideoPlayer();
   });
   afterEach(removeVideoPlayer);
 
-  it('a late answer to an older request leaves the newer request its player', async () => {
+  interface Answer {
+    succeed(): Promise<void>;
+    fail(): Promise<void>;
+  }
+
+  function renderControlled() {
     const element = document.createElement('video');
     Object.defineProperty(element, 'srcObject', { configurable: true, value: {} });
     Object.defineProperty(element, 'readyState', { configurable: true, value: 1 });
-    const answers: (() => void)[] = [];
+    const opens: Answer[] = [];
+    const closes: Answer[] = [];
     player.request.mockImplementation(
       () =>
-        new Promise<PictureInPictureWindow>((done) => {
-          answers.push(() => done(player.enter(element)));
+        new Promise<PictureInPictureWindow>((resolve, reject) => {
+          opens.push({
+            succeed: () => act(async () => resolve(player.enter(element))),
+            fail: () => act(async () => reject(new Error('refused'))),
+          });
         }),
     );
-    const { result } = renderHook(() => useFloatingView({ active: true, tiles: 1 }));
-    expect(result.current.support).toBe('video');
-    result.current.videoRef.current = element;
+    player.exit.mockImplementation(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          closes.push({
+            succeed: () =>
+              act(async () => {
+                player.leave();
+                resolve();
+              }),
+            fail: () => act(async () => reject(new Error('busy'))),
+          });
+        }),
+    );
+    const view = renderHook(() => useFloatingView({ active: true, tiles: 1 }));
+    view.result.current.videoRef.current = element;
+    const hook = () => view.result.current;
+    return {
+      element,
+      hook,
+      unmount: view.unmount,
+      open: (index: number) => must(opens[index]),
+      close: (index: number) => must(closes[index]),
+      /** The view says "open" exactly when the browser's player shows the element. */
+      expectInStep() {
+        expect(hook().phase === 'open').toBe(player.shown === element);
+      },
+    };
+  }
 
-    act(() => result.current.toggle()); // first request
-    act(() => result.current.close()); // closed while it is still opening
-    act(() => result.current.toggle()); // second request
+  it('a late answer to an older request leaves the newer request its player', async () => {
+    const view = renderControlled();
+    act(() => view.hook().toggle()); // first request
+    act(() => view.hook().close()); // closed while it is still opening
+    act(() => view.hook().toggle()); // second request
     expect(player.request).toHaveBeenCalledTimes(2);
 
-    await act(async () => answers[0]?.()); // the first answer arrives late
+    await view.open(0).succeed(); // the first answer arrives late
     expect(player.exit).not.toHaveBeenCalled();
-    await act(async () => answers[1]?.());
+    await view.open(1).succeed();
 
-    expect(result.current.phase).toBe('open');
-    expect(player.shown).toBe(element);
-    act(() => result.current.close());
+    expect(view.hook().phase).toBe('open');
+    view.expectInStep();
+    act(() => view.hook().close());
+    await view.close(0).succeed();
+    expect(view.hook().phase).toBe('idle');
+    view.expectInStep();
+  });
+
+  it('closes a late player when the newer request failed first', async () => {
+    const view = renderControlled();
+    act(() => view.hook().toggle());
+    act(() => view.hook().close());
+    act(() => view.hook().toggle());
+
+    await view.open(1).fail();
+    expect(view.hook().message).toBe(floatingMessages.openFailed);
+    await view.open(0).succeed(); // nobody wants this player any more
+
     expect(player.exit).toHaveBeenCalledTimes(1);
-    expect(result.current.phase).toBe('idle');
+    await view.close(0).succeed();
+    expect(view.hook().phase).toBe('idle');
+    view.expectInStep();
+  });
+
+  it('shows a player an older request opened when the newer request then fails', async () => {
+    const view = renderControlled();
+    act(() => view.hook().toggle());
+    act(() => view.hook().close());
+    act(() => view.hook().toggle());
+
+    await view.open(0).succeed(); // kept: the newer request still waits
+    await view.open(1).fail();
+
+    // The visitor asked for the player and it is there: shown as open, closed by the next click.
+    expect(view.hook().phase).toBe('open');
+    expect(view.hook().message).toBeNull();
+    view.expectInStep();
+    act(() => view.hook().toggle());
+    await view.close(0).succeed();
+    expect(view.hook().phase).toBe('idle');
+    view.expectInStep();
+  });
+
+  it('shows a late player again when the browser refuses to close it', async () => {
+    const view = renderControlled();
+    act(() => view.hook().toggle());
+    act(() => view.hook().close());
+
+    await view.open(0).succeed();
+    await view.close(0).fail();
+
+    expect(view.hook().phase).toBe('open');
+    view.expectInStep();
+  });
+
+  it('a refused close, answered after the next request, leaves that request its player', async () => {
+    const view = renderControlled();
+    act(() => view.hook().toggle());
+    await view.open(0).succeed();
+    act(() => view.hook().toggle()); // close
+    act(() => view.hook().toggle()); // open again, before the browser answered the close
+
+    await view.close(0).fail();
+    await view.open(1).succeed();
+
+    expect(view.hook().phase).toBe('open');
+    view.expectInStep();
+    act(() => view.hook().toggle());
+    await view.close(1).succeed();
+    expect(view.hook().phase).toBe('idle');
+    view.expectInStep();
+  });
+
+  it('a refused close, then a failed request: the player that stayed is shown as open', async () => {
+    const view = renderControlled();
+    act(() => view.hook().toggle());
+    await view.open(0).succeed();
+    act(() => view.hook().toggle());
+    act(() => view.hook().toggle());
+
+    await view.close(0).fail();
+    await view.open(1).fail();
+
+    expect(view.hook().phase).toBe('open');
+    view.expectInStep();
+  });
+
+  it('a close that completes after the next request opened: the view follows the browser', async () => {
+    const view = renderControlled();
+    act(() => view.hook().toggle());
+    await view.open(0).succeed();
+    act(() => view.hook().toggle());
+    act(() => view.hook().toggle());
+
+    await view.open(1).succeed(); // the player still showed the element
+    expect(view.hook().phase).toBe('open');
+    await view.close(0).succeed(); // and then it closed
+
+    expect(view.hook().phase).toBe('idle');
+    view.expectInStep();
+  });
+
+  it('closes a player that opens after the view is gone', async () => {
+    const view = renderControlled();
+    act(() => view.hook().toggle());
+    view.unmount();
+
+    await view.open(0).succeed();
+
+    expect(player.exit).toHaveBeenCalledTimes(1);
+    await view.close(0).succeed();
+    expect(player.shown).toBeNull();
   });
 });
 

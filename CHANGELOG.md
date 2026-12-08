@@ -22,8 +22,11 @@ All notable changes are recorded here. The format follows
   moving to the next month.
 - A camera paused in the background that cannot resume is turned off with a
   message, instead of showing as on while the others see nothing.
-- A late answer to an earlier floating view request no longer closes the
-  video player opened by a newer request.
+- The video player's floating view now matches the browser whatever order
+  its answers arrive in. A late answer to an earlier request no longer closes
+  the player opened by a newer one. A late player is closed after a newer
+  request failed. A player that stayed open (an older request opened it, or
+  the browser refused to close it) is shown as open.
 - Answers with a wrongly typed optional field or an empty join credential are
   reported as unexpected.
 

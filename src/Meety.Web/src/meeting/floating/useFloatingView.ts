@@ -46,6 +46,12 @@ export interface FloatingView {
  * opening, closing or losing the floating view never connects, leaves or touches a device. One
  * floating view at a time; every request has a number, and a result that arrives after a newer
  * request, a close, the end of the meeting or the view's unmount is closed again, never shown.
+ * (One exception, for the video player: the player that a newer request asked for, see
+ * `videoAnswered`.)
+ *
+ * In the page, the visitor's requests cannot overlap: the button is ignored while opening, and a
+ * meeting that ended does not run again in the same view. Overlaps come from `close()` while
+ * opening and from opening again before the browser answered a close; both are handled.
  *
  * `active`: the meeting is running (false once it ended). `tiles`: how many tiles the floating
  * window shows (its size). */
@@ -60,10 +66,9 @@ export function useFloatingView({
   const [state, setState] = useState<State>(idle);
   const videoRef = useRef<HTMLVideoElement>(null);
   const generation = useRef(0);
-  /** The request that the video player belongs to: set when a video request starts or a player is
-   * adopted. While it equals `generation`, that request owns the player and nothing older may
-   * close or adopt it. */
-  const videoClaim = useRef(0);
+  /** The video request waiting for the browser's answer (0: none). Cleared by its answer,
+   * whatever it is. */
+  const pendingVideo = useRef(0);
   /** Closes what the current request opened (window or video player). */
   const closeOpened = useRef<(() => void) | null>(null);
   /** The tile count the open floating window was last sized for. */
@@ -201,9 +206,10 @@ export function useFloatingView({
       return;
     }
     const current = ++generation.current;
-    videoClaim.current = current;
+    pendingVideo.current = current;
     setState({ phase: 'opening', container: null, message: null });
-    // Called at once, inside the click: the browser requires the click for the request.
+    // Called at once, inside the click: the browser requires the click for the request. Never
+    // queued behind an older request's answer: the click would have expired by then.
     let request: Promise<unknown>;
     try {
       request = element.requestPictureInPicture();
@@ -211,32 +217,35 @@ export function useFloatingView({
       request = Promise.reject(error);
     }
     request.then(
-      () => {
-        if (current !== generation.current) {
-          // Closed, ended or replaced meanwhile: the late player goes again, unless a newer
-          // request has claimed the same element (the player is then the newer request's).
-          if (!claimed()) exitVideoPlayer(element, () => adoptUnclaimed(element));
-          return;
-        }
-        adoptVideo(element, current);
-      },
-      () => {
-        if (current === generation.current) {
-          setState({ ...idle, message: floatingMessages.openFailed });
-        }
-      },
+      () => videoAnswered(element, current, false),
+      () => videoAnswered(element, current, true),
     );
+  }
+
+  /** The browser answered video request `request`. There is one player and one element, so what
+   * counts is whether the player shows the element now, not which request opened it: the current
+   * request shows that player as open (also after its own failure: an older request may have
+   * opened it), and an older answer closes it unless the current request still waits for its
+   * answer or follows it already. */
+  function videoAnswered(element: HTMLVideoElement, request: number, failed: boolean) {
+    if (pendingVideo.current === request) pendingVideo.current = 0;
+    if (request !== generation.current) {
+      if (!videoOwned()) exitVideoPlayer(element, () => adoptUnowned(element));
+    } else if (failed && element.ownerDocument.pictureInPictureElement !== element) {
+      setState({ ...idle, message: floatingMessages.openFailed });
+    } else {
+      adoptVideo(element, request);
+    }
   }
 
   /** The player shows the element: follow it until it closes (by the browser, the visitor, or a
    * close from here). A close the browser refuses leaves the player open, and the state says so
-   * again (`exitVideo` reports it). */
+   * again (`exitVideoPlayer` reports it). */
   function adoptVideo(element: HTMLVideoElement, current = ++generation.current) {
     if (!meetingRunning.current || element.ownerDocument.pictureInPictureElement !== element) {
       if (current === generation.current) setState(idle);
       return;
     }
-    videoClaim.current = current;
     const onLeave = () => {
       if (current !== generation.current) return;
       closeOpened.current = null;
@@ -246,20 +255,21 @@ export function useFloatingView({
     element.addEventListener('leavepictureinpicture', onLeave, { once: true });
     closeOpened.current = () => {
       element.removeEventListener('leavepictureinpicture', onLeave);
-      exitVideoPlayer(element, () => adoptUnclaimed(element));
+      exitVideoPlayer(element, () => adoptUnowned(element));
     };
     setState({ phase: 'open', container: null, message: null });
   }
 
-  /** A video request is pending or open now (it owns the player). */
-  function claimed() {
-    return videoClaim.current === generation.current;
+  /** The current request owns the player: it waits for the browser's answer, or follows the
+   * player it adopted. Both facts are cleared when they end, so ownership never outlives them. */
+  function videoOwned() {
+    return pendingVideo.current === generation.current || closeOpened.current !== null;
   }
 
-  /** The browser refused to close a player no request owns any more: it stays, so it is shown as
-   * open again. A newer request that claimed it meanwhile keeps it. */
-  function adoptUnclaimed(element: HTMLVideoElement) {
-    if (!claimed()) adoptVideo(element);
+  /** The browser refused to close a player no request owns: it stays, so it is shown as open
+   * again. A request that owns it meanwhile keeps it (and settles it itself). */
+  function adoptUnowned(element: HTMLVideoElement) {
+    if (!videoOwned()) adoptVideo(element);
   }
 
   const close = () => {

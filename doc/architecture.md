@@ -423,9 +423,14 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   and the pinned SDK treats an element in the floating window or the player as
   visible, also while the page is hidden. Every request has a number: a window
   or player that arrives after a newer request, a close, the end of the meeting
-  or the view's unmount is closed, never shown; a late video player answer
-leaves the player alone when a newer request has claimed the same element. A window closed by the visitor
-  or the browser returns the view to the page; the controller also checks
+  or the view's unmount is closed, never shown. The video player is one
+  player for one element, so its answers are settled by what the browser
+  shows, whatever their order: the current request shows a player that shows
+  the element as open (also after its own request failed, since an older one
+  may have opened it), and an older answer closes the player unless the
+  current request still waits for its answer or follows it. A close the
+  browser refuses leaves the player shown as open. A window closed by the
+  visitor or the browser returns the view to the page; the controller also checks
   `closed`, because a window replaced by another floating window closes
   without a `pagehide` event. No header changes were needed (the
   Permissions-Policy does not restrict `picture-in-picture`).
