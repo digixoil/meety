@@ -15,8 +15,8 @@
   </PropertyGroup>
 
   <!-- CI builds and checks the code but never runs it: placeholder bundle paths skip the download
-       of the dashboard and orchestrator. -->
-  <PropertyGroup Condition="'$(CI)' == 'true'">
+       of the dashboard and orchestrator. CI systems set CI to true or to their name (woodpecker). -->
+  <PropertyGroup Condition="'$(CI)' != '' and '$(CI)' != 'false'">
     <DcpDir>$(MSBuildProjectDirectory)/obj/not-run-in-ci/</DcpDir>
     <AspireDashboardDir>$(MSBuildProjectDirectory)/obj/not-run-in-ci/</AspireDashboardDir>
   </PropertyGroup>
