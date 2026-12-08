@@ -199,6 +199,13 @@ logging, which works without export):
 | `Logging__Console__FormatterName` | — | `json` for JSON console logs (log collectors); default plain text |
 | `Logging__LogLevel__Meety.Server.Requests` | — | The one-line request log (default Information); `Warning` turns it off |
 
+How much the server observes is set apart from where telemetry goes:
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `Meety:Observability:Profile` | `Standard` | `Standard` for production; `Diagnostic` adds Debug decision logs and browser reports, and joins each participant's browser reports and LiveKit events into the trace of their join ([profiles](observability.md#profiles)) |
+| `Meety:Observability:LiveKitWebhooks` | `false` | Accept LiveKit's room and participant events at `/system/livekit/webhook`; LiveKit must be configured to send them ([LiveKit's view](observability.md#livekits-view)) |
+
 Per-signal endpoints (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and so on) work too.
 In Kubernetes, add the variables to the app container in an overlay.
 Requests never wait for the collector: an unreachable one only loses telemetry.

@@ -24,8 +24,35 @@ public sealed class MeetyMetrics
     private readonly Counter<long> _refusedRequests;
     private readonly Counter<long> _joins;
     private readonly Counter<long> _plannedMeetings;
+    private readonly Counter<long> _requestOutcomes;
+    private readonly Counter<long> _liveKitEvents;
+    private readonly Histogram<double> _meetingDuration;
+    private readonly Histogram<double> _participantDuration;
+    private readonly Counter<long> _browserEvents;
+    private readonly Histogram<double> _browserConnect;
+    private readonly Histogram<double> _browserReconnect;
+    private readonly Histogram<double> _browserRoundTrip;
+    private readonly Histogram<double> _browserJitter;
+    private readonly Histogram<double> _browserPacketLoss;
 
-    public MeetyMetrics(IMeterFactory meters, UpstreamAdmission admission)
+    /// <summary>Calls and waits: milliseconds to the 15 s request budget.</summary>
+    private static readonly InstrumentAdvice<double> ShortDurations = new()
+    {
+        HistogramBucketBoundaries = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15, 30],
+    };
+
+    /// <summary>Meetings and participations: a minute to a working day.</summary>
+    private static readonly InstrumentAdvice<double> LongDurations = new()
+    {
+        HistogramBucketBoundaries = [10, 60, 300, 900, 1800, 3600, 7200, 14400, 28800],
+    };
+
+    private static readonly InstrumentAdvice<double> Percentages = new()
+    {
+        HistogramBucketBoundaries = [0, 0.5, 1, 2, 5, 10, 20, 50, 100],
+    };
+
+    public MeetyMetrics(IMeterFactory meters, UpstreamAdmission admission, RoomCreationGate? gate = null)
     {
         ArgumentNullException.ThrowIfNull(meters);
         ArgumentNullException.ThrowIfNull(admission);
@@ -34,10 +61,10 @@ public sealed class MeetyMetrics
             "meety.room.creations", "{creation}", "Attempts to create a room (new meetings, scheduled and test meetings), by outcome.");
         _lostCreationAnswers = meter.CreateCounter<long>(
             "meety.room.creation.lost_answers", "{answer}", "Room creations whose answer was lost, by whether the room turned out to exist.");
-        _turnWait = meter.CreateHistogram<double>(
-            "meety.room.creation.turn.wait", "s", "Time a start waited for its creation turn, by whether it got the turn.");
-        _liveKitCalls = meter.CreateHistogram<double>(
-            "meety.livekit.call.duration", "s", "LiveKit room service calls, by operation and outcome.");
+        _turnWait = meter.CreateHistogram(
+            "meety.room.creation.turn.wait", "s", "Time a start waited for its creation turn, by whether it got the turn.", advice: ShortDurations);
+        _liveKitCalls = meter.CreateHistogram(
+            "meety.livekit.call.duration", "s", "LiveKit room service calls, by operation and outcome.", advice: ShortDurations);
         _refusedRequests = meter.CreateCounter<long>(
             "meety.conference.requests.refused", "{request}", "Conference requests refused or stopped by the server-wide bounds, by reason.");
         _joins = meter.CreateCounter<long>(
@@ -46,7 +73,68 @@ public sealed class MeetyMetrics
             "meety.scheduled_meetings.planned", "{meeting}", "Scheduled meeting links signed, by where the request came from.");
         meter.CreateObservableUpDownCounter(
             "meety.conference.requests.active", () => admission.ActiveRequests, "{request}", "Conference requests in progress (they call LiveKit).");
+        if (gate is not null)
+        {
+            meter.CreateObservableUpDownCounter(
+                "meety.room.creation.waiting", () => gate.Waiting, "{start}", "Starts waiting for their creation turn.");
+        }
+
+        _requestOutcomes = meter.CreateCounter<long>(
+            "meety.api.request.outcomes", "{request}", "API, integration and system requests, by route template and outcome (why they ended as they did).");
+        _liveKitEvents = meter.CreateCounter<long>(
+            "meety.livekit.events", "{event}", "Room and participant events LiveKit reported (webhooks), by event and meeting kind.");
+        _meetingDuration = meter.CreateHistogram(
+            "meety.meeting.duration", "s", "How long rooms existed, from LiveKit's room-finished event, by meeting kind.", advice: LongDurations);
+        _participantDuration = meter.CreateHistogram(
+            "meety.participant.duration", "s", "How long participants stayed, from LiveKit's participant-left event, by meeting kind and disconnect reason.", advice: LongDurations);
+        _browserEvents = meter.CreateCounter<long>(
+            "meety.browser.events", "{event}", "What browsers reported (Diagnostic profile), by event and outcome.");
+        _browserConnect = meter.CreateHistogram(
+            "meety.browser.connect.duration", "s", "Time from a browser starting to connect to LiveKit until connected or failed, by outcome.", advice: ShortDurations);
+        _browserReconnect = meter.CreateHistogram(
+            "meety.browser.reconnect.duration", "s", "How long a browser's connection to LiveKit was being restored, by scope (signal or full).", advice: ShortDurations);
+        _browserRoundTrip = meter.CreateHistogram(
+            "meety.browser.media.round_trip", "s", "Round-trip time of a browser's media connection, by candidate type and transport.", advice: ShortDurations);
+        _browserJitter = meter.CreateHistogram(
+            "meety.browser.media.jitter", "s", "Highest jitter of the media a browser received.", advice: ShortDurations);
+        _browserPacketLoss = meter.CreateHistogram(
+            "meety.browser.media.packet_loss", "%", "Share of media packets lost, by direction (send or receive).", advice: Percentages);
     }
+
+    public void RequestCompleted(string route, string outcome) =>
+        _requestOutcomes.Add(1, new KeyValuePair<string, object?>("http.route", route), new KeyValuePair<string, object?>(RequestOutcome.OutcomeTag, outcome));
+
+    public void LiveKitEvent(string liveKitEvent, string meetingKind) =>
+        _liveKitEvents.Add(1, new KeyValuePair<string, object?>("meety.livekit.event", liveKitEvent), new KeyValuePair<string, object?>(RequestOutcome.MeetingKindTag, meetingKind));
+
+    public void MeetingFinished(TimeSpan duration, string meetingKind) =>
+        _meetingDuration.Record(duration.TotalSeconds, new KeyValuePair<string, object?>(RequestOutcome.MeetingKindTag, meetingKind));
+
+    public void ParticipantLeft(TimeSpan duration, string meetingKind, string reason) =>
+        _participantDuration.Record(
+            duration.TotalSeconds,
+            new KeyValuePair<string, object?>(RequestOutcome.MeetingKindTag, meetingKind),
+            new KeyValuePair<string, object?>("meety.disconnect.reason", reason));
+
+    public void BrowserEvent(string name, string outcome) =>
+        _browserEvents.Add(1, new KeyValuePair<string, object?>("meety.browser.event", name), new KeyValuePair<string, object?>(RequestOutcome.OutcomeTag, outcome));
+
+    public void BrowserConnected(TimeSpan duration, string outcome) =>
+        _browserConnect.Record(duration.TotalSeconds, new KeyValuePair<string, object?>(RequestOutcome.OutcomeTag, outcome));
+
+    public void BrowserReconnected(TimeSpan duration, string scope) =>
+        _browserReconnect.Record(duration.TotalSeconds, new KeyValuePair<string, object?>("meety.reconnect.scope", scope));
+
+    public void BrowserMediaRoundTrip(TimeSpan roundTrip, string candidate, string transport) =>
+        _browserRoundTrip.Record(
+            roundTrip.TotalSeconds,
+            new KeyValuePair<string, object?>("meety.ice.candidate", candidate),
+            new KeyValuePair<string, object?>("network.transport", transport));
+
+    public void BrowserMediaJitter(TimeSpan jitter) => _browserJitter.Record(jitter.TotalSeconds);
+
+    public void BrowserPacketLoss(double percent, bool sending) =>
+        _browserPacketLoss.Record(percent, new KeyValuePair<string, object?>("meety.direction", sending ? "send" : "receive"));
 
     public void RoomCreation(RoomCreation outcome) =>
         _roomCreations.Add(1, new KeyValuePair<string, object?>("meety.outcome", OutcomeName(outcome)));
@@ -70,12 +158,7 @@ public sealed class MeetyMetrics
         _refusedRequests.Add(1, new KeyValuePair<string, object?>("meety.reason", budgetExceeded ? "budget_exceeded" : "busy"));
 
     public void Joined(MeetingKind kind) =>
-        _joins.Add(1, new KeyValuePair<string, object?>("meety.meeting.kind", kind switch
-        {
-            MeetingKind.Scheduled => "scheduled",
-            MeetingKind.Test => "test",
-            _ => "instant",
-        }));
+        _joins.Add(1, new KeyValuePair<string, object?>(RequestOutcome.MeetingKindTag, RequestOutcome.MeetingKindName(kind)));
 
     public void MeetingPlanned(PlanningSource source) =>
         _plannedMeetings.Add(1, new KeyValuePair<string, object?>("meety.source", source == PlanningSource.Integration ? "integration" : "browser"));

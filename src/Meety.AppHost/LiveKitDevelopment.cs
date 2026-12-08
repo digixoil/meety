@@ -77,23 +77,118 @@ internal static class LiveKitDevelopment
         "--publish", $"0.0.0.0:{RtcUdpPort}:{RtcUdpPort}/udp",
     ];
 
-    public static string Config(DevelopmentCredentials credentials, string mediaAddress, LiveKitRoomSettings rooms, string logLevel) => $"""
-        port: {HttpPort}
+    /// <summary>LiveKit's Prometheus port inside the container network; not published on the host.</summary>
+    public const int MetricsPort = 6789;
+
+    /// <summary>OpenTelemetry Collector (contrib: it has the Prometheus receiver) that scrapes
+    /// LiveKit's metrics and sends them to the dashboard over OTLP.</summary>
+    public const string CollectorImage = "otel/opentelemetry-collector-contrib";
+    public const string CollectorTag = "0.166.0";
+
+    /// <summary>Scrape LiveKit every 10 s, export to the endpoint and key Aspire gives the container.</summary>
+    public static readonly string CollectorConfig = $$"""
+        receivers:
+          prometheus:
+            config:
+              scrape_configs:
+                - job_name: livekit
+                  scrape_interval: 10s
+                  static_configs:
+                    - targets: ["livekit:{{MetricsPort}}"]
+        exporters:
+          otlp_grpc:
+            endpoint: ${env:OTEL_EXPORTER_OTLP_ENDPOINT}
+            tls:
+              insecure: true
+            headers:
+              x-otlp-api-key: ${env:MEETY_OTLP_API_KEY}
+        service:
+          pipelines:
+            metrics:
+              receivers: [prometheus]
+              exporters: [otlp_grpc]
+          telemetry:
+            logs:
+              level: warn
+        """;
+
+    /// <summary>Where LiveKit posts its room and participant events: the server's receiver
+    /// (Meety:Observability:LiveKitWebhooks), reached from the container through Aspire.</summary>
+    public const string WebhookPath = "/system/livekit/webhook";
+
+    public static ReferenceExpression Config(
+        DevelopmentCredentials credentials, string mediaAddress, LiveKitRoomSettings rooms, string logLevel, EndpointReference? server)
+    {
+        ReferenceExpressionBuilder config = new();
+        config.Append($"""
+        port: {HttpPort.ToString(CultureInfo.InvariantCulture)}
+        prometheus_port: {MetricsPort.ToString(CultureInfo.InvariantCulture)}
         logging:
           level: {logLevel}
           pion_level: error
         keys:
           "{credentials.ApiKey}": "{credentials.ApiSecret}"
         rtc:
-          tcp_port: {RtcTcpPort}
-          udp_port: {RtcUdpPort}
+          tcp_port: {RtcTcpPort.ToString(CultureInfo.InvariantCulture)}
+          udp_port: {RtcUdpPort.ToString(CultureInfo.InvariantCulture)}
           use_external_ip: false
           node_ip: "{mediaAddress}"
         room:
           auto_create: false
-          empty_timeout: {rooms.EmptyTimeoutSeconds}
-          departure_timeout: {rooms.DepartureTimeoutSeconds}
-          max_participants: {rooms.MaxParticipants}
+          empty_timeout: {rooms.EmptyTimeoutSeconds.ToString(CultureInfo.InvariantCulture)}
+          departure_timeout: {rooms.DepartureTimeoutSeconds.ToString(CultureInfo.InvariantCulture)}
+          max_participants: {rooms.MaxParticipants.ToString(CultureInfo.InvariantCulture)}
           enable_remote_unmute: false
-        """;
+
+        """);
+        if (server is not null)
+        {
+            config.Append($"""
+                webhook:
+                  api_key: "{credentials.ApiKey}"
+                  urls:
+                    - "{server}{WebhookPath}"
+
+                """);
+        }
+
+        return config.Build();
+    }
+}
+
+/// <summary>Aspire reaches services on the host from containers through its container tunnel, an
+/// image it builds with Docker buildx (part of Docker Desktop; on Linux the docker-buildx-plugin
+/// package). Without it, a container referring to a host endpoint fails to start, so LiveKit's
+/// webhooks and metrics are wired only when buildx answers.</summary>
+internal static class ContainerTunnel
+{
+    private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(15);
+
+    public static bool IsAvailable(out string? problem)
+    {
+        System.Diagnostics.ProcessStartInfo start = new("docker", "buildx version")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        try
+        {
+            using System.Diagnostics.Process process = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException("docker did not start");
+            if (!process.WaitForExit(CheckTimeout))
+            {
+                process.Kill(entireProcessTree: true);
+                problem = "Docker did not answer whether buildx is installed.";
+                return false;
+            }
+
+            problem = process.ExitCode == 0 ? null : "Docker buildx is not installed (Aspire builds its container tunnel with it). Install it and start again.";
+            return problem is null;
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            problem = "the docker command was not found.";
+            return false;
+        }
+    }
 }

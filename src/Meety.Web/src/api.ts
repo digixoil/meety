@@ -59,6 +59,8 @@ export interface JoinInfo {
   accessToken: string;
   participantId: string;
   displayName: string;
+  /** The server asks the browser to report how the meeting goes (diagnostics.ts). */
+  diagnostics?: boolean;
 }
 
 export const ProblemTypes = {

@@ -96,6 +96,8 @@ export interface JoinParameters {
   accessToken: string;
   participantId: string;
   displayName: string;
+  /** The server asks for this meeting's diagnostics (its Diagnostic observability profile). */
+  diagnostics?: boolean;
 }
 
 export const initialSnapshot: MeetingSnapshot = {

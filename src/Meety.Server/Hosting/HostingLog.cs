@@ -3,7 +3,7 @@ using Meety.Server.Diagnostics;
 namespace Meety.Server.Hosting;
 
 /// <summary>Log catalog. Event ids: hosting 1000-1099, API 1100-1199, identity 1200-1299,
-/// conferences 1300-1399, media 1400-1499. Messages never contain names, keys, tokens or secrets.</summary>
+/// conferences 1300-1399, media 1400-1499, browser reports 1500-1599. Messages never contain names, keys, tokens or secrets.</summary>
 internal static partial class HostingLog
 {
     [LoggerMessage(EventId = 1000, Level = LogLevel.Information, Message = "{Identity} starting")]
@@ -24,15 +24,20 @@ internal static partial class HostingLog
     public static partial void IntegrationEnabled(this ILogger logger, int count);
 
     // One line per API, integration and system request, by route template: the path itself carries
-    // invitation keys and scheduled links. The trace id finds the request's trace and error answer.
-    [LoggerMessage(EventId = 1005, Level = LogLevel.Information, Message = "{Method} {Route} answered {StatusCode} in {ElapsedMilliseconds:0.0} ms (trace {TraceId})")]
-    public static partial void RequestCompleted(this ILogger logger, string method, string route, int statusCode, double elapsedMilliseconds, string traceId);
+    // invitation keys and scheduled links. The outcome says why (RequestOutcome); the trace id finds
+    // the request's trace and error answer.
+    [LoggerMessage(EventId = 1005, Level = LogLevel.Information, Message = "{Method} {Route} answered {StatusCode} {Outcome} in {ElapsedMilliseconds:0.0} ms (trace {TraceId})")]
+    public static partial void RequestCompleted(this ILogger logger, string method, string route, int statusCode, string outcome, double elapsedMilliseconds, string traceId);
 
     [LoggerMessage(EventId = 1100, Level = LogLevel.Warning, Message = "Cross-origin {Method} request to the API rejected")]
     public static partial void CrossOriginRequestRejected(this ILogger logger, string method);
 
     [LoggerMessage(EventId = 1101, Level = LogLevel.Warning, Message = "Conference request refused: too many requests in progress")]
     public static partial void ServerBusy(this ILogger logger);
+
+    // The policy names a budget (create, join, lookup, identity), never the client.
+    [LoggerMessage(EventId = 1105, Level = LogLevel.Information, Message = "Request refused by the {Policy} rate limit")]
+    public static partial void RateLimited(this ILogger logger, string policy);
 
     [LoggerMessage(EventId = 1104, Level = LogLevel.Warning, Message = "Conference request stopped: its time budget ran out (LiveKit too slow)")]
     public static partial void OperationBudgetExceeded(this ILogger logger);
@@ -79,6 +84,60 @@ internal static partial class HostingLog
 
     [LoggerMessage(EventId = 1310, Level = LogLevel.Information, Message = "Scheduled meeting not started: outside its period")]
     public static partial void ScheduledStartRefused(this ILogger logger);
+
+    // Debug: the decisions behind a start or join (Diagnostic profile), counts and times only.
+    [LoggerMessage(EventId = 1311, Level = LogLevel.Debug, Message = "Creation turn {Outcome} after {WaitedMilliseconds:0.0} ms")]
+    public static partial void CreationTurn(this ILogger logger, string outcome, double waitedMilliseconds);
+
+    [LoggerMessage(EventId = 1312, Level = LogLevel.Debug, Message = "{Active} of at most {Cap} meetings active")]
+    public static partial void ActiveRooms(this ILogger logger, int active, int cap);
+
+    [LoggerMessage(EventId = 1313, Level = LogLevel.Debug, Message = "Join ({Kind} meeting): {Participants} in the room, limit {MaxParticipants} (0: none)")]
+    public static partial void JoinOccupancy(this ILogger logger, string kind, int participants, int maxParticipants);
+
+    [LoggerMessage(EventId = 1314, Level = LogLevel.Debug, Message = "Join ({Kind} meeting): not running")]
+    public static partial void JoinRoomMissing(this ILogger logger, string kind);
+
+    // Readiness changes, once each (not on every probe). The reason is the check's fixed text.
+    [LoggerMessage(EventId = 1404, Level = LogLevel.Warning, Message = "LiveKit not ready: {Reason}")]
+    public static partial void LiveKitNotReady(this ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 1405, Level = LogLevel.Information, Message = "LiveKit ready")]
+    public static partial void LiveKitReady(this ILogger logger);
+
+    // LiveKit's webhooks (LiveKitWebhook): kinds, counts, durations, sources and reasons only.
+    [LoggerMessage(EventId = 1406, Level = LogLevel.Information, Message = "LiveKit opened a room ({Kind} meeting)")]
+    public static partial void RoomStarted(this ILogger logger, string kind);
+
+    [LoggerMessage(EventId = 1407, Level = LogLevel.Information, Message = "LiveKit closed a room after {DurationSeconds:0} s ({Kind} meeting)")]
+    public static partial void RoomFinished(this ILogger logger, string kind, double durationSeconds);
+
+    [LoggerMessage(EventId = 1408, Level = LogLevel.Information, Message = "Participant joined ({Kind} meeting)")]
+    public static partial void ParticipantJoined(this ILogger logger, string kind);
+
+    [LoggerMessage(EventId = 1409, Level = LogLevel.Information, Message = "Participant left after {DurationSeconds:0} s: {Reason} ({Kind} meeting)")]
+    public static partial void ParticipantLeft(this ILogger logger, string kind, double durationSeconds, string reason);
+
+    [LoggerMessage(EventId = 1410, Level = LogLevel.Warning, Message = "Participant's connection broke off before it was established ({Kind} meeting)")]
+    public static partial void ParticipantConnectionAborted(this ILogger logger, string kind);
+
+    [LoggerMessage(EventId = 1411, Level = LogLevel.Debug, Message = "Track {Source} {Change} ({Kind} meeting)")]
+    public static partial void TrackChanged(this ILogger logger, string source, string change, string kind);
+
+    [LoggerMessage(EventId = 1412, Level = LogLevel.Warning, Message = "LiveKit webhook refused: {Reason}")]
+    public static partial void LiveKitWebhookRefused(this ILogger logger, string reason);
+
+    // A browser's report (Diagnostic profile): the event, its outcome and attributes from the
+    // catalog in BrowserDiagnostics, never free text from the browser.
+    [LoggerMessage(EventId = 1500, Message = "Browser {Event} {Outcome}{Details}, {AgeSeconds:0.0} s ago")]
+    public static partial void BrowserReported(this ILogger logger, LogLevel level, string @event, string outcome, string details, double ageSeconds);
+
+    // Profile in force at start: Diagnostic records more and accepts browser reports.
+    [LoggerMessage(EventId = 1006, Level = LogLevel.Warning, Message = "Diagnostic observability profile: decisions logged at Debug, browser reports accepted. Use Standard in production")]
+    public static partial void DiagnosticProfile(this ILogger logger);
+
+    [LoggerMessage(EventId = 1007, Level = LogLevel.Information, Message = "LiveKit webhooks accepted at {Path}")]
+    public static partial void LiveKitWebhooksEnabled(this ILogger logger, string path);
 
     [LoggerMessage(EventId = 1400, Level = LogLevel.Warning, Message = "LiveKit {Operation} failed with status {StatusCode}")]
     public static partial void LiveKitCallFailed(this ILogger logger, string operation, int statusCode);

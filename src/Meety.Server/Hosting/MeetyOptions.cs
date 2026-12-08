@@ -22,6 +22,30 @@ public sealed class MeetyOptions
     public SchedulingOptions Scheduling { get; set; } = new();
 
     public IntegrationOptions Integration { get; set; } = new();
+
+    public ObservabilityOptions Observability { get; set; } = new();
+}
+
+/// <summary>How much the server observes beyond its standard logs, metrics and traces. Where they
+/// go is set apart, with the standard <c>OTEL_*</c> variables (see Diagnostics.Telemetry).</summary>
+public sealed class ObservabilityOptions
+{
+    public const string Standard = "Standard";
+    public const string Diagnostic = "Diagnostic";
+
+    /// <summary><c>Standard</c> (default): what an operator needs, at negligible cost.
+    /// <c>Diagnostic</c>, for development and troubleshooting: the server's decisions are logged at
+    /// Debug, browsers in a meeting report what happens on their side (connection, reconnections,
+    /// devices, media quality), and a participant's browser reports, LiveKit events and join request
+    /// form one trace.</summary>
+    public string Profile { get; set; } = Standard;
+
+    /// <summary>Accept LiveKit's webhooks (room and participant events) at
+    /// <c>/system/livekit/webhook</c>; LiveKit must be configured to send them, signed with
+    /// Meety's API key. Off: the path answers 404.</summary>
+    public bool LiveKitWebhooks { get; set; }
+
+    public bool IsDiagnostic => string.Equals(Profile?.Trim(), Diagnostic, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>Scheduled meetings: signed links that may start their meeting during a planned period.

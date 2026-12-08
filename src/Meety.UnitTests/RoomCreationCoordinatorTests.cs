@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Meety.Server.Conferences;
 using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
@@ -15,6 +16,52 @@ public sealed class RoomCreationCoordinatorTests
     private static RoomCreationCoordinator Coordinator(ScriptedRooms rooms, RoomCreationGate gate, int cap = 10, MeetyMetrics? metrics = null) =>
         new(rooms, gate, Options.Create(new MeetyOptions { Abuse = new AbuseOptions { MaxActiveRooms = cap } }),
             metrics ?? MetricsProbe.Unobserved, NullLogger<RoomCreationCoordinator>.Instance);
+
+    /// <summary>Contention shows in the trace: the wait for the turn is its own span, with how many
+    /// waited, and the creation says how many meetings were active against the cap.</summary>
+    [Fact]
+    public async Task Contention_IsVisible_InTheTraceAndTheWaitingGauge()
+    {
+        List<Activity> spans = [];
+        using ActivityListener listener = new()
+        {
+            ShouldListenTo = source => source.Name == MeetyMetrics.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = span =>
+            {
+                lock (spans)
+                {
+                    spans.Add(span);
+                }
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        using RoomCreationGate gate = new();
+        using MetricsProbe probe = new(gate: gate);
+        ScriptedRooms rooms = new();
+        IDisposable held = (await gate.EnterAsync(Ct))!;
+
+        Task<RoomCreation> waiting = Coordinator(rooms, gate, cap: 5, metrics: probe.Metrics).CreateAsync("contended-room", onlyIfMissing: false, Ct);
+        while (gate.Waiting == 0)
+        {
+            await Task.Delay(5, Ct);
+        }
+
+        probe.Observe();
+        held.Dispose();
+        Assert.Equal(RoomCreation.Created, await waiting);
+
+        Assert.Contains(probe.Measurements, measurement => measurement.Instrument == "meety.room.creation.waiting" && measurement.Value == 1);
+        Activity create;
+        lock (spans)
+        {
+            create = Assert.Single(spans, span => span.OperationName == "meety.room.create" && span.TagObjects.Any(tag => tag.Key == "meety.rooms.cap" && Equals(tag.Value, 5)));
+            Activity turn = Assert.Single(spans, span => span.OperationName == "meety.room.creation.turn" && span.ParentSpanId == create.SpanId);
+            Assert.Equal("entered", turn.GetTagItem("meety.outcome"));
+        }
+
+        Assert.Equal(0, create.GetTagItem("meety.rooms.active"));
+    }
 
     [Fact]
     public async Task Gate_RefusesAtOnce_WhenEnoughStartsWaitAlready()

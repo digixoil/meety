@@ -48,6 +48,7 @@ public sealed class UpstreamAdmissionFilter(UpstreamAdmission admission, MeetyMe
         {
             logger.ServerBusy();
             metrics.RequestRefused(budgetExceeded: false);
+            RequestOutcome.Set(context.HttpContext, "server_busy");
             return ApiProblems.Busy(context.HttpContext);
         }
 
@@ -77,6 +78,7 @@ public sealed class UpstreamAdmissionFilter(UpstreamAdmission admission, MeetyMe
             // stays empty and LiveKit removes it; a scheduled meeting's next join finds it.
             logger.OperationBudgetExceeded();
             metrics.RequestRefused(budgetExceeded: true);
+            RequestOutcome.Set(http, "budget_exceeded");
             return ApiProblems.MediaUnavailable();
         }
         finally

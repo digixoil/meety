@@ -63,6 +63,8 @@ builder.Services.AddSingleton<TestMeeting>();
 builder.Services.AddSingleton<ScheduledMeetings>();
 builder.Services.AddSingleton<LaunchLinks>();
 builder.Services.AddSingleton<IntegrationKeys>();
+builder.Services.AddSingleton<SessionCorrelation>();
+builder.Services.AddSingleton<LiveKitEvents>();
 builder.Services.AddIntegrationOpenApi();
 builder.Services.AddMeetyRateLimits();
 builder.AddMeetyTelemetry();
@@ -122,6 +124,16 @@ if (integrationKeys.Enabled)
     app.Logger.IntegrationEnabled(integrationKeys.Count);
 }
 
+if (settings.Observability.IsDiagnostic)
+{
+    app.Logger.DiagnosticProfile();
+}
+
+if (settings.Observability.LiveKitWebhooks)
+{
+    app.Logger.LiveKitWebhooksEnabled(LiveKitWebhook.Path);
+}
+
 app.UseForwardedHeaders();
 app.UseRequestCompletionLog(); // outside the exception handler: sees its final status
 app.UseExceptionHandler();
@@ -145,9 +157,18 @@ app.UseMiddleware<ApiProtectionMiddleware>();
 app.UseRateLimiter();
 
 app.MapDiagnosticsEndpoints();
-app.MapGroup("/api")
-    .MapIdentityEndpoints()
-    .MapConferenceEndpoints();
+RouteGroupBuilder api = app.MapGroup("/api").AddEndpointFilter<RequestOutcomeFilter>();
+api.MapIdentityEndpoints().MapConferenceEndpoints();
+if (settings.Observability.IsDiagnostic)
+{
+    api.MapBrowserDiagnostics();
+}
+
+if (settings.Observability.LiveKitWebhooks)
+{
+    app.MapLiveKitWebhook();
+}
+
 app.MapIntegrationEndpoints(integrationKeys);
 app.MapIntegrationReference(integrationKeys, settings.Integration.ReferencePage);
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
+using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
@@ -16,6 +17,7 @@ public static class RateLimitPolicies
     public const string Join = "join";
     public const string Lookup = "lookup";
     public const string Identity = "identity";
+    public const string Diagnostics = "diagnostics";
     public const string RateLimitedType = "urn:meety:rate-limited";
 
     /// <summary>Budgets come from the validated <see cref="MeetyOptions"/>.</summary>
@@ -31,9 +33,15 @@ public static class RateLimitPolicies
             // so opening a link and joining it never compete for the same permits.
             options.AddPolicy(Lookup, context => PerMinute(context, Lookup, abuse.JoinPerMinute));
             options.AddPolicy(Identity, context => PerMinute(context, Identity, abuse.IdentityPerMinute));
+            // Browser reports (Diagnostic profile only): a meeting tab reports every few seconds.
+            options.AddPolicy(Diagnostics, context => PerMinute(context, Diagnostics, BrowserDiagnostics.ReportsPerMinute));
             options.OnRejected = async (context, cancellationToken) =>
             {
                 HttpResponse response = context.HttpContext.Response;
+                RequestOutcome.Set(context.HttpContext, "rate_limited");
+                string policy = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName ?? "global";
+                context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                    .CreateLogger(typeof(RateLimitPolicies)).RateLimited(policy);
                 int? seconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan retryAfter)
                     ? (int)Math.Ceiling(retryAfter.TotalSeconds)
                     : null;

@@ -18,6 +18,21 @@ All notable changes are recorded here. The format follows
   meetings and the bound on conference requests. Telemetry carries no meeting
   keys, links, tokens, names or user agents, and ignores incoming trace
   headers.
+- Development-time observability ([observability.md](doc/observability.md#profiles)):
+  an observability profile (`Meety:Observability:Profile`, `Standard` by
+  default). `Diagnostic` logs the server's decisions at Debug, takes reports
+  from the browsers in a meeting (connecting, reconnections, why the meeting
+  ended there, devices, connection quality, media round trip and loss, page
+  errors; fixed words and numbers only), and records each participant's
+  browser reports and LiveKit events in the trace of their join. Optional
+  LiveKit webhooks (`Meety:Observability:LiveKitWebhooks`): participants
+  arriving and leaving with LiveKit's reason, tracks, rooms opened and closed
+  by LiveKit's timeouts. Every request ends with an outcome
+  (`conference_full`, `rate_limited`, `cancelled`, ...) on its span, its log
+  line and a metric; the wait for a creation turn is a span, readiness changes
+  are logged once. The development stack runs the server with the Diagnostic
+  profile and, with Docker buildx, wires LiveKit's webhooks and forwards its
+  Prometheus metrics to the dashboard through an OpenTelemetry Collector.
 - A development stack with one command (`dotnet run --project src/Meety.AppHost`,
   Aspire): LiveKit, server and web client with matching settings, a dashboard,
   profiles for the integration API and for limits, launch configurations for

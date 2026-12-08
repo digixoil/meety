@@ -136,10 +136,9 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
         return rooms!;
     }
 
-    /// <summary>Times one operation, answer checks included, for the metrics. A call the caller
-    /// cancelled is not recorded.</summary>
-    /// <summary>Times one LiveKit operation and names it in the trace (meety.livekit.CreateRoom): the
-    /// HTTP call inside is only "POST" to the room service.</summary>
+    /// <summary>Times one LiveKit operation, answer checks included, for the metrics, and names it
+    /// in the trace (meety.livekit.CreateRoom): the HTTP call inside is only "POST" to the room
+    /// service. A call the caller cancelled is not recorded.</summary>
     private async Task<T> MeasureAsync<T>(string operation, Func<Task<T>> call)
     {
         using Activity? span = MeetyMetrics.Activities.StartActivity($"meety.livekit.{operation}", ActivityKind.Internal);

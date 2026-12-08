@@ -39,6 +39,7 @@ public static class IntegrationEndpoints
         RouteGroupBuilder group = app.MapGroup(Prefix + "/v1")
             .WithTags("Meetings")
             .WithGroupName(IntegrationApiReference.GroupName)
+            .AddEndpointFilter<RequestOutcomeFilter>()
             .AddEndpointFilter<IntegrationKeyFilter>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)

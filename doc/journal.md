@@ -5,6 +5,8 @@ fix, evidence. Read it before debugging something similar.
 
 ## Contents
 
+- [2026-12-08 — LiveKit could not start when it referred to the server](#2026-12-08--livekit-could-not-start-when-it-referred-to-the-server)
+- [2026-12-08 — An error line every 5 s while LiveKit was down](#2026-12-08--an-error-line-every-5-s-while-livekit-was-down)
 - [2026-12-08 — Aspire dashboard showed no traces for the server](#2026-12-08--aspire-dashboard-showed-no-traces-for-the-server)
 - [2026-12-08 — Development stack: web-installer exited with code 1 on Windows](#2026-12-08--development-stack-web-installer-exited-with-code-1-on-windows)
 - [2026-12-08 — Integration API unreachable on the development origin](#2026-12-08--integration-api-unreachable-on-the-development-origin)
@@ -32,6 +34,34 @@ fix, evidence. Read it before debugging something similar.
 - [2026-12-01 — Traefik router names stayed literal](#2026-12-01--traefik-router-names-stayed-literal)
 - [2026-12-01 — Docker build failed on `RUN --mount`](#2026-12-01--docker-build-failed-on-run---mount)
 - [2026-12-01 — `COMPOSE_FILE` with two files failed on Windows](#2026-12-01--compose_file-with-two-files-failed-on-windows)
+
+## 2026-12-08 — LiveKit could not start when it referred to the server
+
+- **Symptom:** with LiveKit's webhook pointing at the server, the `livekit`
+  resource stayed `FailedToStart`: "container network tunnel proxies did not
+  start ... docker command 'BuildImage' ... unknown flag: --progress".
+- **Cause:** a container that refers to a host endpoint (the server, the
+  dashboard) reaches it through Aspire's container tunnel, an image Aspire
+  builds with Docker buildx. The Docker Engine used had no buildx plugin.
+- **Fix:** the AppHost asks `docker buildx version` first and wires LiveKit's
+  webhooks and the metrics collector only when it answers; otherwise it says
+  so and the stack runs without them.
+- **Evidence:** without buildx the stack starts healthy and prints the
+  reason; the webhooks and collector were checked against a standalone
+  dashboard with host networking (participant and room events in the join's
+  and the creation's traces, LiveKit's metrics as resource `livekit`).
+
+## 2026-12-08 — An error line every 5 s while LiveKit was down
+
+- **Symptom:** during a LiveKit outage the server's log filled with
+  "Health check livekit with status Unhealthy" errors, one per probe.
+- **Cause:** the framework's health check service logs every unhealthy
+  result.
+- **Fix:** readiness changes are logged by the check itself, once each
+  (1404 lost with the reason, 1405 back); the framework's category is held
+  back unless configured.
+- **Evidence:** `DiagnosticsTests.Readiness_ChangesAreLoggedOnce`; on the
+  Aspire stack, stopping and starting LiveKit gave one line each.
 
 ## 2026-12-08 — Aspire dashboard showed no traces for the server
 

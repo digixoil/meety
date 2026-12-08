@@ -18,10 +18,10 @@ internal sealed class MetricsProbe : IDisposable
     private readonly ServiceProvider _services = new ServiceCollection().AddMetrics().BuildServiceProvider();
     private readonly MeterListener _listener = new();
 
-    public MetricsProbe(UpstreamAdmission? admission = null)
+    public MetricsProbe(UpstreamAdmission? admission = null, Meety.Server.Conferences.RoomCreationGate? gate = null)
     {
         IMeterFactory meters = _services.GetRequiredService<IMeterFactory>();
-        Metrics = new MeetyMetrics(meters, admission ?? new UpstreamAdmission());
+        Metrics = new MeetyMetrics(meters, admission ?? new UpstreamAdmission(), gate);
         _listener.InstrumentPublished = (instrument, listener) =>
         {
             // Only this probe's meter: tests in parallel create meters of the same name.
@@ -32,6 +32,7 @@ internal sealed class MetricsProbe : IDisposable
         };
         _listener.SetMeasurementEventCallback<long>((instrument, value, tags, _) => Record(instrument, value, tags));
         _listener.SetMeasurementEventCallback<double>((instrument, value, tags, _) => Record(instrument, value, tags));
+        _listener.SetMeasurementEventCallback<int>((instrument, value, tags, _) => Record(instrument, value, tags));
         _listener.Start();
     }
 

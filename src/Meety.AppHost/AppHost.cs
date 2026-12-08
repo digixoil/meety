@@ -31,7 +31,6 @@ catch (InvalidOperationException problem)
 }
 
 IResourceBuilder<ContainerResource> livekit = builder.AddContainer("livekit", LiveKitDevelopment.Image, LiveKitDevelopment.Tag)
-    .WithEnvironment("LIVEKIT_CONFIG", LiveKitDevelopment.Config(credentials, mediaAddress, rooms, builder.Configuration["LiveKit:LogLevel"] ?? "info"))
     .WithHttpEndpoint(port: LiveKitDevelopment.HttpPort, targetPort: LiveKitDevelopment.HttpPort, name: "http", isProxied: false)
     .WithHttpHealthCheck("/", endpointName: "http")
     // Media goes straight to the container, published on every interface with equal host and
@@ -58,6 +57,38 @@ IResourceBuilder<DotnetProjectResource> server = builder.AddDotnetProject("serve
     })
     .WithHttpHealthCheck("/health/ready")
     .WaitFor(livekit);
+
+// Development is where the server observes the most (doc/observability.md): its Diagnostic profile
+// logs its decisions and takes the browsers' reports.
+server.WithEnvironment("Meety__Observability__Profile", "Diagnostic");
+
+// LiveKit's own view, when its container can reach the host (Aspire's container tunnel, built with
+// Docker buildx): its webhooks go to the server, which records rooms and participants coming and
+// going, and an OpenTelemetry Collector forwards its Prometheus metrics to the dashboard.
+bool liveKitObserved = ContainerTunnel.IsAvailable(out string? tunnelProblem);
+livekit.WithEnvironment("LIVEKIT_CONFIG", LiveKitDevelopment.Config(
+    credentials, mediaAddress, rooms, builder.Configuration["LiveKit:LogLevel"] ?? "info", liveKitObserved ? server.GetEndpoint("http") : null));
+if (liveKitObserved)
+{
+    server.WithEnvironment("Meety__Observability__LiveKitWebhooks", "true");
+    builder.AddContainer("livekit-metrics", LiveKitDevelopment.CollectorImage, LiveKitDevelopment.CollectorTag)
+        .WithArgs("--config=env:COLLECTOR_CONFIG")
+        .WithEnvironment("COLLECTOR_CONFIG", LiveKitDevelopment.CollectorConfig)
+        .WithOtlpExporter()
+        .WithEnvironment(context =>
+        {
+            // The dashboard's OTLP key, in the header form the collector's configuration takes.
+            if (context.EnvironmentVariables.TryGetValue("OTEL_EXPORTER_OTLP_HEADERS", out object? headers) && headers is string text)
+            {
+                context.EnvironmentVariables["MEETY_OTLP_API_KEY"] = text.Split('=', 2) is [_, string key] ? key : string.Empty;
+            }
+        })
+        .WaitFor(livekit);
+}
+else
+{
+    await Console.Error.WriteLineAsync($"LiveKit's webhooks and metrics are not wired: {tunnelProblem}").ConfigureAwait(false);
+}
 
 // The server's root answers 404 in development (the web client is on Vite), so its link in the
 // dashboard opens a page that exists: the API reference with the integration scenario, otherwise

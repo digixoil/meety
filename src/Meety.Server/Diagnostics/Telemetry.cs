@@ -54,6 +54,22 @@ public static class Telemetry
             builder.Logging.AddFilter(category, LogLevel.Warning);
         }
 
+        // The health check service logs every unhealthy probe as an error, every few seconds while
+        // LiveKit is away; LiveKitHealthCheck logs each change once instead. An operator's level wins.
+        const string HealthChecks = "Microsoft.Extensions.Diagnostics.HealthChecks.DefaultHealthCheckService";
+        if (builder.Configuration[$"Logging:LogLevel:{HealthChecks}"] is null)
+        {
+            builder.Logging.AddFilter(HealthChecks, LogLevel.Critical);
+        }
+
+        // Diagnostic profile: the server's decisions (Debug) are logged too, unless the operator set
+        // Meety's own level.
+        if (new Hosting.ObservabilityOptions { Profile = builder.Configuration["Meety:Observability:Profile"] ?? string.Empty }.IsDiagnostic
+            && builder.Configuration["Logging:LogLevel:Meety"] is null)
+        {
+            builder.Logging.AddFilter("Meety", LogLevel.Debug);
+        }
+
         if (!IsExportConfigured(builder.Configuration))
         {
             return;
@@ -136,6 +152,7 @@ public static class Telemetry
     {
         "http.request.method", "http.request.method_original", "http.route", "http.response.status_code",
         "url.scheme", "server.address", "server.port", "network.protocol.version", "error.type",
+        RequestOutcome.OutcomeTag, RequestOutcome.MeetingKindTag,
     };
 
     private sealed class RequestRedactor : BaseProcessor<Activity>

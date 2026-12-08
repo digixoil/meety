@@ -1,9 +1,10 @@
 using System.Diagnostics;
 using Meety.Server.Hosting;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace Meety.Server.Diagnostics;
 
-/// <summary>One completion log per request to the server's own endpoints (API, integration API,
+/// <summary>One completion log (and outcome) per request to the server's own endpoints (API, integration API,
 /// system), named by route template, in place of ASP.NET Core's request logs. Those print the raw
 /// path, and with it invitation keys and scheduled links, so they are kept below Information in
 /// <see cref="Telemetry.AddMeetyTelemetry"/>. Static files, the web app's pages and health probes are
@@ -16,6 +17,7 @@ public static class RequestLogging
     {
         ArgumentNullException.ThrowIfNull(app);
         ILogger logger = app.ApplicationServices.GetRequiredService<ILoggerFactory>().CreateLogger(Category);
+        MeetyMetrics metrics = app.ApplicationServices.GetRequiredService<MeetyMetrics>();
         return app.Use(async (context, next) =>
         {
             long started = Stopwatch.GetTimestamp();
@@ -31,15 +33,31 @@ public static class RequestLogging
             }
             finally
             {
-                if (logger.IsEnabled(LogLevel.Information) && Route(context) is { } route)
+                if (Route(context) is { } route)
                 {
                     int status = failed && !context.Response.HasStarted ? StatusCodes.Status500InternalServerError : context.Response.StatusCode;
-                    logger.RequestCompleted(
-                        context.Request.Method,
-                        route,
-                        status,
-                        Stopwatch.GetElapsedTime(started).TotalMilliseconds,
-                        Activity.Current?.TraceId.ToHexString() ?? context.TraceIdentifier);
+                    (string outcome, string? kind) = RequestOutcome.Read(context, status);
+
+                    // On the request's own span (the hosting layer ends it after this middleware):
+                    // the redactor lets these two through.
+                    Activity? request = context.Features.Get<IHttpActivityFeature>()?.Activity;
+                    request?.SetTag(RequestOutcome.OutcomeTag, outcome);
+                    if (kind is not null)
+                    {
+                        request?.SetTag(RequestOutcome.MeetingKindTag, kind);
+                    }
+
+                    metrics.RequestCompleted(route, outcome);
+                    if (logger.IsEnabled(LogLevel.Information))
+                    {
+                        logger.RequestCompleted(
+                            context.Request.Method,
+                            route,
+                            status,
+                            outcome,
+                            Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                            request?.TraceId.ToHexString() ?? Activity.Current?.TraceId.ToHexString() ?? context.TraceIdentifier);
+                    }
                 }
             }
         });

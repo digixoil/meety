@@ -137,6 +137,13 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
             failures.Add("Meety:Scheduling:MaxHours must be between 1 and 168.");
         }
 
+        string profile = options.Observability.Profile?.Trim() ?? string.Empty;
+        if (!string.Equals(profile, ObservabilityOptions.Standard, StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(profile, ObservabilityOptions.Diagnostic, StringComparison.OrdinalIgnoreCase))
+        {
+            failures.Add("Meety:Observability:Profile must be Standard or Diagnostic.");
+        }
+
         if (options.Integration.LaunchMinutes is < 1 or > 1440)
         {
             failures.Add("Meety:Integration:LaunchMinutes must be between 1 and 1440.");

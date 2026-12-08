@@ -17,6 +17,7 @@ namespace Meety.IntegrationTests;
 
 /// <summary>Telemetry export: off without an endpoint; with one, what an exporter receives is
 /// useful and holds no names, keys, links, launch options, tokens, cookies or secrets.</summary>
+[Collection(TelemetryRunsAlone.Name)]
 public sealed class TelemetryTests
 {
     /// <summary>Nothing listens there: the OTLP exporter fails in the background.</summary>
@@ -149,8 +150,8 @@ public sealed class TelemetryTests
         string[] records = [.. factory.Logs.Records];
 
         // One completion line per request to the server's endpoints, by route template.
-        Assert.Contains(records, record => record.StartsWith($"{RequestLogging.Category}|1005|POST /api/conferences/{{key}}/join answered 200", StringComparison.Ordinal));
-        Assert.Contains(records, record => record.StartsWith($"{RequestLogging.Category}|1005|POST /integration/v1/meetings answered 401", StringComparison.Ordinal));
+        Assert.Contains(records, record => record.StartsWith($"{RequestLogging.Category}|1005|POST /api/conferences/{{key}}/join answered 200 ok", StringComparison.Ordinal));
+        Assert.Contains(records, record => record.StartsWith($"{RequestLogging.Category}|1005|POST /integration/v1/meetings answered 401 api_key_invalid", StringComparison.Ordinal));
         Assert.DoesNotContain(records, record => record.StartsWith("Microsoft.AspNetCore.Hosting.Diagnostics|", StringComparison.Ordinal));
         Assert.DoesNotContain(records, record => record.Contains("/health", StringComparison.Ordinal));
 

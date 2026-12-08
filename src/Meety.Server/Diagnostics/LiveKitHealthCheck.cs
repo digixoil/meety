@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Net.Http.Headers;
 using System.Text;
 using Meety.Server.Hosting;
@@ -12,9 +13,11 @@ namespace Meety.Server.Diagnostics;
 /// address or a proxy in between shows as not ready instead of only failing meetings. It proves
 /// neither media nor TURN. Results are reused for <see cref="CacheFor"/>, so frequent probes (or a
 /// visitor calling the endpoint) cause at most one LiveKit call per interval. Bounded by the client
-/// timeout; the result never contains URLs or credentials.</summary>
-public sealed class LiveKitHealthCheck(IHttpClientFactory httpClientFactory, LiveKitAccessTokens tokens, IOptions<MeetyOptions> options, TimeProvider time)
-    : IHealthCheck, IDisposable
+/// timeout; the result never contains URLs or credentials.
+/// <para>Changes are logged once (lost, with the reason; back), not on every probe, and the last
+/// result is the metric <c>meety.livekit.ready</c> (1 ready, 0 not; absent before the first check).
+/// Probe requests stay out of traces, so these are where readiness shows.</para></summary>
+public sealed class LiveKitHealthCheck : IHealthCheck, IDisposable
 {
     public const string HttpClientName = "livekit-health";
 
@@ -24,7 +27,28 @@ public sealed class LiveKitHealthCheck(IHttpClientFactory httpClientFactory, Liv
     private const string ProbeBody = """{"names":["meety-readiness-probe"]}""";
 
     private readonly SemaphoreSlim _single = new(1, 1);
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly LiveKitAccessTokens _tokens;
+    private readonly IOptions<MeetyOptions> _options;
+    private readonly TimeProvider _time;
+    private readonly ILogger<LiveKitHealthCheck> _logger;
     private (HealthCheckResult Result, DateTimeOffset At)? _last;
+
+    public LiveKitHealthCheck(
+        IHttpClientFactory httpClientFactory, LiveKitAccessTokens tokens, IOptions<MeetyOptions> options, TimeProvider time,
+        IMeterFactory meters, ILogger<LiveKitHealthCheck> logger)
+    {
+        ArgumentNullException.ThrowIfNull(meters);
+        _httpClientFactory = httpClientFactory;
+        _tokens = tokens;
+        _options = options;
+        _time = time;
+        _logger = logger;
+        meters.Create(MeetyMetrics.MeterName).CreateObservableGauge(
+            "meety.livekit.ready",
+            () => _last is { } last ? [new Measurement<int>(last.Result.Status == HealthStatus.Healthy ? 1 : 0)] : Array.Empty<Measurement<int>>(),
+            description: "Whether LiveKit's room API accepted Meety's credentials at the last readiness check (1) or not (0).");
+    }
 
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
@@ -42,7 +66,20 @@ public sealed class LiveKitHealthCheck(IHttpClientFactory httpClientFactory, Liv
             }
 
             HealthCheckResult result = await ProbeAsync(cancellationToken).ConfigureAwait(false);
-            _last = (result, time.GetUtcNow());
+            HealthStatus? before = _last?.Result.Status;
+            _last = (result, _time.GetUtcNow());
+            if (before != result.Status)
+            {
+                if (result.Status == HealthStatus.Healthy)
+                {
+                    _logger.LiveKitReady();
+                }
+                else
+                {
+                    _logger.LiveKitNotReady(result.Description ?? "unknown");
+                }
+            }
+
             return result;
         }
         finally
@@ -54,17 +91,17 @@ public sealed class LiveKitHealthCheck(IHttpClientFactory httpClientFactory, Liv
     public void Dispose() => _single.Dispose();
 
     private HealthCheckResult? CachedResultIfFresh() =>
-        _last is { } last && time.GetUtcNow() - last.At < CacheFor ? last.Result : null;
+        _last is { } last && _time.GetUtcNow() - last.At < CacheFor ? last.Result : null;
 
     private async Task<HealthCheckResult> ProbeAsync(CancellationToken cancellationToken)
     {
-        HttpClient client = httpClientFactory.CreateClient(HttpClientName);
-        Uri uri = new(new Uri(options.Value.LiveKit.ApiUrl), "/twirp/livekit.RoomService/ListRooms");
+        HttpClient client = _httpClientFactory.CreateClient(HttpClientName);
+        Uri uri = new(new Uri(_options.Value.LiveKit.ApiUrl), "/twirp/livekit.RoomService/ListRooms");
         using HttpRequestMessage request = new(HttpMethod.Post, uri)
         {
             Content = new StringContent(ProbeBody, Encoding.UTF8, "application/json"),
         };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.CreateAdminToken());
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.CreateAdminToken());
         try
         {
             using HttpResponseMessage response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);

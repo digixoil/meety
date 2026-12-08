@@ -27,6 +27,25 @@ public sealed class MeetyOptionsValidatorTests
     [Fact]
     public void Validate_CompleteSettings_Succeeds() => Assert.True(Validate(Valid()).Succeeded);
 
+    [Theory]
+    [InlineData("Standard", true)]
+    [InlineData(" diagnostic ", true)]
+    [InlineData("Verbose", false)]
+    [InlineData("", false)]
+    public void Validate_ObservabilityProfile_IsStandardOrDiagnostic(string profile, bool valid)
+    {
+        MeetyOptions options = Valid();
+        options.Observability.Profile = profile;
+
+        ValidateOptionsResult result = Validate(options);
+
+        Assert.Equal(valid, result.Succeeded);
+        if (!valid)
+        {
+            Assert.Contains("Meety:Observability:Profile", result.FailureMessage, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void Validate_EmptySettings_NamesEveryRequiredKey()
     {

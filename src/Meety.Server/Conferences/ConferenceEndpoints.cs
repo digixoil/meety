@@ -64,7 +64,7 @@ public static class ConferenceEndpoints
     }
 
     internal static async Task<Results<Ok<ConferenceResponse>, ProblemHttpResult>> GetAsync(
-        string key, string? launch, ILiveKitRooms rooms, TestMeeting testMeeting, ScheduledMeetings scheduled, LaunchLinks launchLinks,
+        string key, string? launch, HttpContext context, ILiveKitRooms rooms, TestMeeting testMeeting, ScheduledMeetings scheduled, LaunchLinks launchLinks,
         TimeProvider time, IOptions<MeetyOptions> options, CancellationToken cancellationToken)
     {
         // The answer's url is always the plain link (what visitors copy and pass on); genuine launch
@@ -79,6 +79,7 @@ public static class ConferenceEndpoints
 
             // A genuine link always has an answer, running or not: the page shows its times and
             // state. Looking creates nothing.
+            RequestOutcome.SetMeetingKind(context, MeetingKind.Scheduled);
             try
             {
                 bool running = await rooms.RoomExistsAsync(meeting.RoomName, cancellationToken).ConfigureAwait(false);
@@ -95,8 +96,11 @@ public static class ConferenceEndpoints
         // preview, a reload) creates nothing.
         if (testMeeting.Is(key))
         {
+            RequestOutcome.SetMeetingKind(context, MeetingKind.Test);
             return TypedResults.Ok(new ConferenceResponse(key, ConferenceOperations.InvitationUrl(options.Value, key), TestMeeting: true, Launch: launchOptions));
         }
+
+        RequestOutcome.SetMeetingKind(context, MeetingKind.Instant);
 
         try
         {
@@ -113,7 +117,7 @@ public static class ConferenceEndpoints
     internal static async Task<Results<Ok<JoinResponse>, ProblemHttpResult>> JoinAsync(
         string key, HttpContext context, VisitorIdentity identity, ILiveKitRooms rooms, LiveKitAccessTokens tokens,
         TestMeeting testMeeting, ScheduledMeetings scheduled, TimeProvider time, RoomCreationCoordinator creator,
-        IOptions<MeetyOptions> options, MeetyMetrics metrics, ILoggerFactory loggers, CancellationToken cancellationToken)
+        IOptions<MeetyOptions> options, MeetyMetrics metrics, SessionCorrelation correlation, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         // An invitation key names an "r_" room; only a genuine scheduled link names an "s_" room.
         ScheduledMeeting? meeting = null;
@@ -134,10 +138,18 @@ public static class ConferenceEndpoints
         }
 
         ILogger logger = loggers.CreateLogger(typeof(ConferenceEndpoints));
+        MeetingKind kind = meeting is not null ? MeetingKind.Scheduled : testMeeting.Is(key) ? MeetingKind.Test : MeetingKind.Instant;
+        RequestOutcome.SetMeetingKind(context, kind);
+        string kindName = RequestOutcome.MeetingKindName(kind);
         string room = meeting?.RoomName ?? RoomName.For(key);
         try
         {
             RoomOccupancy? occupancy = await rooms.GetOccupancyAsync(room, cancellationToken).ConfigureAwait(false);
+            if (occupancy is null)
+            {
+                logger.JoinRoomMissing(kindName);
+            }
+
             if (occupancy is null && (testMeeting.Is(key) || meeting is not null))
             {
                 ProblemHttpResult? notStarted = meeting is null
@@ -156,6 +168,8 @@ public static class ConferenceEndpoints
                 return ConferenceProblems.NotFound();
             }
 
+            logger.JoinOccupancy(kindName, occupancy.Participants, occupancy.MaxParticipants);
+
             // LiveKit enforces the limit at connect time but tells the browser only that the
             // connection failed; checking here gives a clear answer (simultaneous joins still race).
             if (occupancy.IsFull)
@@ -172,8 +186,11 @@ public static class ConferenceEndpoints
         string participantId = Guid.NewGuid().ToString("D");
         string token = tokens.CreateJoinToken(room, participantId, displayName);
         logger.JoinTokenIssued();
-        metrics.Joined(meeting is not null ? MeetingKind.Scheduled : testMeeting.Is(key) ? MeetingKind.Test : MeetingKind.Instant);
-        return TypedResults.Ok(new JoinResponse(options.Value.LiveKit.PublicUrl, token, participantId, displayName));
+        metrics.Joined(kind);
+
+        // Diagnostic profile: the browser's reports and LiveKit's events for this participant join this trace.
+        correlation.RememberParticipant(participantId, context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpActivityFeature>()?.Activity);
+        return TypedResults.Ok(new JoinResponse(options.Value.LiveKit.PublicUrl, token, participantId, displayName, correlation.Enabled));
     }
 
     /// <summary>The test meeting has ended (or never ran): start it again, as a new meeting would be

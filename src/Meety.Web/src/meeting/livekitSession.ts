@@ -1,4 +1,5 @@
 import {
+  type ConnectionQuality,
   ConnectionState,
   type DisconnectReason,
   type LocalTrack,
@@ -6,10 +7,19 @@ import {
   RoomEvent,
   Track,
   TrackEvent,
+  type Participant,
   type TrackPublication,
 } from 'livekit-client';
 import { captureCamera, captureTracks, facingOf, listCameras, type CameraTarget } from './capture';
+import {
+  createDiagnostics,
+  deviceFailure,
+  type DiagnosticEvent,
+  type MeetingDiagnostics,
+  noDiagnostics,
+} from './diagnostics';
 import { connectFailure, disconnectReason } from './endReasons';
+import { type PacketCounters, summarizeStats } from './mediaStats';
 import { hasLiveTrack, keepUnchanged, toParticipantView } from './participantProjection';
 import {
   cameraSwitchMode,
@@ -76,10 +86,23 @@ export class LiveKitMeetingSession implements MeetingSession {
   private listing = 0;
   private readonly join: JoinParameters;
   private readonly devicesOnJoin: DeviceChoice;
+  /** Reports what happens here to the server when it asks for it (see diagnostics.ts). */
+  private readonly diagnostics: MeetingDiagnostics;
+  /** Since when, and how far, the connection is being restored (null: it is not). */
+  private reconnecting: { since: number; scope: 'signal' | 'full' } | null = null;
+  private statsTimer: ReturnType<typeof setInterval> | undefined;
+  private statsCounters: PacketCounters | null = null;
+  private endReported = false;
 
-  constructor(join: JoinParameters, devicesOnJoin: DeviceChoice = noDevices) {
+  constructor(
+    join: JoinParameters,
+    devicesOnJoin: DeviceChoice = noDevices,
+    diagnostics?: MeetingDiagnostics,
+  ) {
     this.join = join;
     this.devicesOnJoin = devicesOnJoin;
+    this.diagnostics =
+      diagnostics ?? (join.diagnostics ? createDiagnostics(join.participantId) : noDiagnostics);
     const update = () => this.refreshSnapshot();
     this.room
       .on(RoomEvent.ConnectionStateChanged, update)
@@ -105,6 +128,22 @@ export class LiveKitMeetingSession implements MeetingSession {
       })
       // The SDK lists devices itself on a device change; cameras are re-listed only while on.
       .on(RoomEvent.MediaDevicesChanged, () => void this.updateCameras())
+      .on(RoomEvent.SignalReconnecting, () => this.noteReconnecting('signal'))
+      .on(RoomEvent.Reconnecting, () => this.noteReconnecting('full'))
+      .on(RoomEvent.Reconnected, () => this.noteReconnected())
+      .on(RoomEvent.ConnectionQualityChanged, (quality: ConnectionQuality, who: Participant) => {
+        if (who === this.room.localParticipant) {
+          this.report({ name: 'connection.quality', attributes: { quality } });
+        }
+      })
+      .on(RoomEvent.ParticipantConnected, () => this.reportParticipants())
+      .on(RoomEvent.ParticipantDisconnected, () => this.reportParticipants())
+      .on(RoomEvent.AudioPlaybackStatusChanged, () =>
+        this.report({
+          name: 'audio.playback',
+          outcome: this.room.canPlaybackAudio ? 'started' : 'blocked',
+        }),
+      )
       .on(RoomEvent.Disconnected, (reason?: DisconnectReason) => this.handleDisconnected(reason));
   }
 
@@ -120,22 +159,37 @@ export class LiveKitMeetingSession implements MeetingSession {
   async connect(): Promise<void> {
     // Single-use: a session that has left or ended never connects again (a rejoin gets a new one).
     if (this.closed) return;
+    const started = performance.now();
     try {
       // Connect only: no audio or video is captured here.
       await this.room.connect(this.join.serverUrl, this.join.accessToken, { autoSubscribe: true });
     } catch (error) {
       // A failed connection ends the session for good. When it failed because the visitor left
       // meanwhile, leaving is the reason, not the failure.
-      if (!this.closed) this.endSession(connectFailure(error));
+      const reason = connectFailure(error);
+      this.report({
+        name: 'session.connect',
+        outcome: this.closed ? 'cancelled' : 'failed',
+        durationMs: performance.now() - started,
+        attributes: { failure: reason === 'full' || reason === 'ended' ? reason : 'failed' },
+      });
+      if (!this.closed) this.endSession(reason);
       this.closed = true;
       return;
     }
+    this.report({
+      name: 'session.connect',
+      outcome: this.closed ? 'cancelled' : 'ok',
+      durationMs: performance.now() - started,
+    });
     if (this.closed) {
       // Left while connecting, and the connection completed anyway: close it again.
       await this.room.disconnect(true).catch(() => undefined);
       return;
     }
     document.addEventListener('visibilitychange', this.onVisibility);
+    this.startStats();
+    this.reportParticipants();
     this.refreshSnapshot();
     // Devices switched on before joining start now, after the connection exists.
     if (this.devicesOnJoin.microphone || this.devicesOnJoin.camera) {
@@ -185,6 +239,8 @@ export class LiveKitMeetingSession implements MeetingSession {
       this.canPublish() && this.generations.camera === generation && this.ownsTrack(track);
     this.switching = true;
     this.updateSnapshot({ busy: true, deviceError: null });
+    const switchStarted = performance.now();
+    let switchOutcome = 'ok';
     try {
       // Phones open one camera at a time: the current one stops first, and its light goes off.
       // A track stopped by the page fires no "ended", so this is not taken for a lost device.
@@ -193,6 +249,7 @@ export class LiveKitMeetingSession implements MeetingSession {
         await this.replaceCamera(track, target, current);
       } catch (error) {
         if (!current()) {
+          switchOutcome = 'stale';
           await this.dropStaleCamera(track);
           return;
         }
@@ -200,15 +257,23 @@ export class LiveKitMeetingSession implements MeetingSession {
         try {
           if (!previousId) throw error;
           await this.replaceCamera(track, { deviceId: previousId }, current);
+          switchOutcome = 'restored';
           this.updateSnapshot({
             deviceError: 'That camera could not be started.',
           });
         } catch (restoreError) {
+          switchOutcome = 'failed';
           await this.releaseTracks(track);
           this.updateSnapshot({ deviceError: describeDeviceError(restoreError, 'camera') });
         }
       }
+      if (switchOutcome === 'ok' && !current()) switchOutcome = 'stale';
     } finally {
+      this.report({
+        name: 'camera.switch',
+        outcome: switchOutcome,
+        durationMs: performance.now() - switchStarted,
+      });
       this.switching = false;
       this.updateSnapshot({ busy: false });
       this.refreshSnapshot();
@@ -224,6 +289,8 @@ export class LiveKitMeetingSession implements MeetingSession {
     this.updateSnapshot({ busy: true, deviceError: null });
     const generation = this.generations.screen;
     const current = () => this.canPublish() && this.generations.screen === generation;
+    const shareStarted = performance.now();
+    let shareOutcome = 'stale';
     // Tracks acquired but not (yet) owned by a publication; released unless all are published.
     let pending: LocalTrack[] = [];
     try {
@@ -247,11 +314,23 @@ export class LiveKitMeetingSession implements MeetingSession {
           await this.releaseTracks(...published);
           throw error;
         }
-        if (current() && published.length === pending.length) pending = [];
+        if (current() && published.length === pending.length) {
+          pending = [];
+          shareOutcome = 'ok';
+        }
       }
     } catch (error) {
+      // Closing the browser's picker is not a failure: the visitor changed their mind.
+      const failure = deviceFailure(error);
+      shareOutcome = failure === 'denied' ? 'cancelled' : failure;
       if (!this.closed) this.updateSnapshot({ deviceError: describeDeviceError(error, 'screen') });
     } finally {
+      this.report({
+        name: 'device.start',
+        outcome: shareOutcome,
+        durationMs: performance.now() - shareStarted,
+        attributes: { device: 'screen' },
+      });
       await this.releaseTracks(...pending);
       this.updateSnapshot({ busy: false });
       this.refreshSnapshot();
@@ -285,6 +364,8 @@ export class LiveKitMeetingSession implements MeetingSession {
     const deviceOf = (track: LocalTrack): Device =>
       track.kind === Track.Kind.Audio ? 'microphone' : 'camera';
     const errors: string[] = [];
+    const devicesStarted = performance.now();
+    const failures: Partial<Record<Device, string>> = {};
     // Acquired but not owned by a publication: released in finally unless publishing succeeds
     // while the session is still live (a late permission answer after leaving is discarded).
     let pending: LocalTrack[] = [];
@@ -304,6 +385,7 @@ export class LiveKitMeetingSession implements MeetingSession {
               })),
             );
           } catch (single) {
+            failures[device] = deviceFailure(single);
             errors.push(describeDeviceError(single, device) ?? '');
           }
         }
@@ -319,14 +401,29 @@ export class LiveKitMeetingSession implements MeetingSession {
           });
           published.push(track);
         } catch (error) {
+          failures[device] = deviceFailure(error);
           errors.push(describeDeviceError(error, device) ?? '');
         }
       }
       // Kept only when still wanted; anything stale (left, or turned off meanwhile) is released.
       pending = pending.filter((track) => !(published.includes(track) && current(deviceOf(track))));
     } catch (error) {
-      errors.push(describeDeviceError(error, request.microphone ? 'microphone' : 'camera') ?? '');
+      const device = request.microphone ? 'microphone' : 'camera';
+      failures[device] = deviceFailure(error);
+      errors.push(describeDeviceError(error, device) ?? '');
     } finally {
+      for (const device of ['microphone', 'camera'] as const) {
+        if (!request[device]) continue;
+        const running = !!this.localTrackFor(
+          device === 'microphone' ? Track.Source.Microphone : Track.Source.Camera,
+        );
+        this.report({
+          name: 'device.start',
+          outcome: failures[device] ?? (running && current(device) ? 'ok' : 'stale'),
+          durationMs: performance.now() - devicesStarted,
+          attributes: { device },
+        });
+      }
       await this.releaseTracks(...pending);
       const message = errors.filter(Boolean).join(' ');
       this.updateSnapshot({
@@ -342,6 +439,7 @@ export class LiveKitMeetingSession implements MeetingSession {
    * access was withdrawn. It is turned off with a message, never restarted on another device. */
   private async handleDeviceLost(track: LocalTrack, device: Device) {
     if (this.closed || !this.ownsTrack(track)) return;
+    this.report({ name: 'device.lost', attributes: { device } });
     await this.releaseTracks(track);
     if (!this.closed) this.updateSnapshot({ deviceError: deviceStoppedMessage(device) });
   }
@@ -481,8 +579,10 @@ export class LiveKitMeetingSession implements MeetingSession {
       this.refreshSnapshot();
       try {
         await track.mute();
+        this.report({ name: 'camera.background', outcome: 'paused' });
       } catch {
         // The picture is disabled anyway; the others may see it black until the return.
+        this.report({ name: 'camera.background', outcome: 'failed' });
       }
       if (!current()) this.pausedTrack = null;
       this.refreshSnapshot();
@@ -496,6 +596,7 @@ export class LiveKitMeetingSession implements MeetingSession {
       } catch {
         resumed = !track.isMuted;
       }
+      this.report({ name: 'camera.background', outcome: resumed ? 'resumed' : 'failed' });
       if (current() && !resumed) {
         // Still paused for the others while the button would say "on": turned off with a message
         // instead (not retried, so a failing camera cannot loop). Turning it on starts it afresh.
@@ -518,6 +619,61 @@ export class LiveKitMeetingSession implements MeetingSession {
     this.pauseTimer = undefined;
     this.backgroundPause = false;
     this.pausedTrack = null;
+  }
+
+  private report(event: DiagnosticEvent) {
+    this.diagnostics.record(event);
+  }
+
+  private reportParticipants() {
+    this.report({
+      name: 'participants.changed',
+      attributes: { participants: this.room.remoteParticipants.size + 1 },
+    });
+  }
+
+  /** The SDK first restores the signal connection; when media fails too, it restores it all. */
+  private noteReconnecting(scope: 'signal' | 'full') {
+    this.reconnecting = { since: this.reconnecting?.since ?? performance.now(), scope };
+    this.report({ name: 'session.reconnecting', attributes: { scope } });
+  }
+
+  private noteReconnected() {
+    const reconnecting = this.reconnecting;
+    this.reconnecting = null;
+    this.report({
+      name: 'session.reconnected',
+      durationMs: reconnecting ? performance.now() - reconnecting.since : undefined,
+      attributes: { scope: reconnecting?.scope ?? 'signal' },
+    });
+  }
+
+  /** Media statistics every few seconds while connected, when diagnostics are on. */
+  private startStats() {
+    if (this.diagnostics === noDiagnostics || this.statsTimer !== undefined) return;
+    this.statsTimer = setInterval(() => void this.sampleStats(), statsIntervalMs);
+  }
+
+  private async sampleStats() {
+    if (this.closed || this.room.state !== ConnectionState.Connected) return;
+    const tracks = [
+      ...this.room.localParticipant.trackPublications.values(),
+      ...[...this.room.remoteParticipants.values()].flatMap((remote) => [
+        ...remote.trackPublications.values(),
+      ]),
+    ].flatMap((publication) => (publication.track ? [publication.track] : []));
+    const reports = await Promise.all(
+      tracks.map((track) => track.getRTCStatsReport().catch(() => undefined)),
+    );
+    const present = reports.flatMap((report) => (report ? [report.values()] : []));
+    if (present.length === 0 || this.closed) return;
+    const { sample, counters } = summarizeStats(present, this.statsCounters);
+    this.statsCounters = counters;
+    const attributes: Record<string, string | number> = {};
+    for (const [key, value] of Object.entries(sample)) {
+      if (value !== undefined) attributes[key] = value;
+    }
+    this.report({ name: 'media.stats', attributes });
   }
 
   private localTrackFor(source: Track.Source): LocalTrack | undefined {
@@ -549,10 +705,13 @@ export class LiveKitMeetingSession implements MeetingSession {
   private async stopSources(...sources: Track.Source[]) {
     for (const source of sources) this.generations[groupOf(source)]++;
     if (sources.includes(Track.Source.Camera)) this.pausedTrack = null;
-    const tracks = [...this.room.localParticipant.trackPublications.values()]
-      .filter((publication) => sources.includes(publication.source) && publication.track)
-      .map((publication) => publication.track as LocalTrack);
-    await this.releaseTracks(...tracks);
+    const publications = [...this.room.localParticipant.trackPublications.values()].filter(
+      (publication) => sources.includes(publication.source) && publication.track,
+    );
+    for (const device of new Set(publications.map((publication) => groupOf(publication.source)))) {
+      this.report({ name: 'device.stop', attributes: { device } });
+    }
+    await this.releaseTracks(...publications.map((publication) => publication.track as LocalTrack));
   }
 
   /** Unpublishes (when published) and stops each track; failures are swallowed so every track
@@ -581,6 +740,17 @@ export class LiveKitMeetingSession implements MeetingSession {
   private endSession(reason: EndReason) {
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.clearPause();
+    clearInterval(this.statsTimer);
+    this.statsTimer = undefined;
+    if (!this.endReported) {
+      // The first reason only, as the view shows it; then the last report goes out.
+      this.endReported = true;
+      this.report({
+        name: 'session.disconnected',
+        attributes: { reason: (this.state.endReason ?? reason).replace('-', '_') },
+      });
+      this.diagnostics.close();
+    }
     this.updateSnapshot({ status: 'disconnected', endReason: this.state.endReason ?? reason });
   }
 
@@ -639,6 +809,9 @@ function isMobileBrowser(): boolean {
   const data = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData;
   return data?.mobile ?? /Tablet|iPad|Mobile|Android|BlackBerry/u.test(navigator.userAgent);
 }
+
+/** How often media statistics are sampled while diagnostics are on. */
+const statsIntervalMs = 10_000;
 
 /** The SDK disables the own camera's picture after this long in the background (phones). */
 const backgroundPauseMs = 5000;

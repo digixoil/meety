@@ -1291,3 +1291,127 @@ describe('snapshot notifications', () => {
     expect(bobAfter?.isSpeaking).toBe(true);
   });
 });
+
+describe('LiveKitMeetingSession diagnostics', () => {
+  function recording() {
+    const events: { name: string; outcome?: string; durationMs?: number; attributes?: object }[] =
+      [];
+    const close = vi.fn();
+    return {
+      events,
+      diagnostics: { record: (event: (typeof events)[0]) => events.push(event), close },
+    };
+  }
+
+  async function diagnosedSession() {
+    const { events, diagnostics } = recording();
+    const session = new LiveKitMeetingSession(
+      {
+        serverUrl: 'wss://rtc.example',
+        accessToken: 'token',
+        participantId: 'me',
+        displayName: 'Me',
+      },
+      undefined,
+      diagnostics,
+    );
+    await session.connect();
+    return { session, room: fake.FakeRoom.last, events, diagnostics };
+  }
+
+  it('reports connecting, the room size and how a reconnection went', async () => {
+    const { room, events } = await diagnosedSession();
+
+    room.emit('signalReconnecting');
+    room.emit('reconnecting');
+    room.emit('reconnected');
+
+    expect(events.map((event) => event.name)).toEqual([
+      'session.connect',
+      'participants.changed',
+      'session.reconnecting',
+      'session.reconnecting',
+      'session.reconnected',
+    ]);
+    expect(events[0]).toMatchObject({ outcome: 'ok', durationMs: expect.any(Number) });
+    expect(events[1]?.attributes).toEqual({ participants: 1 });
+    expect(events[4]).toMatchObject({
+      attributes: { scope: 'full' },
+      durationMs: expect.any(Number),
+    });
+  });
+
+  it('reports a failed connection with its kind only', async () => {
+    const { events, diagnostics } = recording();
+    const session = new LiveKitMeetingSession(
+      {
+        serverUrl: 'wss://rtc.example',
+        accessToken: 'token',
+        participantId: 'me',
+        displayName: 'Me',
+      },
+      undefined,
+      diagnostics,
+    );
+    fake.FakeRoom.last.connect.mockRejectedValueOnce(
+      new Error('room is full at wss://rtc.example'),
+    );
+
+    await session.connect();
+
+    expect(events[0]).toMatchObject({
+      name: 'session.connect',
+      outcome: 'failed',
+      attributes: { failure: 'full' },
+    });
+    expect(JSON.stringify(events)).not.toContain('rtc.example');
+    expect(diagnostics.close).toHaveBeenCalledOnce();
+  });
+
+  it('reports why a device did not start, and when it is turned off', async () => {
+    const { session, events } = await diagnosedSession();
+    fake.captureTracks.mockRejectedValueOnce(permissionDenied());
+    await session.setMicrophone(true);
+    fake.captureTracks.mockResolvedValueOnce([new fake.FakeTrack('camera')]);
+    await session.setCamera(true);
+    await session.setCamera(false);
+
+    expect(events.filter((event) => event.name.startsWith('device.'))).toEqual([
+      expect.objectContaining({
+        name: 'device.start',
+        outcome: 'denied',
+        attributes: { device: 'microphone' },
+      }),
+      expect.objectContaining({
+        name: 'device.start',
+        outcome: 'ok',
+        attributes: { device: 'camera' },
+      }),
+      { name: 'device.stop', attributes: { device: 'camera' } },
+    ]);
+  });
+
+  it('reports only the own connection quality', async () => {
+    const { room, events } = await diagnosedSession();
+
+    room.emit('connectionQualityChanged', 'poor', { identity: 'someone else' });
+    room.emit('connectionQualityChanged', 'poor', room.localParticipant);
+
+    expect(events.filter((event) => event.name === 'connection.quality')).toEqual([
+      { name: 'connection.quality', attributes: { quality: 'poor' } },
+    ]);
+  });
+
+  it('reports the end once, with the reason the view shows, and sends what is left', async () => {
+    const { session, room, events, diagnostics } = await diagnosedSession();
+
+    room.state = 'disconnected';
+    room.emit('disconnected', DisconnectReason.SIGNAL_CLOSE);
+    await session.leave();
+
+    expect(events.filter((event) => event.name === 'session.disconnected')).toEqual([
+      { name: 'session.disconnected', attributes: { reason: 'connection_lost' } },
+    ]);
+    expect(diagnostics.close).toHaveBeenCalledOnce();
+  });
+});
