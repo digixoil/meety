@@ -18,6 +18,7 @@ public sealed class RoomCreationCoordinatorTests
     [Theory]
     [InlineData(LiveKitFailure.Unreachable)]
     [InlineData(LiveKitFailure.InvalidResponse)]
+    [InlineData(LiveKitFailure.ServerError)]
     public async Task LostAnswer_RoomFound_CountsAsCreated_WithoutCreatingAgain(LiveKitFailure failure)
     {
         ScriptedRooms rooms = new() { CreateFailure = failure, CommitDespiteFailure = true };

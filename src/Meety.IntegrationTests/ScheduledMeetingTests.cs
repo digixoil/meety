@@ -178,6 +178,21 @@ public sealed class ScheduledMeetingTests
         Assert.Equal(field, (await BodyAsync(response)).GetProperty("field").GetString());
     }
 
+    [Theory]
+    [InlineData("0001-01-01T00:00:00Z", "0001-01-01T01:00:00Z")]
+    [InlineData("0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z")]
+    [InlineData("9999-12-31T22:00:00Z", "9999-12-31T23:59:59Z")]
+    public async Task Plan_ExtremeTimes_Answer400(string startsAt, string endsAt)
+    {
+        using MeetyFactory factory = Factory();
+        using HttpClient client = factory.CreateBrowserClient();
+
+        using HttpResponseMessage response = await client.PostAsJsonAsync(new Uri("/api/scheduled-meetings", UriKind.Relative), new { startsAt, endsAt }, Ct);
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, "urn:meety:invalid-schedule");
+        Assert.Equal("endsAt", (await BodyAsync(response)).GetProperty("field").GetString());
+    }
+
     [Fact]
     public async Task Plan_EndBeforeStart_OrNoBody_Answers400()
     {

@@ -7,14 +7,19 @@ using Microsoft.Extensions.Options;
 namespace Meety.Server.Media;
 
 /// <summary>Why a LiveKit call failed. Only <see cref="Refused"/> proves that nothing happened;
-/// after the others a room creation may still have taken effect.</summary>
+/// after the others a room creation may still have taken effect, so the caller looks again.</summary>
 public enum LiveKitFailure
 {
     /// <summary>No answer: connection failed or broke, or the call timed out.</summary>
     Unreachable,
 
-    /// <summary>Answered with an error status (including a rejected token or a redirect).</summary>
+    /// <summary>Answered with a client error or a redirect (including a rejected token): the call was
+    /// not carried out.</summary>
     Refused,
+
+    /// <summary>Answered with a server error (5xx) or a request timeout (408), for example from a proxy
+    /// in front of LiveKit: the call may have been carried out before the answer was lost.</summary>
+    ServerError,
 
     /// <summary>Answered with success but a body that is not what the pinned LiveKit sends.</summary>
     InvalidResponse,
@@ -156,7 +161,8 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
                 logger.LiveKitCallFailed(method, status);
             }
 
-            throw new LiveKitUnavailableException(LiveKitFailure.Refused, $"LiveKit {method} returned {status}");
+            LiveKitFailure failure = status is >= 500 or 408 ? LiveKitFailure.ServerError : LiveKitFailure.Refused;
+            throw new LiveKitUnavailableException(failure, $"LiveKit {method} returned {status}");
         }
 
         return response;

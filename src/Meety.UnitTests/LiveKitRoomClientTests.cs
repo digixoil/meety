@@ -104,15 +104,19 @@ public sealed class LiveKitRoomClientTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.Unauthorized)]
-    [InlineData(HttpStatusCode.Found)]
-    [InlineData(HttpStatusCode.InternalServerError)]
-    public async Task ErrorStatuses_AreRefusals(HttpStatusCode status)
+    [InlineData(HttpStatusCode.Unauthorized, LiveKitFailure.Refused)]
+    [InlineData(HttpStatusCode.NotFound, LiveKitFailure.Refused)]
+    [InlineData(HttpStatusCode.Found, LiveKitFailure.Refused)]
+    [InlineData(HttpStatusCode.RequestTimeout, LiveKitFailure.ServerError)]
+    [InlineData(HttpStatusCode.InternalServerError, LiveKitFailure.ServerError)]
+    [InlineData(HttpStatusCode.BadGateway, LiveKitFailure.ServerError)]
+    [InlineData(HttpStatusCode.GatewayTimeout, LiveKitFailure.ServerError)]
+    public async Task ErrorStatuses_SayWhetherTheCallMayHaveTakenEffect(HttpStatusCode status, LiveKitFailure expected)
     {
         LiveKitUnavailableException error = await Assert.ThrowsAsync<LiveKitUnavailableException>(
             () => Client("{}", status: status).CreateRoomAsync("r", Ct));
 
-        Assert.Equal(LiveKitFailure.Refused, error.Failure);
+        Assert.Equal(expected, error.Failure);
     }
 
     [Fact]

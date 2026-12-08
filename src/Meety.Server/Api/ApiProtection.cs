@@ -103,15 +103,3 @@ public sealed class ApiProtectionMiddleware(RequestDelegate next, IOptions<Meety
         return string.Equals(request.Headers["Sec-Fetch-Site"], "same-origin", StringComparison.OrdinalIgnoreCase);
     }
 }
-
-/// <summary>Whether a request carries a body, by the server's view of the protocol: HTTP/1.1
-/// Content-Length or chunked, HTTP/2 and HTTP/3 data frames.</summary>
-public static class RequestBody
-{
-    public static bool CanHaveBody(HttpContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        return context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody
-            ?? (context.Request.ContentLength > 0 || context.Request.Headers.TransferEncoding.Count > 0);
-    }
-}

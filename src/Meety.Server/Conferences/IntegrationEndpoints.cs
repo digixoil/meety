@@ -1,6 +1,5 @@
 using Meety.Server.Api;
 using Meety.Server.Hosting;
-using Meety.Server.Media;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
 
@@ -80,16 +79,17 @@ public static class IntegrationEndpoints
     {
         if (!scheduled.Enabled)
         {
-            return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound);
+            return ConferenceProblems.FeatureOff();
         }
 
-        (ScheduleRequest? request, ProblemHttpResult? invalid) = await ConferenceEndpoints.ReadScheduleRequestAsync(context, cancellationToken).ConfigureAwait(false);
+        (ScheduleRequest? request, ProblemHttpResult? invalid) =
+            await RequestBody.ReadRequiredAsync<ScheduleRequest>(context, cancellationToken).ConfigureAwait(false);
         if (invalid is not null)
         {
             return invalid;
         }
 
-        return ConferenceEndpoints.Sign(scheduled, request!, time, options.Value, loggers.CreateLogger(typeof(IntegrationEndpoints)));
+        return ConferenceOperations.PlanScheduledMeeting(scheduled, request!, time, options.Value, loggers.CreateLogger(typeof(IntegrationEndpoints)));
     }
 
     // The start page's start without a display name or code: same key, same coordinator, same cap.
@@ -99,42 +99,25 @@ public static class IntegrationEndpoints
         HttpContext context, RoomCreationCoordinator creator, LaunchLinks launchLinks, IOptions<MeetyOptions> options,
         ILoggerFactory loggers, CancellationToken cancellationToken)
     {
-        // Optional body, read here (as for the browser's start): no body, an empty body and JSON null
-        // all mean "plain link". Read before anything is created, so a bad body creates nothing.
-        IntegrationMeetingRequest? request = null;
-        if (RequestBody.CanHaveBody(context))
+        // Optional body: no body, an empty body and JSON null all mean "plain link". Read before
+        // anything is created, so a bad body creates nothing.
+        (IntegrationMeetingRequest? request, ProblemHttpResult? invalid) =
+            await RequestBody.ReadOptionalAsync<IntegrationMeetingRequest>(context, cancellationToken).ConfigureAwait(false);
+        if (invalid is not null)
         {
-            try
-            {
-                request = await context.Request.ReadFromJsonAsync<IntegrationMeetingRequest>(cancellationToken).ConfigureAwait(false);
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                return ConferenceEndpoints.InvalidBody();
-            }
-            catch (BadHttpRequestException exception)
-            {
-                return TypedResults.Problem(statusCode: exception.StatusCode, title: exception.StatusCode == StatusCodes.Status413PayloadTooLarge
-                    ? "Request body too large" : "Invalid request body");
-            }
+            return invalid;
         }
 
-        LaunchOptions launch = new(request?.Camera == true, request?.Microphone == true, request?.JoinDirectly == true);
-        string key = InvitationKey.Create();
-        try
+        (string? key, ProblemHttpResult? notStarted) =
+            await ConferenceOperations.StartInstantMeetingAsync(creator, context, cancellationToken).ConfigureAwait(false);
+        if (notStarted is not null)
         {
-            if (ConferenceEndpoints.Refusal(await creator.CreateAsync(RoomName.For(key), onlyIfMissing: false, cancellationToken).ConfigureAwait(false), context) is { } refused)
-            {
-                return refused;
-            }
-        }
-        catch (LiveKitUnavailableException)
-        {
-            return ConferenceEndpoints.MediaUnavailable();
+            return notStarted;
         }
 
         loggers.CreateLogger(typeof(IntegrationEndpoints)).ConferenceCreated();
-        (string url, LaunchOptions? signed) = launchLinks.Sign(ConferenceEndpoints.InvitationUrl(options.Value, key), key, launch);
-        return TypedResults.Created($"/api/conferences/{key}", new ConferenceResponse(key, url, Launch: signed));
+        LaunchOptions launch = new(request?.Camera == true, request?.Microphone == true, request?.JoinDirectly == true);
+        (string url, LaunchOptions? signed) = launchLinks.Sign(ConferenceOperations.InvitationUrl(options.Value, key!), key!, launch);
+        return TypedResults.Created($"/api/conferences/{key}", new ConferenceResponse(key!, url, Launch: signed));
     }
 }

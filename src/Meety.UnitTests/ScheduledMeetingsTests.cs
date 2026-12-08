@@ -168,6 +168,20 @@ public sealed class ScheduledMeetingsTests
     }
 
     [Fact]
+    public void Plan_ExtremeTimes_NameTheField_WithoutThrowing()
+    {
+        ScheduledMeetings tokens = Create();
+
+        Assert.Null(tokens.Plan(DateTimeOffset.MinValue, DateTimeOffset.MinValue.AddHours(1), null, out SchedulePlanError? earliest));
+        Assert.Null(tokens.Plan(DateTimeOffset.MinValue, Now.AddHours(1), null, out SchedulePlanError? longAgo));
+        Assert.Null(tokens.Plan(DateTimeOffset.MaxValue.AddHours(-1), DateTimeOffset.MaxValue, null, out SchedulePlanError? latest));
+
+        Assert.Equal("endsAt", earliest!.Field);
+        Assert.Equal("endsAt", longAgo!.Field);
+        Assert.Equal("endsAt", latest!.Field);
+    }
+
+    [Fact]
     public void Plan_EveryResult_IsOrderedAndBounded()
     {
         ScheduledMeetings tokens = Create();

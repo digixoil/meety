@@ -138,16 +138,22 @@ public sealed class ScheduledMeetings(IOptions<MeetyOptions> options, TimeProvid
         DateTimeOffset now = time.GetUtcNow();
         DateTimeOffset starts = Floor(startsAt);
         DateTimeOffset ends = Floor(endsAt);
-        DateTimeOffset opens = opensAt is { } given ? Floor(given) : starts - DefaultEarlyOpening;
-
+        // The start and the end first: only a valid end (within MaxHours of the start, after now)
+        // proves the start lies far enough from DateTimeOffset.MinValue to derive the default opening.
         error = starts >= ends ? new SchedulePlanError("endsAt", "The end must be after the start.")
             : ends - starts > TimeSpan.FromHours(_limits.MaxHours) ? new SchedulePlanError("endsAt", $"A meeting can be planned for at most {_limits.MaxHours} hours.")
             : ends <= now ? new SchedulePlanError("endsAt", "The end has already passed.")
             : ends > now + TimeSpan.FromDays(_limits.MaxDaysAhead) ? new SchedulePlanError("endsAt", $"A meeting can be planned at most {_limits.MaxDaysAhead} days ahead.")
-            : opens > starts ? new SchedulePlanError("opensAt", "The opening must not be after the start.")
             : null;
         if (error is not null)
         {
+            return null;
+        }
+
+        DateTimeOffset opens = opensAt is { } given ? Floor(given) : starts - DefaultEarlyOpening;
+        if (opens > starts)
+        {
+            error = new SchedulePlanError("opensAt", "The opening must not be after the start.");
             return null;
         }
 

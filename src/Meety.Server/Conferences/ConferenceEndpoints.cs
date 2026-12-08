@@ -7,31 +7,9 @@ using Microsoft.Extensions.Options;
 
 namespace Meety.Server.Conferences;
 
-/// <summary>A meeting's link. <c>TestMeeting</c>: the operator's test meeting, whose link keeps working.
-/// <c>Schedule</c>: only for scheduled meetings. <c>Launch</c>: only when the link carries signed
-/// launch options (see <see cref="LaunchLinks"/>).</summary>
-public sealed record ConferenceResponse(string Key, string Url, bool TestMeeting = false, ScheduleInfo? Schedule = null, LaunchOptions? Launch = null);
-
-/// <summary>A scheduled meeting's planned times and where it stands now (server time;
-/// <c>State</c> is one of <see cref="ScheduleStates"/>).</summary>
-public sealed record ScheduleInfo(DateTimeOffset OpensAt, DateTimeOffset StartsAt, DateTimeOffset EndsAt, DateTimeOffset Now, string State, bool Running)
-{
-    public static ScheduleInfo For(ScheduledMeeting meeting, DateTimeOffset now, bool running) => new(
-        meeting.OpensAt, meeting.StartsAt, meeting.EndsAt, DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds()),
-        meeting.StateAt(now, running), running);
-}
-
-/// <summary>Body of a planning request. Times are ISO 8601 with an offset (<c>Z</c> or <c>+01:00</c>).</summary>
-public sealed record ScheduleRequest(string? CreationCode, string? OpensAt, string? StartsAt, string? EndsAt);
-
-public sealed record JoinResponse(string ServerUrl, string AccessToken, string ParticipantId, string DisplayName);
-
-/// <summary>Optional body of <c>POST /api/conferences</c>.</summary>
-public sealed record CreateConferenceRequest(string? CreationCode);
-
-/// <summary>What the browser needs to know before offering to start a meeting.</summary>
-public sealed record FeaturesResponse(bool CreationCodeRequired, bool SchedulingAvailable = false);
-
+/// <summary>The browser API for meetings: start, look up, join, and plan. Browser policy lives here
+/// (display name, creation code); the operations shared with the integration API are in
+/// <see cref="ConferenceOperations"/> and their answers in <see cref="ConferenceProblems"/>.</summary>
 public static class ConferenceEndpoints
 {
     public static RouteGroupBuilder MapConferenceEndpoints(this RouteGroupBuilder api)
@@ -55,53 +33,33 @@ public static class ConferenceEndpoints
         HttpContext context, VisitorIdentity identity, CreationCodeGuard codes, RoomCreationCoordinator creator,
         IOptions<MeetyOptions> options, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
-        // Optional JSON body, read here: a declared optional body would make routing skip this
-        // endpoint for requests without a content type (the API middleware already enforces JSON
-        // and the size). No body, an empty body and JSON null all mean "no code".
-        CreateConferenceRequest? request = null;
-        if (RequestBody.CanHaveBody(context))
+        (CreateConferenceRequest? request, ProblemHttpResult? invalid) =
+            await RequestBody.ReadOptionalAsync<CreateConferenceRequest>(context, cancellationToken).ConfigureAwait(false);
+        if (invalid is not null)
         {
-            try
-            {
-                request = await context.Request.ReadFromJsonAsync<CreateConferenceRequest>(cancellationToken).ConfigureAwait(false);
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                return InvalidBody();
-            }
-            catch (BadHttpRequestException exception)
-            {
-                return TypedResults.Problem(statusCode: exception.StatusCode, title: exception.StatusCode == StatusCodes.Status413PayloadTooLarge
-                    ? "Request body too large" : "Invalid request body");
-            }
+            return invalid;
         }
 
         if (identity.GetDisplayName(context) is null)
         {
-            return NameRequired();
+            return ConferenceProblems.NameRequired();
         }
 
         ILogger logger = loggers.CreateLogger(typeof(ConferenceEndpoints));
-        if (CodeRefusal(codes, context, request?.CreationCode, logger) is { } codeRefused)
+        if (CreationCodeProblem(codes, context, request?.CreationCode, logger) is { } codeRefused)
         {
             return codeRefused;
         }
 
-        string key = InvitationKey.Create();
-        try
+        (string? key, ProblemHttpResult? notStarted) =
+            await ConferenceOperations.StartInstantMeetingAsync(creator, context, cancellationToken).ConfigureAwait(false);
+        if (notStarted is not null)
         {
-            if (Refusal(await creator.CreateAsync(RoomName.For(key), onlyIfMissing: false, cancellationToken).ConfigureAwait(false), context) is { } refused)
-            {
-                return refused;
-            }
-        }
-        catch (LiveKitUnavailableException)
-        {
-            return MediaUnavailable();
+            return notStarted;
         }
 
         logger.ConferenceCreated();
-        return TypedResults.Created($"/api/conferences/{key}", new ConferenceResponse(key, InvitationUrl(options.Value, key)));
+        return TypedResults.Created($"/api/conferences/{key}", new ConferenceResponse(key!, ConferenceOperations.InvitationUrl(options.Value, key!)));
     }
 
     internal static async Task<Results<Ok<ConferenceResponse>, ProblemHttpResult>> GetAsync(
@@ -115,7 +73,7 @@ public static class ConferenceEndpoints
         {
             if (!scheduled.TryVerify(key, out ScheduledMeeting meeting))
             {
-                return NotFound();
+                return ConferenceProblems.NotFound();
             }
 
             // A genuine link always has an answer, running or not: the page shows its times and
@@ -124,11 +82,11 @@ public static class ConferenceEndpoints
             {
                 bool running = await rooms.RoomExistsAsync(meeting.RoomName, cancellationToken).ConfigureAwait(false);
                 return TypedResults.Ok(new ConferenceResponse(
-                    key, InvitationUrl(options.Value, key), Schedule: ScheduleInfo.For(meeting, time.GetUtcNow(), running), Launch: launchOptions));
+                    key, ConferenceOperations.InvitationUrl(options.Value, key), Schedule: ScheduleInfo.For(meeting, time.GetUtcNow(), running), Launch: launchOptions));
             }
             catch (LiveKitUnavailableException)
             {
-                return MediaUnavailable();
+                return ConferenceProblems.MediaUnavailable();
             }
         }
 
@@ -136,18 +94,18 @@ public static class ConferenceEndpoints
         // preview, a reload) creates nothing.
         if (testMeeting.Is(key))
         {
-            return TypedResults.Ok(new ConferenceResponse(key, InvitationUrl(options.Value, key), TestMeeting: true, Launch: launchOptions));
+            return TypedResults.Ok(new ConferenceResponse(key, ConferenceOperations.InvitationUrl(options.Value, key), TestMeeting: true, Launch: launchOptions));
         }
 
         try
         {
             return await rooms.RoomExistsAsync(RoomName.For(key), cancellationToken).ConfigureAwait(false)
-                ? TypedResults.Ok(new ConferenceResponse(key, InvitationUrl(options.Value, key), Launch: launchOptions))
-                : NotFound();
+                ? TypedResults.Ok(new ConferenceResponse(key, ConferenceOperations.InvitationUrl(options.Value, key), Launch: launchOptions))
+                : ConferenceProblems.NotFound();
         }
         catch (LiveKitUnavailableException)
         {
-            return MediaUnavailable();
+            return ConferenceProblems.MediaUnavailable();
         }
     }
 
@@ -162,7 +120,7 @@ public static class ConferenceEndpoints
         {
             if (!scheduled.TryVerify(key, out ScheduledMeeting verified))
             {
-                return NotFound();
+                return ConferenceProblems.NotFound();
             }
 
             meeting = verified;
@@ -171,7 +129,7 @@ public static class ConferenceEndpoints
         string? displayName = identity.GetDisplayName(context);
         if (displayName is null)
         {
-            return NameRequired();
+            return ConferenceProblems.NameRequired();
         }
 
         ILogger logger = loggers.CreateLogger(typeof(ConferenceEndpoints));
@@ -179,51 +137,14 @@ public static class ConferenceEndpoints
         try
         {
             RoomOccupancy? occupancy = await rooms.GetOccupancyAsync(room, cancellationToken).ConfigureAwait(false);
-            if (occupancy is null && testMeeting.Is(key))
+            if (occupancy is null && (testMeeting.Is(key) || meeting is not null))
             {
-                // The test meeting has ended (or never ran): start it again, as a new meeting
-                // would be started, but without the creation code. The cap still applies.
-                RoomCreation started = await creator.CreateAsync(room, onlyIfMissing: true, cancellationToken).ConfigureAwait(false);
-                if (Refusal(started, context) is { } refused)
+                ProblemHttpResult? notStarted = meeting is null
+                    ? await RestartTestMeetingAsync(room, creator, context, logger, cancellationToken).ConfigureAwait(false)
+                    : await StartScheduledMeetingAsync(meeting, creator, time, context, logger, cancellationToken).ConfigureAwait(false);
+                if (notStarted is not null)
                 {
-                    return refused;
-                }
-
-                if (started == RoomCreation.Created)
-                {
-                    logger.TestMeetingStarted();
-                }
-
-                occupancy = await rooms.GetOccupancyAsync(room, cancellationToken).ConfigureAwait(false);
-            }
-            else if (occupancy is null && meeting is not null)
-            {
-                // Not running: the link may start it from the opening until the planned end. The
-                // whole condition is asked again inside the creation turn, which a join may wait
-                // for, and once more right before creating.
-                DateTimeOffset now = time.GetUtcNow();
-                if (!meeting.MayStartAt(now))
-                {
-                    logger.ScheduledStartRefused();
-                    return ScheduleRefusal(meeting, now);
-                }
-
-                RoomCreation started = await creator.CreateAsync(
-                    room, onlyIfMissing: true, cancellationToken, stillAllowed: () => meeting.MayStartAt(time.GetUtcNow())).ConfigureAwait(false);
-                if (started == RoomCreation.NotAllowed)
-                {
-                    logger.ScheduledStartRefused();
-                    return ScheduleRefusal(meeting, time.GetUtcNow());
-                }
-
-                if (Refusal(started, context) is { } refused)
-                {
-                    return refused;
-                }
-
-                if (started == RoomCreation.Created)
-                {
-                    logger.ScheduledMeetingStarted();
+                    return notStarted;
                 }
 
                 occupancy = await rooms.GetOccupancyAsync(room, cancellationToken).ConfigureAwait(false);
@@ -231,21 +152,19 @@ public static class ConferenceEndpoints
 
             if (occupancy is null)
             {
-                return NotFound();
+                return ConferenceProblems.NotFound();
             }
 
             // LiveKit enforces the limit at connect time but tells the browser only that the
             // connection failed; checking here gives a clear answer (simultaneous joins still race).
             if (occupancy.IsFull)
             {
-                return TypedResults.Problem(
-                    statusCode: StatusCodes.Status409Conflict, title: "Meeting full",
-                    detail: "The meeting is full. Try again later.", type: "urn:meety:conference-full");
+                return ConferenceProblems.Full();
             }
         }
         catch (LiveKitUnavailableException)
         {
-            return MediaUnavailable();
+            return ConferenceProblems.MediaUnavailable();
         }
 
         // A new participant id per intentional join: tabs and reloads never collide.
@@ -255,6 +174,46 @@ public static class ConferenceEndpoints
         return TypedResults.Ok(new JoinResponse(options.Value.LiveKit.PublicUrl, token, participantId, displayName));
     }
 
+    /// <summary>The test meeting has ended (or never ran): start it again, as a new meeting would be
+    /// started, but without the creation code. The cap still applies. Null once the room exists.</summary>
+    private static async Task<ProblemHttpResult?> RestartTestMeetingAsync(
+        string room, RoomCreationCoordinator creator, HttpContext context, ILogger logger, CancellationToken cancellationToken)
+    {
+        RoomCreation started = await creator.CreateAsync(room, onlyIfMissing: true, cancellationToken).ConfigureAwait(false);
+        if (started == RoomCreation.Created)
+        {
+            logger.TestMeetingStarted();
+        }
+
+        return ConferenceProblems.ForCreation(started, context);
+    }
+
+    /// <summary>A scheduled meeting that is not running: its link may start it from the opening until
+    /// the planned end. The whole condition is asked again inside the creation turn, which a join may
+    /// wait for, and once more right before creating. Null once the room exists.</summary>
+    private static async Task<ProblemHttpResult?> StartScheduledMeetingAsync(
+        ScheduledMeeting meeting, RoomCreationCoordinator creator, TimeProvider time, HttpContext context, ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        DateTimeOffset now = time.GetUtcNow();
+        RoomCreation started = meeting.MayStartAt(now)
+            ? await creator.CreateAsync(
+                meeting.RoomName, onlyIfMissing: true, cancellationToken, stillAllowed: () => meeting.MayStartAt(time.GetUtcNow())).ConfigureAwait(false)
+            : RoomCreation.NotAllowed;
+        if (started == RoomCreation.NotAllowed)
+        {
+            logger.ScheduledStartRefused();
+            return ConferenceProblems.ScheduleNotAllowed(meeting, time.GetUtcNow());
+        }
+
+        if (started == RoomCreation.Created)
+        {
+            logger.ScheduledMeetingStarted();
+        }
+
+        return ConferenceProblems.ForCreation(started, context);
+    }
+
     /// <summary>Signs a scheduled meeting for a visitor of the start page: same code rule as starting.</summary>
     internal static async Task<Results<Created<ConferenceResponse>, ProblemHttpResult>> PlanAsync(
         HttpContext context, CreationCodeGuard codes, ScheduledMeetings scheduled, TimeProvider time,
@@ -262,102 +221,26 @@ public static class ConferenceEndpoints
     {
         if (!scheduled.Enabled)
         {
-            return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound);
+            return ConferenceProblems.FeatureOff();
         }
 
-        (ScheduleRequest? request, ProblemHttpResult? invalid) = await ReadScheduleRequestAsync(context, cancellationToken).ConfigureAwait(false);
+        (ScheduleRequest? request, ProblemHttpResult? invalid) = await RequestBody.ReadRequiredAsync<ScheduleRequest>(context, cancellationToken).ConfigureAwait(false);
         if (invalid is not null)
         {
             return invalid;
         }
 
         ILogger logger = loggers.CreateLogger(typeof(ConferenceEndpoints));
-        if (CodeRefusal(codes, context, request!.CreationCode, logger) is { } codeRefused)
+        if (CreationCodeProblem(codes, context, request!.CreationCode, logger) is { } codeRefused)
         {
             return codeRefused;
         }
 
-        return Sign(scheduled, request, time, options.Value, logger);
-    }
-
-    /// <summary>Reads a planning body (also used by the integration API): JSON object required.</summary>
-    internal static async Task<(ScheduleRequest? Request, ProblemHttpResult? Problem)> ReadScheduleRequestAsync(
-        HttpContext context, CancellationToken cancellationToken)
-    {
-        if (!RequestBody.CanHaveBody(context))
-        {
-            return (null, InvalidBody());
-        }
-
-        try
-        {
-            ScheduleRequest? request = await context.Request.ReadFromJsonAsync<ScheduleRequest>(cancellationToken).ConfigureAwait(false);
-            return request is null ? (null, InvalidBody()) : (request, null);
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            return (null, InvalidBody());
-        }
-        catch (BadHttpRequestException exception)
-        {
-            return (null, TypedResults.Problem(statusCode: exception.StatusCode, title: exception.StatusCode == StatusCodes.Status413PayloadTooLarge
-                ? "Request body too large" : "Invalid request body"));
-        }
-    }
-
-    /// <summary>Checks the times, signs, and answers 201 with the link (or 400 naming the field).</summary>
-    internal static Results<Created<ConferenceResponse>, ProblemHttpResult> Sign(
-        ScheduledMeetings scheduled, ScheduleRequest request, TimeProvider time, MeetyOptions options, ILogger logger)
-    {
-        if (!TryParseTime(request.StartsAt, required: true, out DateTimeOffset? startsAt))
-        {
-            return InvalidTime("startsAt", "Give the start as an ISO 8601 time with an offset, for example 2026-12-14T09:00:00Z.");
-        }
-
-        if (!TryParseTime(request.EndsAt, required: true, out DateTimeOffset? endsAt))
-        {
-            return InvalidTime("endsAt", "Give the end as an ISO 8601 time with an offset, for example 2026-12-14T10:00:00Z.");
-        }
-
-        if (!TryParseTime(request.OpensAt, required: false, out DateTimeOffset? opensAt))
-        {
-            return InvalidTime("opensAt", "Give the opening as an ISO 8601 time with an offset, or leave it out.");
-        }
-
-        if (scheduled.Plan(startsAt!.Value, endsAt!.Value, opensAt, out SchedulePlanError? error) is not { } planned)
-        {
-            return InvalidTime(error!.Field, error.Detail);
-        }
-
-        logger.ScheduledMeetingPlanned();
-        return TypedResults.Created(
-            $"/api/conferences/{planned.Token}",
-            new ConferenceResponse(planned.Token, InvitationUrl(options, planned.Token), Schedule: ScheduleInfo.For(planned.Meeting, time.GetUtcNow(), running: false)));
-    }
-
-    /// <summary>Strict: ISO 8601 with a date, a time and an explicit offset; a time without an offset
-    /// would silently use the server's zone.</summary>
-    internal static bool TryParseTime(string? value, bool required, out DateTimeOffset? result)
-    {
-        result = null;
-        if (value is null)
-        {
-            return !required;
-        }
-
-        if (value.Length is < 17 or > 40
-            || !System.Text.RegularExpressions.Regex.IsMatch(value, @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,7})?)?(Z|[+-]\d{2}:\d{2})$")
-            || !DateTimeOffset.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out DateTimeOffset parsed))
-        {
-            return false;
-        }
-
-        result = parsed.ToUniversalTime();
-        return true;
+        return ConferenceOperations.PlanScheduledMeeting(scheduled, request, time, options.Value, logger);
     }
 
     /// <summary>The answer for a wrong, missing or locked-out creation code; null when accepted.</summary>
-    private static ProblemHttpResult? CodeRefusal(CreationCodeGuard codes, HttpContext context, string? code, ILogger logger)
+    private static ProblemHttpResult? CreationCodeProblem(CreationCodeGuard codes, HttpContext context, string? code, ILogger logger)
     {
         switch (codes.Evaluate(RateLimitPolicies.ClientKey(context), code))
         {
@@ -379,54 +262,4 @@ public static class ConferenceEndpoints
                 return null;
         }
     }
-
-    /// <summary>409 for a genuine scheduled link that may not start its meeting now, with its times.</summary>
-    private static ProblemHttpResult ScheduleRefusal(ScheduledMeeting meeting, DateTimeOffset now)
-    {
-        bool ended = now >= meeting.EndsAt;
-        return TypedResults.Problem(
-            statusCode: StatusCodes.Status409Conflict,
-            title: ended ? "Meeting ended" : "Meeting not open yet",
-            detail: ended ? "This meeting has ended and can no longer be started." : "This meeting cannot be opened yet.",
-            type: ended ? ScheduleProblemTypes.Ended : ScheduleProblemTypes.NotOpen,
-            extensions: new Dictionary<string, object?> { ["schedule"] = ScheduleInfo.For(meeting, now, running: false) });
-    }
-
-    private static ProblemHttpResult InvalidTime(string field, string detail) => TypedResults.Problem(
-        statusCode: StatusCodes.Status400BadRequest, title: "Invalid schedule", detail: detail, type: "urn:meety:invalid-schedule",
-        extensions: new Dictionary<string, object?> { ["field"] = field });
-
-    /// <summary>The answer for a start that created nothing; null when the room exists.</summary>
-    internal static ProblemHttpResult? Refusal(RoomCreation result, HttpContext context) => result switch
-    {
-        RoomCreation.Created or RoomCreation.AlreadyExists => null,
-        RoomCreation.NotAllowed => throw new InvalidOperationException("Handled by the caller."),
-        RoomCreation.CapacityReached => TypedResults.Problem(
-            statusCode: StatusCodes.Status503ServiceUnavailable, title: "Too many meetings",
-            detail: "Too many meetings are running right now. Try again later.", type: "urn:meety:capacity-reached"),
-        _ => ApiProblems.Busy(context),
-    };
-
-    /// <summary>Built from the configured public origin, never from the request Host header.</summary>
-    internal static string InvitationUrl(MeetyOptions options, string key) =>
-        $"{options.PublicBaseUrl.TrimEnd('/')}/conference/{key}";
-
-    internal static ProblemHttpResult InvalidBody() => TypedResults.Problem(
-        statusCode: StatusCodes.Status400BadRequest, title: "Invalid request body");
-
-    private static ProblemHttpResult NameRequired() => TypedResults.Problem(
-        statusCode: StatusCodes.Status400BadRequest, title: "Display name required", detail: "Set a display name first.", type: "urn:meety:display-name-required");
-
-    private static ProblemHttpResult NotFound() => TypedResults.Problem(
-        statusCode: StatusCodes.Status404NotFound, title: "Conference not found", detail: "The conference does not exist or has ended.", type: "urn:meety:conference-not-found");
-
-    internal static ProblemHttpResult MediaUnavailable() => TypedResults.Problem(
-        statusCode: StatusCodes.Status503ServiceUnavailable, title: "Media server unavailable", detail: "Try again in a moment.", type: "urn:meety:media-unavailable");
-}
-
-/// <summary>Problem types of scheduled meetings that may not be started now.</summary>
-public static class ScheduleProblemTypes
-{
-    public const string NotOpen = "urn:meety:meeting-not-open";
-    public const string Ended = "urn:meety:meeting-ended";
 }
