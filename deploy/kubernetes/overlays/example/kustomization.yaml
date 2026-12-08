@@ -22,7 +22,7 @@ resources:
 # The release to run (upgrade and roll back here). `name` is the image as written in the base;
 # add newName to pull it from another registry. LiveKit: name livekit/livekit-server.
 images:
-  - name: registry.digixoil.se/meety
+  - name: docker.io/russlank/meety
     newTag: 0.2.0
 
 configMapGenerator:

@@ -95,7 +95,7 @@ overlay does not change shared cluster components.
 | 9 | TLS for `meet.<domain>` and `rtc.<domain>`: cert-manager with an issuer, or certificates at an edge proxy | browsers need HTTPS for camera and microphone | `verify.sh`: certificates |
 | 10 | Optional TURN over TLS on 443 of `turn.<domain>`: a TCP route by SNI to LiveKit port 5349 (Traefik `IngressRouteTCP` component, or the edge proxy) | networks that allow only HTTPS | `verify.sh <meet> <rtc> <turn>`: STUN over TLS |
 | 11 | DNS: the names resolve to the ingress (or edge) address; synchronized node clocks | join tokens are valid for minutes | `verify.sh`: DNS |
-| 12 | Pull access to the image: releases are public on Docker Hub as `docker.io/russlank/meety` (set it as `newName` in the overlay's `images:`), or use your copy | | the app pod starts; for a private registry add an image pull secret to the `meety` Deployment |
+| 12 | Pull access to the image: releases are public on Docker Hub as `docker.io/russlank/meety` (the example's image), or use your copy (`newName` in the overlay's `images:`) | | the app pod starts; for a private registry add an image pull secret to the `meety` Deployment |
 
 ## Scenarios
 

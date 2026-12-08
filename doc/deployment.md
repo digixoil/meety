@@ -201,9 +201,9 @@ docker compose up -d --build --wait
 ### Prepare
 
 1. Meet the [requirements](#requirements): DNS, ports, Docker.
-2. Images: releases are public on Docker Hub; set
-   `MEETY_IMAGE=docker.io/russlank/meety` in `.env`. For a private copy in
-   your own registry, `docker login` there with a pull-only account.
+2. Images: releases are public on Docker Hub (`docker.io/russlank/meety`,
+   the default of `MEETY_IMAGE`). For a private copy in your own registry,
+   set `MEETY_IMAGE` to it and `docker login` there with a pull-only account.
 3. Copy the `deploy/compose/` folder to the server (nothing else from the
    repository is needed).
 4. Create LiveKit credentials
@@ -317,8 +317,8 @@ docker compose up -d --wait             # applies it (recreates LiveKit; ends ac
   needs the code; joining with a link does not. Without it, anyone who finds
   the address can start meetings
   ([security.md](security.md#abuse-controls)).
-- Pin a release in `MEETY_VERSION` (for example `0.2.0`) and pull it from
-  Docker Hub (`MEETY_IMAGE=docker.io/russlank/meety`). `dev` (newest `main`)
+- Pin a release in `MEETY_VERSION` (for example `0.2.0`); it comes from
+  Docker Hub (`MEETY_IMAGE`, default `docker.io/russlank/meety`). `dev` (newest `main`)
   and branch images are only in the project's build registry.
 - Run the real-device checks in [manual-testing.md](manual-testing.md) once.
 

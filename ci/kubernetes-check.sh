@@ -50,7 +50,7 @@ fi
 
 # The overlay's `images:` entry must reach the Deployment (upgrades and rollbacks are made there).
 sed -e 's|^    newTag: .*|    newTag: 9.9.9-check|' "$overlay/kustomization.yaml" > "$work/k.yaml" && mv "$work/k.yaml" "$overlay/kustomization.yaml"
-if kubectl kustomize "$overlay" | grep -q 'image: registry.digixoil.se/meety:9.9.9-check$'; then
+if kubectl kustomize "$overlay" | grep -q 'image: docker.io/russlank/meety:9.9.9-check$'; then
   echo "ok    the overlay's image tag reaches the app Deployment"
 else
   echo "FAIL  the overlay's image tag does not reach the app Deployment"

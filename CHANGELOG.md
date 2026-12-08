@@ -29,6 +29,13 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- Compose and the Kubernetes example pull releases from Docker Hub by
+  default (`MEETY_IMAGE`, the base Deployment and the overlay's `images:`
+  name are `docker.io/russlank/meety`). Upgrading an existing Kubernetes
+  overlay: rename its `images:` entry from the old image name to
+  `docker.io/russlank/meety`, or the tag set there no longer applies. Test
+  servers running `dev` or branch images set `MEETY_IMAGE` to the build
+  registry.
 - Obsolete lookups (identity, features, a meeting) are cancelled instead of
   left running.
 - Code organization: the browser and integration APIs share their contracts,
