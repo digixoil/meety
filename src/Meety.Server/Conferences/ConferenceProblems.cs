@@ -47,8 +47,7 @@ internal static class ConferenceProblems
     public static ProblemHttpResult NotFound() => TypedResults.Problem(
         statusCode: StatusCodes.Status404NotFound, title: "Conference not found", detail: "The conference does not exist or has ended.", type: "urn:meety:conference-not-found");
 
-    public static ProblemHttpResult MediaUnavailable() => TypedResults.Problem(
-        statusCode: StatusCodes.Status503ServiceUnavailable, title: "Media server unavailable", detail: "Try again in a moment.", type: "urn:meety:media-unavailable");
+    public static ProblemHttpResult MediaUnavailable() => ApiProblems.MediaUnavailable();
 
     /// <summary>A switched-off feature (scheduling without a signing secret): plain 404.</summary>
     public static ProblemHttpResult FeatureOff() => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound);

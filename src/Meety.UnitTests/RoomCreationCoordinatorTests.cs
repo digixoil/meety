@@ -15,6 +15,24 @@ public sealed class RoomCreationCoordinatorTests
         new(rooms, gate, Options.Create(new MeetyOptions { Abuse = new AbuseOptions { MaxActiveRooms = cap } }),
             NullLogger<RoomCreationCoordinator>.Instance);
 
+    [Fact]
+    public async Task Gate_RefusesAtOnce_WhenEnoughStartsWaitAlready()
+    {
+        using RoomCreationGate gate = new(TimeSpan.FromSeconds(30), maxWaiting: 1);
+        IDisposable held = (await gate.EnterAsync(Ct))!;
+        Task<IDisposable?> waiting = gate.EnterAsync(Ct);
+
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        IDisposable? refused = await gate.EnterAsync(Ct);
+        clock.Stop();
+
+        Assert.Null(refused);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5));
+        held.Dispose();
+        using IDisposable? next = await waiting;
+        Assert.NotNull(next);
+    }
+
     [Theory]
     [InlineData(LiveKitFailure.Unreachable)]
     [InlineData(LiveKitFailure.InvalidResponse)]

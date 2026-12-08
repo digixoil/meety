@@ -71,3 +71,33 @@ export function toParticipantView(
     audio,
   };
 }
+
+/** The new views, reusing each previous view that shows the same (and the previous list when
+ * nothing changed): room events arrive several times a second while people talk, and unchanged
+ * references let React and the snapshot's subscribers skip work. */
+export function keepUnchanged(
+  previous: ParticipantView[],
+  next: ParticipantView[],
+): ParticipantView[] {
+  const byId = new Map(previous.map((view) => [view.id, view]));
+  const merged = next.map((view) => {
+    const old = byId.get(view.id);
+    return old && sameView(old, view) ? old : view;
+  });
+  return merged.length === previous.length && merged.every((view, i) => view === previous[i])
+    ? previous
+    : merged;
+}
+
+function sameView(a: ParticipantView, b: ParticipantView): boolean {
+  return (
+    a.name === b.name &&
+    a.isLocal === b.isLocal &&
+    a.isSpeaking === b.isSpeaking &&
+    a.microphoneOn === b.microphoneOn &&
+    a.camera === b.camera &&
+    a.screen === b.screen &&
+    a.audio.length === b.audio.length &&
+    a.audio.every((media, i) => media === b.audio[i])
+  );
+}

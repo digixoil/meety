@@ -6,9 +6,16 @@ namespace Meety.Server.Api;
 /// <summary>Bounds the conference requests (they call LiveKit) handled at the same time, across all
 /// visitors: the per-address rate limits keep one visitor fair but do not bound the total. A request
 /// beyond the bound is refused at once (no queue) as busy. Health, identity and static files are
-/// not counted.</summary>
-public sealed class UpstreamAdmission(int permits = UpstreamAdmission.DefaultPermits) : IDisposable
+/// not counted. Each admitted request also gets <see cref="OperationBudget"/> for all its work.</summary>
+public sealed class UpstreamAdmission(int permits = UpstreamAdmission.DefaultPermits, TimeSpan? operationBudget = null) : IDisposable
 {
+    /// <summary>The whole server-side budget of one conference request: its LiveKit calls (5 s each
+    /// at most) and its wait for a creation turn (10 s at most) together. Shorter than the web app's
+    /// 20 s request limit, so the browser gets an answer instead of giving up.</summary>
+    public static readonly TimeSpan DefaultOperationBudget = TimeSpan.FromSeconds(15);
+
+    public TimeSpan OperationBudget { get; } = operationBudget ?? DefaultOperationBudget;
+
     /// <summary>Generous for a small server: each request makes one to four LiveKit calls of at
     /// most 5 s each, and normally finishes in milliseconds.</summary>
     public const int DefaultPermits = 64;
@@ -39,13 +46,47 @@ public sealed class UpstreamAdmissionFilter(UpstreamAdmission admission, ILogger
             return ApiProblems.Busy(context.HttpContext);
         }
 
-        return await next(context).ConfigureAwait(false);
+        // One deadline for everything the request does: every LiveKit call and the creation turn
+        // wait observe it through the request's token, so each step gets what is left. The handler's
+        // token was bound before this filter ran: replaced here too.
+        HttpContext http = context.HttpContext;
+        CancellationToken aborted = http.RequestAborted;
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(aborted);
+        deadline.CancelAfter(admission.OperationBudget);
+        http.RequestAborted = deadline.Token;
+        for (int i = 0; i < context.Arguments.Count; i++)
+        {
+            if (context.Arguments[i] is CancellationToken)
+            {
+                context.Arguments[i] = deadline.Token;
+            }
+        }
+
+        try
+        {
+            return await next(context).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !aborted.IsCancellationRequested)
+        {
+            // Out of time. A creation cut off here may still have happened: an invitation key's room
+            // stays empty and LiveKit removes it; a scheduled meeting's next join finds it.
+            logger.OperationBudgetExceeded();
+            return ApiProblems.MediaUnavailable();
+        }
+        finally
+        {
+            http.RequestAborted = aborted;
+        }
     }
 }
 
 /// <summary>Problems shared by several endpoints.</summary>
 public static class ApiProblems
 {
+    /// <summary>LiveKit did not answer, or not in time; nothing to fix on the caller's side.</summary>
+    public static Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult MediaUnavailable() => TypedResults.Problem(
+        statusCode: StatusCodes.Status503ServiceUnavailable, title: "Media server unavailable", detail: "Try again in a moment.", type: "urn:meety:media-unavailable");
+
     public const string BusyType = "urn:meety:server-busy";
 
     /// <summary>Too much work right now; a retry in a moment is likely to succeed.</summary>

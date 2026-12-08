@@ -10,7 +10,7 @@ import {
 } from 'livekit-client';
 import { captureCamera, captureTracks, facingOf, listCameras, type CameraTarget } from './capture';
 import { connectFailure, disconnectReason } from './endReasons';
-import { hasLiveTrack, toParticipantView } from './participantProjection';
+import { hasLiveTrack, keepUnchanged, toParticipantView } from './participantProjection';
 import {
   cameraSwitchMode,
   describeDeviceError,
@@ -26,6 +26,9 @@ import {
   type MeetingSession,
   type MeetingSnapshot,
 } from './session';
+
+/** The camera list while the camera is off: one value, so an unchanged snapshot stays the same. */
+const noCameras: MeetingSnapshot['cameras'] = [];
 
 type Device = 'microphone' | 'camera';
 type SourceGroup = Device | 'screen';
@@ -597,12 +600,12 @@ export class LiveKitMeetingSession implements MeetingSession {
               : 'disconnected';
     const local = room.localParticipant;
     const switching = this.switching;
-    const participants = [
+    const participants = keepUnchanged(this.state.participants, [
       toParticipantView(local, true, switching),
       ...[...room.remoteParticipants.values()].map((remote) =>
         toParticipantView(remote, false, false),
       ),
-    ];
+    ]);
     // A camera paused in the background stays on for the user (it resumes on return).
     const cameraOn = hasLiveTrack(
       local.trackPublications.values(),
@@ -617,11 +620,15 @@ export class LiveKitMeetingSession implements MeetingSession {
       screenOn: hasLiveTrack(local.trackPublications.values(), Track.Source.ScreenShare),
       canPlayAudio: room.canPlaybackAudio,
       // The camera list exists only while the camera is on.
-      ...(cameraOn ? {} : { cameras: [], activeCameraId: null, cameraFacing: null }),
+      ...(cameraOn ? {} : { cameras: noCameras, activeCameraId: null, cameraFacing: null }),
     });
   }
 
+  /** Applies the change and notifies, unless every value is the one already shown: then the
+   * snapshot keeps its identity and nobody re-renders. */
   private updateSnapshot(change: Partial<MeetingSnapshot>) {
+    const keys = Object.keys(change) as (keyof MeetingSnapshot)[];
+    if (keys.every((key) => Object.is(this.state[key], change[key]))) return;
     this.state = { ...this.state, ...change };
     for (const listener of this.listeners) listener();
   }

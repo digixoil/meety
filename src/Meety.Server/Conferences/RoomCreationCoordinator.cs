@@ -24,21 +24,43 @@ public enum RoomCreation
     NotAllowed,
 }
 
-/// <summary>One turn at a time for counting and creating rooms. Waiting is bounded: a start that
-/// does not get its turn within <see cref="TurnTimeout"/> is refused as busy.</summary>
-public sealed class RoomCreationGate(TimeSpan? turnTimeout = null) : IDisposable
+/// <summary>One turn at a time for counting and creating rooms. Waiting is bounded twice: a start
+/// that does not get its turn within <see cref="TurnTimeout"/> is refused as busy, and so is one
+/// that finds <see cref="DefaultMaxWaiting"/> starts already waiting. Waiting starts hold their
+/// conference request permit (<see cref="Api.UpstreamAdmission"/>), so this keeps slow creations
+/// from taking the permits that lookups and joins of running meetings need.</summary>
+public sealed class RoomCreationGate(TimeSpan? turnTimeout = null, int maxWaiting = RoomCreationGate.DefaultMaxWaiting) : IDisposable
 {
+    /// <summary>A quarter of the default conference request bound: a turn normally takes
+    /// milliseconds, so more waiters would only wait out their timeout.</summary>
+    public const int DefaultMaxWaiting = 16;
+
     /// <summary>Longest wait for a turn. One turn takes at most two LiveKit calls (count and
     /// create, 5 s timeout each) plus a check when the creation's answer was unclear.</summary>
     public static readonly TimeSpan TurnTimeout = TimeSpan.FromSeconds(10);
 
     private readonly SemaphoreSlim _semaphore = new(1, 1);
     private readonly TimeSpan _turnTimeout = turnTimeout ?? TurnTimeout;
+    private int _waiting;
 
-    /// <summary>The turn, or null when it did not come within <see cref="TurnTimeout"/>.</summary>
+    /// <summary>The turn, or null when too many starts wait already or it did not come within
+    /// <see cref="TurnTimeout"/>.</summary>
     public async Task<IDisposable?> EnterAsync(CancellationToken cancellationToken)
     {
-        return await _semaphore.WaitAsync(_turnTimeout, cancellationToken).ConfigureAwait(false) ? new Turn(_semaphore) : null;
+        if (Interlocked.Increment(ref _waiting) > maxWaiting)
+        {
+            Interlocked.Decrement(ref _waiting);
+            return null;
+        }
+
+        try
+        {
+            return await _semaphore.WaitAsync(_turnTimeout, cancellationToken).ConfigureAwait(false) ? new Turn(_semaphore) : null;
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waiting);
+        }
     }
 
     public void Dispose() => _semaphore.Dispose();

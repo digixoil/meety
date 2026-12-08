@@ -1249,3 +1249,45 @@ describe('LiveKitMeetingSession end of the session', () => {
     expect(session.snapshot.endReason).toBe('ended');
   });
 });
+
+describe('snapshot notifications', () => {
+  function remote(name: string) {
+    return { identity: `id-${name}`, name, isSpeaking: false, trackPublications: new Map() };
+  }
+
+  it('room events that change nothing visible keep the snapshot and notify nobody', async () => {
+    const { session, room } = await connectedSession();
+    const bob = remote('Bob');
+    room.remoteParticipants.set(bob.identity, bob);
+    room.emit('participantConnected');
+    let notified = 0;
+    session.subscribe(() => notified++);
+    const before = session.snapshot;
+
+    for (let i = 0; i < 50; i++) room.emit('activeSpeakersChanged');
+    room.emit('trackSubscriptionStatusChanged');
+    room.emit('audioPlaybackStatusChanged');
+
+    expect(notified).toBe(0);
+    expect(session.snapshot).toBe(before);
+  });
+
+  it('a change replaces only what changed: one notification, other participants kept', async () => {
+    const { session, room } = await connectedSession();
+    const bob = remote('Bob');
+    room.remoteParticipants.set(bob.identity, bob);
+    room.emit('participantConnected');
+    let notified = 0;
+    session.subscribe(() => notified++);
+    const [me, bobBefore] = session.snapshot.participants;
+
+    bob.isSpeaking = true;
+    room.emit('activeSpeakersChanged');
+
+    expect(notified).toBe(1);
+    const [meAfter, bobAfter] = session.snapshot.participants;
+    expect(meAfter).toBe(me);
+    expect(bobAfter).not.toBe(bobBefore);
+    expect(bobAfter?.isSpeaking).toBe(true);
+  });
+});

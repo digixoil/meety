@@ -29,6 +29,14 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- A conference request has 15 s in all for its LiveKit calls and its wait for
+  a creation turn, and answers 503 `media-unavailable` when that runs out,
+  before the web app's 20 s limit. At most 16 starts wait for a creation turn;
+  more are refused as busy at once, so slow creations leave room for lookups
+  and joins of running meetings.
+- Room events that change nothing visible (for example repeated speaker
+  updates) no longer re-render the meeting; a change re-renders only what
+  changed.
 - Compose and the Kubernetes example pull releases from Docker Hub by
   default (`MEETY_IMAGE`, the base Deployment and the overlay's `images:`
   name are `docker.io/russlank/meety`). Upgrading an existing Kubernetes

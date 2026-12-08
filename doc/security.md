@@ -124,6 +124,8 @@ Accepted risks (documented, not mitigated in this version):
 | Code to start meetings (`MEETY_CREATION_CODE`) | off | 403 `creation-code-required` / `creation-code-invalid`; after 5 wrong codes from one address within 15 minutes: 429 (exact also for simultaneous attempts) |
 | Meetings at the same time (`MEETY_MAX_ACTIVE_ROOMS`) | 100 | 503 `capacity-reached` |
 | Conference requests in progress, all visitors together | 64 | 503 `server-busy` with `Retry-After` |
+| Starts waiting for the creation turn (part of the 64, so lookups and joins of running meetings keep at least 47) | 16, each at most 10 s | 503 `server-busy` with `Retry-After`, at once |
+| Time for one conference request (all its LiveKit calls and its turn wait) | 15 s (the web app gives up after 20 s) | 503 `media-unavailable` |
 | API request body | 16 KiB | 413 |
 | Starting / looking up / joining / changing the name per address and minute | 10 / 60 / 60 / 30 (lookups use the join rate, counted separately) | 429 `rate-limited` with `Retry-After` |
 | Test meeting with a fixed link (`MEETY_TEST_MEETING_KEY`) | off | joining it restarts it without the creation code; the cap and the limits above still apply; startup warning in the log |

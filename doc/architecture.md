@@ -265,7 +265,17 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   goes through one coordinator, so the active-meeting cap applies the same way
   to all. When a creation may have taken effect without an answer saying so
   (every failure except `Refused`), the room is looked up once: found, the
-  start succeeds; not found, it fails with 503. A start is never retried with a new key. A room created
+  start succeeds; not found, it fails with 503.
+- Budgets: one LiveKit call at most 5 s; a creation turn waited for at most
+  10 s, by at most 16 starts (beyond that, `server-busy` at once, so waiting
+  starts cannot take the permits that lookups and joins of running meetings
+  need); one conference request at most 15 s in all, shorter than the web
+  app's 20 s, so the browser always gets an answer. The request's token
+  carries that deadline, so each LiveKit call gets only what is left; a
+  request out of time answers 503 `media-unavailable`. A creation cut off by
+  the deadline may still have happened: an invitation key's room stays empty
+  and LiveKit removes it, and a scheduled meeting's next join finds it. One
+  creation turn for all starts is kept on purpose: it makes the cap exact. A start is never retried with a new key. A room created
   after its answer was lost is empty, counts against the cap and is removed
   by LiveKit after its empty timeout. The cap is exact for one app instance.
 
@@ -433,6 +443,11 @@ leaves the player alone when a newer request has claimed the same element. A win
   nothing is captured anew. When unmuting fails, the camera is turned off with
   a message instead of being shown as on while the others see nothing (not
   retried; turning it on captures afresh).
+- Snapshots: the session rebuilds its snapshot on every room event (several a
+  second while people talk), but keeps each participant's view and the
+  snapshot itself when nothing visible changed, and then notifies nobody; a
+  change replaces only the views that changed. Device and connection changes
+  are never delayed or batched.
 - Code map of the web client: `src/pages/` holds the routes
   (`ConferencePage` is the pre-join workflow; `ConferenceParts` what it shows
   in each state). `src/meeting/` holds the meeting: `session.ts` (the

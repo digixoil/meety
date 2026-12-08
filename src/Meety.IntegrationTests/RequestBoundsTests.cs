@@ -116,6 +116,95 @@ public sealed class RequestBoundsTests
     }
 
     [Fact]
+    public async Task SlowCreations_LeavePermitsForLookupsAndJoins()
+    {
+        // 6 permits; at most 2 starts wait for the turn while one holds it in a slow count.
+        using MeetyFactory factory = new() { UpstreamPermits = 6, CreationWaiters = 2 };
+        using HttpClient client = await NamedClientAsync(factory);
+        using HttpResponseMessage running = await client.PostAsync(Conferences, null, Ct);
+        string key = (await running.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("key").GetString()!;
+        factory.Rooms.HoldCount = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Task<HttpResponseMessage> holder = client.PostAsync(Conferences, null, Ct);
+        await WaitUntilAsync(() => factory.Rooms.CountsWaiting == 1);
+        Task<HttpResponseMessage>[] waiting = [client.PostAsync(Conferences, null, Ct), client.PostAsync(Conferences, null, Ct)];
+        await Task.Delay(200, Ct); // let both reach the gate
+        HttpResponseMessage[] flood = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => client.PostAsync(Conferences, null, Ct)));
+
+        // The flood is refused at once (not after the 10 s turn wait), and the meeting that runs
+        // can still be looked up and joined.
+        Assert.All(flood, response => Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode));
+        using HttpResponseMessage lookup = await client.GetAsync(new Uri($"/api/conferences/{key}", UriKind.Relative), Ct);
+        using HttpResponseMessage join = await client.PostAsync(new Uri($"/api/conferences/{key}/join", UriKind.Relative), null, Ct);
+        Assert.Equal(HttpStatusCode.OK, lookup.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, join.StatusCode);
+
+        factory.Rooms.HoldCount.SetResult();
+        using HttpResponseMessage held = await holder;
+        HttpResponseMessage[] waited = await Task.WhenAll(waiting);
+        Assert.Equal(HttpStatusCode.Created, held.StatusCode);
+        Assert.All(waited, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+        Assert.Equal(4, factory.Rooms.Count);
+        foreach (HttpResponseMessage response in flood.Concat(waited))
+        {
+            response.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task SlowLiveKit_AnswersWithinTheBudget_AndFreesTheTurn()
+    {
+        using MeetyFactory factory = new() { OperationBudget = TimeSpan.FromMilliseconds(500) };
+        using HttpClient client = await NamedClientAsync(factory);
+        factory.Rooms.HoldCount = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        using HttpResponseMessage slow = await client.PostAsync(Conferences, null, Ct);
+        clock.Stop();
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, slow.StatusCode);
+        Assert.Equal("urn:meety:media-unavailable", await TypeOfAsync(slow));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.Elapsed}");
+        Assert.Contains(factory.Logs.Records, record => record.Contains("time budget ran out", StringComparison.Ordinal));
+
+        // The turn was released: the next start is served at once.
+        factory.Rooms.HoldCount = null;
+        using HttpResponseMessage next = await client.PostAsync(Conferences, null, Ct);
+        Assert.Equal(HttpStatusCode.Created, next.StatusCode);
+    }
+
+    [Fact]
+    public async Task ScheduledFirstJoin_WithSlowCalls_StaysWithinTheBudget()
+    {
+        using MeetyFactory factory = new() { OperationBudget = TimeSpan.FromMilliseconds(600) };
+        factory.Overrides["Meety:Scheduling:SigningSecret"] = ScheduledMeetingTests.Secret;
+        using HttpClient client = await NamedClientAsync(factory);
+        DateTimeOffset now = factory.Time.GetUtcNow();
+        using HttpResponseMessage planned = await client.PostAsJsonAsync(
+            new Uri("/api/scheduled-meetings", UriKind.Relative),
+            new { startsAt = now.AddMinutes(-5).ToString("O"), endsAt = now.AddHours(1).ToString("O") }, Ct);
+        Assert.Equal(HttpStatusCode.Created, planned.StatusCode);
+        string key = (await planned.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("key").GetString()!;
+
+        // Five calls on the first join (occupancy, exists, count, create, occupancy) at 200 ms each.
+        factory.Rooms.CallDelay = TimeSpan.FromMilliseconds(200);
+        System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+        using HttpResponseMessage join = await client.PostAsync(new Uri($"/api/conferences/{key}/join", UriKind.Relative), null, Ct);
+        clock.Stop();
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, join.StatusCode);
+        Assert.Equal("urn:meety:media-unavailable", await TypeOfAsync(join));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"took {clock.Elapsed}");
+
+        // Without the delay the next join is served (starting the room, or finding the one the cut-off
+        // creation made).
+        factory.Rooms.CallDelay = TimeSpan.Zero;
+        using HttpResponseMessage again = await client.PostAsync(new Uri($"/api/conferences/{key}/join", UriKind.Relative), null, Ct);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        Assert.Single(factory.Rooms.Names);
+    }
+
+    [Fact]
     public async Task OversizedBody_Returns413_AndCreatesNothing()
     {
         using MeetyFactory factory = new();

@@ -29,6 +29,9 @@ internal static partial class HostingLog
     [LoggerMessage(EventId = 1101, Level = LogLevel.Warning, Message = "Conference request refused: too many requests in progress")]
     public static partial void ServerBusy(this ILogger logger);
 
+    [LoggerMessage(EventId = 1104, Level = LogLevel.Warning, Message = "Conference request stopped: its time budget ran out (LiveKit too slow)")]
+    public static partial void OperationBudgetExceeded(this ILogger logger);
+
     [LoggerMessage(EventId = 1102, Level = LogLevel.Information, Message = "API request body too large")]
     public static partial void RequestBodyTooLarge(this ILogger logger);
 
@@ -57,7 +60,7 @@ internal static partial class HostingLog
     [LoggerMessage(EventId = 1305, Level = LogLevel.Warning, Message = "Test meeting started")]
     public static partial void TestMeetingStarted(this ILogger logger);
 
-    [LoggerMessage(EventId = 1306, Level = LogLevel.Warning, Message = "Creation refused: other starts held the turn too long")]
+    [LoggerMessage(EventId = 1306, Level = LogLevel.Warning, Message = "Creation refused: other starts held the turn too long, or too many were waiting")]
     public static partial void RoomCreationBusy(this ILogger logger);
 
     [LoggerMessage(EventId = 1307, Level = LogLevel.Warning, Message = "Room creation answer was lost, but the room exists: treated as created")]

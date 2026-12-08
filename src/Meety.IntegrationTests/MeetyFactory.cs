@@ -40,6 +40,12 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
     /// <summary>Conference requests allowed at the same time (the server's bound by default).</summary>
     public int UpstreamPermits { get; set; } = Meety.Server.Api.UpstreamAdmission.DefaultPermits;
 
+    /// <summary>The whole server-side budget of one conference request (the server's by default).</summary>
+    public TimeSpan? OperationBudget { get; set; }
+
+    /// <summary>Starts allowed to wait for a creation turn (the server's bound by default).</summary>
+    public int CreationWaiters { get; set; } = Meety.Server.Conferences.RoomCreationGate.DefaultMaxWaiting;
+
     /// <summary>Use the real LiveKit room client (against the configured, unreachable address)
     /// instead of <see cref="Rooms"/>.</summary>
     public bool RealRoomClient { get; set; }
@@ -85,7 +91,8 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
             }
 
             services.AddSingleton<TimeProvider>(Time);
-            services.AddSingleton(_ => new Meety.Server.Api.UpstreamAdmission(UpstreamPermits));
+            services.AddSingleton(_ => new Meety.Server.Api.UpstreamAdmission(UpstreamPermits, OperationBudget));
+            services.AddSingleton(_ => new Meety.Server.Conferences.RoomCreationGate(maxWaiting: CreationWaiters));
             services.AddSingleton<IStartupFilter>(new PeerAddressFilter(() => PeerAddress));
         });
     }
@@ -188,15 +195,21 @@ public sealed class FakeRooms : ILiveKitRooms
     /// <summary>When set, every call throws it (an unexpected defect, not an outage).</summary>
     public Exception? Defect { get; set; }
 
-    public Task CreateRoomAsync(string name, CancellationToken cancellationToken)
+    /// <summary>Delay before every LiveKit answer that observes the request's token (a slow LiveKit).</summary>
+    public TimeSpan CallDelay { get; set; }
+
+    public async Task CreateRoomAsync(string name, CancellationToken cancellationToken)
     {
         Check();
+        if (CallDelay > TimeSpan.Zero)
+        {
+            await Task.Delay(CallDelay, cancellationToken).ConfigureAwait(false);
+        }
+
         lock (_lock)
         {
             _rooms.Add(name);
         }
-
-        return Task.CompletedTask;
     }
 
     /// <summary>Runs before every lookup (exists or occupancy): a slow LiveKit, held by the test.</summary>
@@ -205,6 +218,11 @@ public sealed class FakeRooms : ILiveKitRooms
     public async Task<bool> RoomExistsAsync(string name, CancellationToken cancellationToken)
     {
         Check();
+        if (CallDelay > TimeSpan.Zero)
+        {
+            await Task.Delay(CallDelay, cancellationToken).ConfigureAwait(false);
+        }
+
         if (BeforeLookup is { } before)
         {
             await before().ConfigureAwait(false);
@@ -216,6 +234,11 @@ public sealed class FakeRooms : ILiveKitRooms
     public async Task<RoomOccupancy?> GetOccupancyAsync(string name, CancellationToken cancellationToken)
     {
         Check();
+        if (CallDelay > TimeSpan.Zero)
+        {
+            await Task.Delay(CallDelay, cancellationToken).ConfigureAwait(false);
+        }
+
         if (BeforeLookup is { } before)
         {
             await before().ConfigureAwait(false);
@@ -241,6 +264,11 @@ public sealed class FakeRooms : ILiveKitRooms
     public async Task<int> CountRoomsAsync(CancellationToken cancellationToken)
     {
         Check();
+        if (CallDelay > TimeSpan.Zero)
+        {
+            await Task.Delay(CallDelay, cancellationToken).ConfigureAwait(false);
+        }
+
         int count = Count;
         if (HoldCount is { } hold)
         {
