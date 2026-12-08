@@ -1,3 +1,4 @@
+import type { ScheduleInfo } from './api';
 import { currentTimeZone } from './timeZone';
 
 /** Local-time helpers for scheduled meetings. The server works in UTC instants only; the browser
@@ -37,6 +38,16 @@ export function localPeriod(
   const [startHour, startMinute] = [Number(start[1]), Number(start[2])];
   const [endHour, endMinute] = [Number(end[1]), Number(end[2])];
   if (startHour > 23 || endHour > 23 || startMinute > 59 || endMinute > 59) {
+    return { ok: false, problem: 'unreadable' };
+  }
+  // Date.UTC rolls a day that does not exist (30 February) into the next month and reads years
+  // 0–99 as 1900–1999: a date that does not come back unchanged is not a real date.
+  const calendar = new Date(Date.UTC(year, month, dayOfMonth));
+  if (
+    calendar.getUTCFullYear() !== year ||
+    calendar.getUTCMonth() !== month ||
+    calendar.getUTCDate() !== dayOfMonth
+  ) {
     return { ok: false, problem: 'unreadable' };
   }
   const endDay =
@@ -189,6 +200,10 @@ export function formatMoment(
 /** Longest single wait before asking the server again (browser timers overflow at 24.8 days). */
 export const maxRecheckMs = 6 * 60 * 60_000;
 
+/** How often a meeting running past its planned end is asked about again while its page is open:
+ * it ends when the last participant leaves, which no boundary announces. */
+export const overtimeRecheckMs = 5 * 60_000;
+
 /** Milliseconds from the server's "now" to the next of the three boundaries, or null when all have
  * passed. Measured from the server's clock, so the visitor's clock does not matter. */
 export function nextBoundaryDelay(schedule: {
@@ -203,4 +218,13 @@ export function nextBoundaryDelay(schedule: {
     .filter((value) => value > now)
     .sort((a, b) => a - b)[0];
   return next === undefined ? null : next - now;
+}
+
+/** When to ask the server again about a shown schedule: just after its next boundary (capped), every
+ * overtimeRecheckMs while it runs past its end, and never once it has ended. */
+export function recheckDelay(schedule: ScheduleInfo): number | null {
+  if (schedule.state === 'ended') return null;
+  const delay = nextBoundaryDelay(schedule);
+  if (delay !== null) return Math.min(delay + 500, maxRecheckMs);
+  return schedule.state === 'overtime' ? overtimeRecheckMs : null;
 }

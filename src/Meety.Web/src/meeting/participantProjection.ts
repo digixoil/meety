@@ -1,0 +1,73 @@
+import { type Participant, Track, type TrackPublication } from 'livekit-client';
+import { stableMediaRef } from './mediaRefs';
+import type { MediaRef, ParticipantView } from './session';
+
+// The session's projection of LiveKit participants into what the meeting view shows: pure
+// functions of the SDK objects, with no state of their own.
+
+/** Whether the publications include a live track from the source. */
+export function hasLiveTrack(
+  publications: Iterable<TrackPublication>,
+  source: Track.Source,
+  switching = false,
+): boolean {
+  for (const publication of publications) {
+    if (publication.source === source && isLive(publication, switching)) return true;
+  }
+  return false;
+}
+
+/** A track counts as on only while it captures: a stopped or ended track is off even while its
+ * publication still exists (for example during a reconnect). The exception is the own camera
+ * during a switch: the old camera is stopped on purpose until the next one runs. */
+function isLive(publication: TrackPublication, switching = false): boolean {
+  const track = publication.track;
+  if (!track) return false;
+  if (switching && publication.source === Track.Source.Camera) return true;
+  if (publication.isMuted) return false;
+  return track.mediaStreamTrack?.readyState !== 'ended';
+}
+
+/** A participant as the meeting view shows it: only live tracks count; the own audio is never
+ * played back. `switching`: the own camera is between two cameras (counts as on). */
+export function toParticipantView(
+  participant: Participant,
+  isLocal: boolean,
+  switching: boolean,
+): ParticipantView {
+  let camera: MediaRef | null = null;
+  let screen: MediaRef | null = null;
+  const audio: MediaRef[] = [];
+  let microphoneOn = false;
+  for (const publication of participant.trackPublications.values()) {
+    const track = publication.track;
+    if (!track || !isLive(publication, isLocal && switching)) continue;
+    switch (publication.source) {
+      case Track.Source.Camera:
+        camera = stableMediaRef(track);
+        break;
+      case Track.Source.ScreenShare:
+        screen = stableMediaRef(track);
+        break;
+      case Track.Source.Microphone:
+        microphoneOn = true;
+        if (!isLocal) audio.push(stableMediaRef(track));
+        break;
+      case Track.Source.ScreenShareAudio:
+        if (!isLocal) audio.push(stableMediaRef(track));
+        break;
+      default:
+        break;
+    }
+  }
+  return {
+    id: participant.identity,
+    name: participant.name || 'Guest',
+    isLocal,
+    isSpeaking: participant.isSpeaking,
+    microphoneOn,
+    camera,
+    screen,
+    audio,
+  };
+}

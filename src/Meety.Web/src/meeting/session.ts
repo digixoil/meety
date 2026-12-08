@@ -154,6 +154,10 @@ export function deviceStoppedMessage(device: 'microphone' | 'camera'): string {
   );
 }
 
+/** The camera, paused in the background, could not be resumed on return: it is off now. */
+export const cameraNotResumedMessage =
+  'Your camera could not resume. It is off now; turn it on again.';
+
 /** Maps a getUserMedia/getDisplayMedia failure to a sentence for the user. */
 export function describeDeviceError(
   error: unknown,

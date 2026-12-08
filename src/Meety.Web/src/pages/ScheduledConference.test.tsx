@@ -136,6 +136,37 @@ describe('ConferencePage with a scheduled meeting', () => {
     await waitFor(() => expect(lookups(calls)).toBe(2));
   });
 
+  it('in overtime, asks again on return to the page once a few minutes have passed', async () => {
+    let round = 0;
+    const { calls } = mockApi({
+      'GET /api/identity': () => json({ displayName: 'Alice' }),
+      [`GET /api/conferences/${key}`]: () => {
+        round += 1;
+        return round === 1
+          ? json({
+              key,
+              url,
+              schedule: schedule({ state: 'overtime', running: true, now: '2026-12-14T10:30:00Z' }),
+            })
+          : json({ key, url, schedule: schedule({ state: 'ended', now: '2026-12-14T10:40:00Z' }) });
+      },
+    });
+    render(<ConferencePage conferenceKey={key} />);
+    await screen.findByText('The planned time has ended. You can still join.');
+
+    const later = performance.now() + 10 * 60_000;
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(later);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    clock.mockRestore();
+
+    expect(
+      await screen.findByRole('heading', { name: 'This meeting has ended' }),
+    ).toBeInTheDocument();
+    expect(lookups(calls)).toBe(2);
+  });
+
   it('a join refused as not open shows the state from the answer without another lookup', async () => {
     const { calls } = mockApi({
       'GET /api/identity': () => json({ displayName: 'Alice' }),

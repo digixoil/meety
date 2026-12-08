@@ -10,16 +10,17 @@ export function useIdentity() {
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    let active = true;
+    // Cancelled when obsolete; the aborted signal also drops an answer that raced the cancel.
+    const lookup = new AbortController();
     api
-      .getIdentity()
+      .getIdentity(lookup.signal)
       .then(
-        (identity) => active && setState({ status: 'ready', displayName: identity.displayName }),
+        (identity) =>
+          !lookup.signal.aborted &&
+          setState({ status: 'ready', displayName: identity.displayName }),
       )
-      .catch(() => active && setState({ status: 'error' }));
-    return () => {
-      active = false;
-    };
+      .catch(() => !lookup.signal.aborted && setState({ status: 'error' }));
+    return () => lookup.abort();
   }, [attempt]);
 
   const setDisplayName = useCallback(

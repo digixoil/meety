@@ -5,6 +5,8 @@ import {
   localPeriod,
   nextBoundaryDelay,
   openingTime,
+  overtimeRecheckMs,
+  recheckDelay,
 } from './schedule';
 
 describe('schedule helpers', () => {
@@ -117,6 +119,38 @@ describe('schedule helpers', () => {
     expect(nextBoundaryDelay({ ...times, now: '2026-12-14T08:45:00Z' })).toBe(15 * 60_000);
     expect(nextBoundaryDelay({ ...times, now: '2026-12-14T09:59:59Z' })).toBe(1_000);
     expect(nextBoundaryDelay({ ...times, now: '2026-12-14T10:00:00Z' })).toBeNull();
+  });
+
+  it('refuses dates that do not exist instead of rolling them over', () => {
+    for (const date of [
+      '2027-02-29',
+      '2026-02-30',
+      '2026-04-31',
+      '2026-13-01',
+      '2026-00-10',
+      '0099-01-01',
+    ]) {
+      expect(iso(date, '10:00', '11:00')).toEqual({ ok: false, problem: 'unreadable' });
+    }
+    expect((iso('2028-02-29', '10:00', '11:00') as string[])[0]).toBe('2028-02-29T09:00:00.000Z');
+    // The intended rollover of an end after midnight still crosses months.
+    expect((iso('2026-12-31', '23:00', '01:00') as string[])[1]).toBe('2027-01-01T00:00:00.000Z');
+  });
+
+  it('asks again after the next boundary, every few minutes in overtime, never after the end', () => {
+    const times = {
+      opensAt: '2026-12-14T08:45:00Z',
+      startsAt: '2026-12-14T09:00:00Z',
+      endsAt: '2026-12-14T10:00:00Z',
+      running: true,
+    };
+    expect(recheckDelay({ ...times, now: '2026-12-14T08:44:00Z', state: 'notYetOpen' })).toBe(
+      60_500,
+    );
+    expect(recheckDelay({ ...times, now: '2026-12-14T10:30:00Z', state: 'overtime' })).toBe(
+      overtimeRecheckMs,
+    );
+    expect(recheckDelay({ ...times, now: '2026-12-14T10:30:00Z', state: 'ended' })).toBeNull();
   });
 
   describe("in a chosen zone, not the device's", () => {

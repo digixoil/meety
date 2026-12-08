@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { PageHeading } from '../components/PageHeading';
+import { CameraSwitch } from './CameraSwitch';
 import { gridShape } from './gridShape';
 import {
   focusedKey,
@@ -11,31 +11,15 @@ import {
   type FocusChoice,
   type TileView,
 } from './layout';
-import {
-  BellIcon,
-  CameraIcon,
-  CheckIcon,
-  CollapseIcon,
-  ExpandIcon,
-  FloatingIcon,
-  LeaveIcon,
-  LinkIcon,
-  MicrophoneIcon,
-  ScreenShareIcon,
-  SwitchCameraIcon,
-} from './Icons';
+import { FloatingIcon } from './Icons';
 import { AudioSink } from './Media';
-import { Tile, Toggle } from './MeetingParts';
+import { MeetingControls } from './MeetingControls';
+import { MeetingEnded } from './MeetingEnded';
+import { Tile } from './MeetingParts';
 import { meetingEvents } from './meetingEvents';
-import {
-  cameraSwitchMode,
-  nextCamera,
-  type EndReason,
-  type MeetingSession,
-  type MeetingSnapshot,
-} from './session';
-import { playCue, setSoundsEnabled, soundsEnabled, unlockSounds } from './sounds';
-import { useAutoHide, wakeZoneAttribute } from './useAutoHide';
+import type { MeetingSession, MeetingSnapshot } from './session';
+import { playCue } from './sounds';
+import { useAutoHide } from './useAutoHide';
 import { useWindowSize } from './useWindowSize';
 import { useMeeting } from './useMeeting';
 import { FloatingMeeting } from './floating/FloatingMeeting';
@@ -59,18 +43,6 @@ interface MeetingViewProps {
   onGone: () => void;
 }
 
-const endMessages: Record<EndReason, string> = {
-  left: 'You left the meeting.',
-  ended: 'The meeting has ended.',
-  full: 'The meeting is full. Try again later.',
-  removed: 'You were removed from the meeting.',
-  duplicate: 'You joined this meeting from another tab or device.',
-  'connection-lost': 'The connection to the meeting was lost.',
-  // LiveKit refuses a participant beyond the limit without telling the browser why; the server's
-  // full-room check covers joins more than a few seconds apart.
-  failed: 'Joining the meeting failed. The meeting may be full; try again in a moment.',
-};
-
 export function MeetingView({
   session,
   inviteUrl,
@@ -84,14 +56,6 @@ export function MeetingView({
   const directJoin = useDirectJoinNotice(meeting, joinedDirectly);
   const announcement = useMeetingEvents(meeting);
   const mutedHint = useMutedHint(meeting, microphoneOnJoin);
-  const [sounds, setSounds] = useState(soundsEnabled);
-  const [copied, setCopied] = useState(false);
-  // The check mark shows briefly, then the button is the link button again.
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), copiedMilliseconds);
-    return () => window.clearTimeout(timer);
-  }, [copied]);
   const [focusChoice, setFocusChoice] = useState<FocusChoice>(noFocusChoice);
   const tiles = tileList(meeting.participants);
   // A choice about a tile that is gone is forgotten (render-time update of own state).
@@ -118,7 +82,6 @@ export function MeetingView({
   // This view stays the meeting's only owner; the floating view gets its snapshot and session.
   const otherTiles = floatingTiles(tiles);
   const floating = useFloatingView({ active: inMeeting, tiles: otherTiles.length });
-  const floatingOpen = floating.phase === 'open';
   const status = meetingStatus(meeting);
 
   // The page behind must not scroll while the meeting covers it.
@@ -144,29 +107,7 @@ export function MeetingView({
   }, [focused, fullView, session]);
 
   if (meeting.status === 'disconnected' && meeting.endReason) {
-    const reason = meeting.endReason;
-    return (
-      <section className="stack" aria-labelledby="ended-title">
-        <div id="ended-title">
-          <PageHeading>
-            {reason === 'left' ? 'You left the meeting' : 'Not in the meeting'}
-          </PageHeading>
-        </div>
-        <p role={reason === 'left' ? undefined : 'alert'}>{endMessages[reason]}</p>
-        <div className="actions">
-          {reason === 'ended' ? (
-            <button type="button" onClick={onGone}>
-              OK
-            </button>
-          ) : (
-            <button type="button" onClick={onRejoin}>
-              {reason === 'left' ? 'Rejoin' : 'Try again'}
-            </button>
-          )}
-          <a href="/">Back to start</a>
-        </div>
-      </section>
-    );
+    return <MeetingEnded reason={meeting.endReason} onRejoin={onRejoin} onGone={onGone} />;
   }
 
   const remoteAudio = meeting.participants.flatMap((participant) => participant.audio);
@@ -176,15 +117,6 @@ export function MeetingView({
     tile.participant.isLocal && tile.kind === 'camera' && tile.media ? (
       <CameraSwitch meeting={meeting} session={session} canStart={canStart} />
     ) : undefined;
-
-  async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(inviteUrl);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
-  }
 
   return (
     <section
@@ -324,210 +256,19 @@ export function MeetingView({
           />,
           floating.container,
         )}
-      <div
+      <MeetingControls
         ref={controlsRef}
-        className={controlsVisible ? 'controls' : 'controls hidden'}
-        role="toolbar"
-        aria-label="Meeting controls"
-      >
-        <div className="muted-hint-slot" role="status">
-          {mutedHint && (
-            <p className="muted-hint">
-              <MicrophoneIcon off />
-              You are muted
-            </p>
-          )}
-        </div>
-        <Toggle
-          label="Microphone"
-          icon={(on) => <MicrophoneIcon off={!on} />}
-          on={meeting.microphoneOn}
-          disabled={!meeting.microphoneOn && !canStart}
-          onChange={(on) => void session.setMicrophone(on)}
-        />
-        <Toggle
-          label="Camera"
-          icon={(on) => <CameraIcon off={!on} />}
-          on={meeting.cameraOn}
-          disabled={!meeting.cameraOn && !canStart}
-          onChange={(on) => void session.setCamera(on)}
-        />
-        <Toggle
-          label="Share screen"
-          icon={(on) => <ScreenShareIcon off={!on} />}
-          on={meeting.screenOn}
-          disabled={!meeting.screenOn && !canStart}
-          onChange={(on) => void session.setScreenShare(on)}
-        />
-        <Toggle
-          label="Sounds"
-          icon={(on) => <BellIcon off={!on} />}
-          on={sounds}
-          disabled={false}
-          onChange={(on) => {
-            setSoundsEnabled(on);
-            setSounds(on);
-            if (on) unlockSounds();
-          }}
-        />
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={copied ? 'Link copied' : 'Copy link'}
-          title={copied ? 'Link copied' : 'Copy link'}
-          onClick={() => void copyLink()}
-        >
-          {copied ? <CheckIcon /> : <LinkIcon />}
-        </button>
-        <button
-          type="button"
-          className={fullView ? 'icon-button toggle on' : 'icon-button'}
-          aria-label="Full view"
-          aria-pressed={fullView}
-          title={fullView ? 'Exit full view (Esc)' : 'Full view'}
-          onClick={() => setFullView((on) => !on)}
-        >
-          {fullView ? <CollapseIcon /> : <ExpandIcon />}
-        </button>
-        {floating.support !== 'none' && (
-          <button
-            type="button"
-            className={floatingOpen ? 'icon-button toggle on' : 'icon-button'}
-            aria-label="Floating view"
-            aria-pressed={floatingOpen}
-            aria-disabled={floating.phase === 'opening'}
-            title={floatingOpen ? 'Close the floating view' : 'Floating view'}
-            onClick={floating.toggle}
-          >
-            <FloatingIcon />
-          </button>
-        )}
-        <button
-          type="button"
-          className="icon-button danger"
-          aria-label="Leave"
-          title="Leave"
-          onClick={() => void session.leave()}
-        >
-          <LeaveIcon />
-        </button>
-      </div>
+        visible={controlsVisible}
+        meeting={meeting}
+        session={session}
+        canStart={canStart}
+        mutedHint={mutedHint}
+        inviteUrl={inviteUrl}
+        fullView={fullView}
+        onFullViewChange={setFullView}
+        floating={floating}
+      />
     </section>
-  );
-}
-
-/** Switches the own camera from its picture, without another button in the controls: shown only
- * while the camera is on and another camera exists. One tap flips front/back on phones or moves to
- * the other camera; with three or more cameras it opens a short list. */
-function CameraSwitch({
-  meeting,
-  session,
-  canStart,
-}: {
-  meeting: MeetingSnapshot;
-  session: MeetingSession;
-  canStart: boolean;
-}) {
-  const [listOpen, setListOpen] = useState(false);
-  // The list is fixed to the window (tiles clip their content), below the button or above it
-  // when there is no room below.
-  const [place, setPlace] = useState<CSSProperties>({});
-  const setOpen = (value: boolean | ((open: boolean) => boolean)) => {
-    const next = typeof value === 'function' ? value(listOpen) : value;
-    const box = rootRef.current?.getBoundingClientRect();
-    if (next && box) {
-      const right = Math.max(8, window.innerWidth - box.right);
-      setPlace(
-        box.bottom + 220 > window.innerHeight && box.top > 220
-          ? { right, bottom: window.innerHeight - box.top + 6 }
-          : { right, top: box.bottom + 6 },
-      );
-    }
-    setListOpen(next);
-  };
-  const rootRef = useRef<HTMLDivElement>(null);
-  const mode = cameraSwitchMode(meeting);
-  // The list shows only while choosing is possible (closed when a camera goes away).
-  const open = listOpen && mode === 'choose';
-
-  // The list closes on a click elsewhere, and when switching is no longer possible.
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setListOpen(false);
-    };
-    document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
-  }, [open]);
-
-  if (mode === 'none') return null;
-  const next = nextCamera(meeting);
-  const label =
-    mode === 'flip'
-      ? meeting.cameraFacing === 'user'
-        ? 'Switch to the back camera'
-        : 'Switch to the front camera'
-      : mode === 'next'
-        ? `Switch camera to ${next?.label ?? 'the other camera'}`
-        : 'Choose a camera';
-  return (
-    <div
-      ref={rootRef}
-      className="camera-switch"
-      {...{ [wakeZoneAttribute]: '' }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && open) {
-          event.stopPropagation();
-          setOpen(false);
-        }
-      }}
-    >
-      <button
-        type="button"
-        className="camera-switch-button"
-        aria-label={label}
-        title={label}
-        aria-disabled={!canStart}
-        {...(mode === 'choose' ? { 'aria-expanded': open } : {})}
-        onClick={() => {
-          if (!canStart) return;
-          if (mode === 'choose') setOpen((value) => !value);
-          else void session.switchCamera();
-        }}
-      >
-        <SwitchCameraIcon />
-      </button>
-      {open && (
-        <ul
-          className="camera-list"
-          aria-label="Cameras"
-          style={place}
-          {...{ [wakeZoneAttribute]: '' }}
-        >
-          {meeting.cameras.map((camera) => {
-            const current = camera.id === meeting.activeCameraId;
-            return (
-              <li key={camera.id}>
-                <button
-                  type="button"
-                  aria-current={current ? 'true' : undefined}
-                  aria-disabled={!canStart}
-                  onClick={() => {
-                    setOpen(false);
-                    if (!current && canStart) void session.switchCamera(camera.id);
-                  }}
-                >
-                  <span className="camera-list-check" aria-hidden="true">
-                    {current && <CheckIcon />}
-                  </span>
-                  {camera.label}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
   );
 }
 
@@ -581,7 +322,6 @@ function useDirectJoinNotice(
 
 const directJoinNoticeMilliseconds = 10_000;
 const mutedHintMilliseconds = 6000;
-const copiedMilliseconds = 2000;
 
 function gridStyle(shape: { columns: number; rows: number }): CSSProperties {
   return { '--columns': shape.columns, '--rows': shape.rows } as CSSProperties;

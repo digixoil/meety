@@ -60,6 +60,10 @@ export function useFloatingView({
   const [state, setState] = useState<State>(idle);
   const videoRef = useRef<HTMLVideoElement>(null);
   const generation = useRef(0);
+  /** The request that the video player belongs to: set when a video request starts or a player is
+   * adopted. While it equals `generation`, that request owns the player and nothing older may
+   * close or adopt it. */
+  const videoClaim = useRef(0);
   /** Closes what the current request opened (window or video player). */
   const handle = useRef<(() => void) | null>(null);
   /** The tile count the open floating window was last sized for. */
@@ -197,6 +201,7 @@ export function useFloatingView({
       return;
     }
     const current = ++generation.current;
+    videoClaim.current = current;
     setState({ phase: 'opening', container: null, message: null });
     // Called at once, inside the click: the browser requires the click for the request.
     let request: Promise<unknown>;
@@ -208,8 +213,9 @@ export function useFloatingView({
     request.then(
       () => {
         if (current !== generation.current) {
-          // Closed, ended or replaced meanwhile: the late player goes again.
-          exitVideo(element, () => adoptVideo(element));
+          // Closed, ended or replaced meanwhile: the late player goes again, unless a newer
+          // request has claimed the same element (the player is then the newer request's).
+          if (!claimed()) exitVideo(element, () => adoptUnclaimed(element));
           return;
         }
         adoptVideo(element, current);
@@ -230,6 +236,7 @@ export function useFloatingView({
       if (current === generation.current) setState(idle);
       return;
     }
+    videoClaim.current = current;
     const onLeave = () => {
       if (current !== generation.current) return;
       handle.current = null;
@@ -239,9 +246,20 @@ export function useFloatingView({
     element.addEventListener('leavepictureinpicture', onLeave, { once: true });
     handle.current = () => {
       element.removeEventListener('leavepictureinpicture', onLeave);
-      exitVideo(element, () => adoptVideo(element));
+      exitVideo(element, () => adoptUnclaimed(element));
     };
     setState({ phase: 'open', container: null, message: null });
+  }
+
+  /** A video request is pending or open now (it owns the player). */
+  function claimed() {
+    return videoClaim.current === generation.current;
+  }
+
+  /** The browser refused to close a player no request owns any more: it stays, so it is shown as
+   * open again. A newer request that claimed it meanwhile keeps it. */
+  function adoptUnclaimed(element: HTMLVideoElement) {
+    if (!claimed()) adoptVideo(element);
   }
 
   const close = () => {

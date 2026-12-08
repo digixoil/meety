@@ -168,6 +168,7 @@ vi.mock('./capture', async (importOriginal) => {
 
 const { LiveKitMeetingSession } = await import('./livekitSession');
 const { DisconnectReason } = await import('livekit-client');
+const { cameraNotResumedMessage } = await import('./session');
 
 type Track = InstanceType<typeof fake.FakeTrack>;
 
@@ -637,6 +638,21 @@ describe('LiveKitMeetingSession page visibility', () => {
       expect(session.snapshot.cameraOn).toBe(true);
       expect(fake.captureTracks).toHaveBeenCalledTimes(1);
       expect(fake.captureCamera).not.toHaveBeenCalled();
+    });
+
+    it('turns the camera off with a message when it cannot resume, instead of showing it on', async () => {
+      const { session, track } = await cameraOn();
+      show('hidden');
+      await vi.advanceTimersByTimeAsync(5000);
+      track.unmute.mockRejectedValueOnce(new Error('sender gone'));
+
+      show('visible');
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(track.unmute).toHaveBeenCalledTimes(1); // not retried
+      expect(track.stop).toHaveBeenCalled();
+      expect(session.snapshot.cameraOn).toBe(false);
+      expect(session.snapshot.deviceError).toBe(cameraNotResumedMessage);
     });
 
     it('does not pause for a short look at another app', async () => {

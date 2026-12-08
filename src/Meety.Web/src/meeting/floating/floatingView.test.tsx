@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { FakeSession, participant } from '../fakeSession';
 import { MeetingView } from '../MeetingView';
 import type { MediaRef, MeetingSnapshot, ParticipantView } from '../session';
 import { floatingWindowSize } from './platform';
-import { floatingMessages } from './useFloatingView';
+import { floatingMessages, useFloatingView } from './useFloatingView';
 
 vi.mock('../sounds', () => ({
   playCue: vi.fn(),
@@ -686,6 +686,45 @@ describe('Floating view (video player with the meeting indicator)', () => {
     const live = player.streams.filter((each) => each.track.stop.mock.calls.length === 0);
     expect(live).toHaveLength(1);
     expect(session.calls).toEqual(['connect']);
+  });
+});
+
+describe('Floating view, video player requests that overlap', () => {
+  let player: ReturnType<typeof installVideoPlayer>;
+  beforeEach(() => {
+    player = installVideoPlayer();
+  });
+  afterEach(removeVideoPlayer);
+
+  it('a late answer to an older request leaves the newer request its player', async () => {
+    const element = document.createElement('video');
+    Object.defineProperty(element, 'srcObject', { configurable: true, value: {} });
+    Object.defineProperty(element, 'readyState', { configurable: true, value: 1 });
+    const answers: (() => void)[] = [];
+    player.request.mockImplementation(
+      () =>
+        new Promise<PictureInPictureWindow>((done) => {
+          answers.push(() => done(player.enter(element)));
+        }),
+    );
+    const { result } = renderHook(() => useFloatingView({ active: true, tiles: 1 }));
+    expect(result.current.support).toBe('video');
+    result.current.videoRef.current = element;
+
+    act(() => result.current.toggle()); // first request
+    act(() => result.current.close()); // closed while it is still opening
+    act(() => result.current.toggle()); // second request
+    expect(player.request).toHaveBeenCalledTimes(2);
+
+    await act(async () => answers[0]?.()); // the first answer arrives late
+    expect(player.exit).not.toHaveBeenCalled();
+    await act(async () => answers[1]?.());
+
+    expect(result.current.phase).toBe('open');
+    expect(player.shown).toBe(element);
+    act(() => result.current.close());
+    expect(player.exit).toHaveBeenCalledTimes(1);
+    expect(result.current.phase).toBe('idle');
   });
 });
 

@@ -29,18 +29,16 @@ export function HomePage() {
 
   // Some servers require a code to start meetings (joining with a link never needs one).
   useEffect(() => {
-    let active = true;
+    const lookup = new AbortController();
     api
-      .getFeatures()
+      .getFeatures(lookup.signal)
       .then((features) => {
-        if (!active) return;
+        if (lookup.signal.aborted) return;
         setCodeNeeded(features.creationCodeRequired);
         setSchedulingAvailable(features.schedulingAvailable === true);
       })
       .catch(() => undefined);
-    return () => {
-      active = false;
-    };
+    return () => lookup.abort();
   }, []);
 
   async function start(event?: FormEvent) {

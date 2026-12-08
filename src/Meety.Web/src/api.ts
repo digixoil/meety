@@ -1,5 +1,6 @@
 /** Typed client for the Meety API. All calls are same-origin JSON; the server answers errors with
- * ProblemDetails, surfaced here as ApiError (status + stable type). Tokens are never stored. */
+ * ProblemDetails, surfaced here as ApiError (status + stable type). Tokens are never stored. Reads
+ * take an optional AbortSignal: an obsolete read is cancelled, and rejects with isCancelled(). */
 
 export type ScheduleState = 'notYetOpen' | 'early' | 'open' | 'overtime' | 'ended';
 
@@ -140,53 +141,102 @@ export function isSchedule(value: unknown): value is ScheduleInfo {
 
 function isConference(value: unknown): value is ConferenceInfo {
   if (!hasStrings(value, 'key', 'url')) return false;
-  const { schedule, launch } = value as Record<string, unknown>;
+  const { testMeeting, schedule, launch } = value as Record<string, unknown>;
   return (
+    value.key !== '' &&
+    value.url !== '' &&
+    (testMeeting === undefined || typeof testMeeting === 'boolean') &&
     (schedule === undefined || schedule === null || isSchedule(schedule)) &&
     (launch === undefined || launch === null || isLaunch(launch))
   );
 }
-const isJoin: Check<JoinInfo> = (value) =>
-  hasStrings(value, 'serverUrl', 'accessToken', 'participantId', 'displayName');
+
+/** Every field is needed to connect: an empty one is as unusable as a missing one. */
+function isJoin(value: unknown): value is JoinInfo {
+  return (
+    hasStrings(value, 'serverUrl', 'accessToken', 'participantId', 'displayName') &&
+    [value.serverUrl, value.accessToken, value.participantId, value.displayName].every(
+      (field) => field !== '',
+    )
+  );
+}
 function isIdentity(value: unknown): value is { displayName: string | null } {
   return isObject(value) && (value.displayName === null || typeof value.displayName === 'string');
 }
 const isSavedIdentity: Check<{ displayName: string }> = (value) => hasStrings(value, 'displayName');
 function isFeatures(value: unknown): value is FeaturesInfo {
-  return isObject(value) && typeof value.creationCodeRequired === 'boolean';
+  return (
+    isObject(value) &&
+    typeof value.creationCodeRequired === 'boolean' &&
+    (value.schedulingAvailable === undefined || typeof value.schedulingAvailable === 'boolean')
+  );
 }
 
-async function send(method: string, path: string, body?: unknown): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), requestTimeoutMs);
+/** The caller gave up on the request (its AbortSignal): not a failure to show. A cancelled change
+ * may still have reached the server. */
+export function isCancelled(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError';
+}
+
+/** A finished exchange: the answer and its body, read as JSON (undefined when empty or not JSON). */
+type Answer = { response: Response; body: unknown };
+
+/** Sends a request and reads its whole answer within requestTimeoutMs: an answer whose headers
+ * arrive but whose body stalls is given up like one that never arrives. `signal` cancels it. */
+async function send(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<Answer> {
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), requestTimeoutMs);
+  const cancel = () => deadline.abort();
+  signal?.addEventListener('abort', cancel);
   try {
-    return await fetch(path, {
+    if (signal?.aborted) throw new DOMException('Cancelled.', 'AbortError');
+    const response = await fetch(path, {
       method,
       credentials: 'same-origin',
-      signal: controller.signal,
+      signal: deadline.signal,
       headers:
         body === undefined
           ? { Accept: 'application/json' }
           : { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    return { response, body: await readJson(response, deadline.signal) };
   } catch {
-    // Network failure or no answer in time; a state change may still have reached the server,
-    // so nothing is retried automatically.
+    // Cancelled by the caller, or a network failure or no (whole) answer in time. A state change
+    // may still have reached the server, so nothing is retried automatically.
+    if (signal?.aborted) throw new DOMException('Cancelled.', 'AbortError');
     throw new ApiError(0, 'The server cannot be reached.');
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
   }
 }
 
-async function failed(response: Response): Promise<ApiError> {
-  let problem: unknown = null;
-  try {
-    problem = await response.json();
-  } catch {
-    // Not a ProblemDetails body (for example a proxy error page).
-  }
-  const fields = isObject(problem) ? problem : {};
+/** The body as JSON, or undefined when it is empty or not JSON. Rejects once `signal` aborts, also
+ * when the body stream itself does not notice. */
+function readJson(response: Response, signal: AbortSignal): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(new DOMException('Stopped.', 'AbortError'));
+    if (signal.aborted) {
+      stop();
+      return;
+    }
+    signal.addEventListener('abort', stop, { once: true });
+    response
+      .json()
+      .then(resolve, () => resolve(undefined))
+      .finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+function failed({ response, body }: Answer): ApiError {
+  // Not always a ProblemDetails body (for example a proxy error page).
+  const fields = isObject(body) ? body : {};
   return new ApiError(
     response.status,
     stringOrUndefined(fields.title) ?? `Request failed (${response.status})`,
@@ -197,31 +247,34 @@ async function failed(response: Response): Promise<ApiError> {
 }
 
 /** A request whose success answer carries data of the checked shape. */
-async function request<T>(method: string, path: string, check: Check<T>, body?: unknown) {
-  const response = await send(method, path, body);
-  if (!response.ok) throw await failed(response);
-  let value: unknown = undefined;
-  try {
-    value = await response.json();
-  } catch {
-    // Empty or not JSON: rejected below.
-  }
-  if (!check(value)) throw new ApiError(unexpectedAnswer, 'Unexpected answer from the server.');
-  return value;
+async function request<T>(
+  method: string,
+  path: string,
+  check: Check<T>,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const answer = await send(method, path, body, signal);
+  if (!answer.response.ok) throw failed(answer);
+  if (!check(answer.body))
+    throw new ApiError(unexpectedAnswer, 'Unexpected answer from the server.');
+  return answer.body;
 }
 
 /** A request whose success answer has no body. */
 async function command(method: string, path: string): Promise<void> {
-  const response = await send(method, path);
-  if (!response.ok) throw await failed(response);
+  const answer = await send(method, path);
+  if (!answer.response.ok) throw failed(answer);
 }
 
 export const api = {
-  getIdentity: () => request('GET', '/api/identity', isIdentity),
+  getIdentity: (signal?: AbortSignal) =>
+    request('GET', '/api/identity', isIdentity, undefined, signal),
   setIdentity: (displayName: string) =>
     request('PUT', '/api/identity', isSavedIdentity, { displayName }),
   forgetIdentity: () => command('DELETE', '/api/identity'),
-  getFeatures: () => request('GET', '/api/features', isFeatures),
+  getFeatures: (signal?: AbortSignal) =>
+    request('GET', '/api/features', isFeatures, undefined, signal),
   createConference: (creationCode?: string) =>
     request(
       'POST',
@@ -230,12 +283,14 @@ export const api = {
       creationCode === undefined ? undefined : { creationCode },
     ),
   /** `launch`: the link's launch value, checked by the server for this meeting. */
-  getConference: (key: string, launch?: string | null) =>
+  getConference: (key: string, launch?: string | null, signal?: AbortSignal) =>
     request(
       'GET',
       `/api/conferences/${encodeURIComponent(key)}` +
         (launch ? `?launch=${encodeURIComponent(launch)}` : ''),
       isConference,
+      undefined,
+      signal,
     ),
   joinConference: (key: string) =>
     request('POST', `/api/conferences/${encodeURIComponent(key)}/join`, isJoin),

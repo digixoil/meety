@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   api,
   ApiError,
@@ -6,20 +6,26 @@ import {
   ProblemTypes,
   type ConferenceInfo,
   type JoinInfo,
-  type ScheduleInfo,
 } from '../api';
 import { CopyLink } from '../components/CopyLink';
 import { NameForm } from '../components/NameForm';
 import { PageHeading } from '../components/PageHeading';
+import { TimeZoneLine } from '../components/TimeZoneLine';
+import {
+  DeviceSwitch,
+  NotReachable,
+  ScheduledEnded,
+  ScheduleNote,
+  TestMeetingNote,
+  Unavailable,
+} from './ConferenceParts';
+import { useScheduleRecheck } from './useScheduleRecheck';
 import { useIdentity } from '../identity';
 import { LiveKitMeetingSession } from '../meeting/livekitSession';
 import { MeetingView } from '../meeting/MeetingView';
 import { unlockSounds } from '../meeting/sounds';
 import { MicrophoneIcon, CameraIcon } from '../meeting/Icons';
 import { noDevices, type DeviceChoice, type MeetingSession } from '../meeting/session';
-import { formatMoment, formatPeriod, maxRecheckMs, nextBoundaryDelay } from '../schedule';
-import { useTimeZone } from '../timeZone';
-import { TimeZoneLine } from '../components/TimeZoneLine';
 
 type Lookup =
   | { status: 'loading' }
@@ -76,16 +82,18 @@ export function ConferencePage({
   }, [launchToken]);
   // Asking the server again (a scheduled meeting's boundary passed, or its room closed).
   const [lookupRound, setLookupRound] = useState(0);
-  const recheck = () => setLookupRound((round) => round + 1);
-  // When the shown schedule arrived, to tell after a suspension whether a boundary has passed.
+  const recheck = useCallback(() => setLookupRound((round) => round + 1), []);
+  // When the shown schedule arrived, to tell after a suspension whether a check fell due.
   const receivedAt = useRef(0);
 
   useEffect(() => {
-    let active = true;
+    // A newer lookup (or leaving the page) cancels this one; the aborted signal also drops an
+    // answer that raced the cancel.
+    const lookup = new AbortController();
     api
-      .getConference(conferenceKey, launchHandled.current ? null : launchToken)
+      .getConference(conferenceKey, launchHandled.current ? null : launchToken, lookup.signal)
       .then((conference) => {
-        if (!active) return;
+        if (lookup.signal.aborted) return;
         receivedAt.current = performance.now();
         if (!launchHandled.current) {
           launchHandled.current = true;
@@ -100,45 +108,24 @@ export function ConferencePage({
         setLookup({ status: 'found', conference });
       })
       .catch((error: unknown) => {
-        if (!active) return;
+        if (lookup.signal.aborted) return;
         if (error instanceof ApiError && error.status === 404) {
           setLookup({ status: 'notFound' });
         } else {
           setLookup({ status: 'unavailable', message: describeError(error) });
         }
       });
-    return () => {
-      active = false;
-    };
+    return () => lookup.abort();
   }, [conferenceKey, lookupRound, launchToken]);
 
-  // A scheduled meeting changes state at its opening, start and end: one timer to the next of them
-  // (from the server's clock), and one check when the page becomes visible again after a boundary
-  // may have passed (sleep and background tabs delay timers). No polling in between.
-  const schedule = lookup.status === 'found' ? lookup.conference.schedule : null;
-  const inMeeting = meeting !== null;
-  useEffect(() => {
-    if (!schedule || inMeeting) return;
-    const delay = nextBoundaryDelay(schedule);
-    if (delay === null) return;
-    const wait = Math.min(delay + 500, maxRecheckMs);
-    const timer = window.setTimeout(recheck, wait);
-    const onVisible = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        performance.now() - receivedAt.current >= wait
-      ) {
-        recheck();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('pageshow', onVisible);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('pageshow', onVisible);
-    };
-  }, [schedule, inMeeting]);
+  // A scheduled meeting changes state at its opening, start and end, and a meeting in overtime ends
+  // when its room closes: the hook asks again at those moments, not in between.
+  useScheduleRecheck(
+    lookup.status === 'found' ? lookup.conference.schedule : null,
+    receivedAt,
+    recheck,
+    meeting !== null,
+  );
 
   // Joining without the pre-join screen, once, as soon as the visitor has a name and the meeting can
   // be joined. A failure shows the pre-join screen with its message; nothing is retried.
@@ -228,20 +215,9 @@ export function ConferencePage({
 
   if (lookup.status === 'unavailable' || identity.status === 'error') {
     return (
-      <section className="stack" aria-labelledby="temporary-title">
-        <div id="temporary-title">
-          <PageHeading>Meeting not reachable right now</PageHeading>
-        </div>
-        <p role="alert">
-          {lookup.status === 'unavailable' ? lookup.message : 'The server cannot be reached.'}
-        </p>
-        <div className="actions">
-          <button type="button" onClick={() => window.location.reload()}>
-            Try again
-          </button>
-          <a href="/">Back to start</a>
-        </div>
-      </section>
+      <NotReachable
+        message={lookup.status === 'unavailable' ? lookup.message : 'The server cannot be reached.'}
+      />
     );
   }
 
@@ -332,101 +308,6 @@ export function ConferencePage({
         url={conference.url}
         note={conference.schedule ? 'Anyone with this link can join.' : undefined}
       />
-    </section>
-  );
-}
-
-/** Where a scheduled meeting stands, in the visitor's time zone. */
-function ScheduleNote({ schedule }: { schedule: ScheduleInfo }) {
-  const zone = useTimeZone();
-  const period = formatPeriod(
-    new Date(schedule.startsAt),
-    new Date(schedule.endsAt),
-    undefined,
-    zone,
-  );
-  const opens = formatMoment(new Date(schedule.opensAt), new Date(schedule.now), undefined, zone);
-  return (
-    <p className="schedule-note" role="status">
-      {schedule.state === 'notYetOpen' && `Planned for ${period}. It can be opened from ${opens}.`}
-      {schedule.state === 'early' &&
-        `Planned for ${period}. You are early: you can check your camera and microphone.`}
-      {schedule.state === 'open' && `Planned for ${period}.`}
-      {schedule.state === 'overtime' && 'The planned time has ended. You can still join.'}
-    </p>
-  );
-}
-
-function ScheduledEnded({ schedule }: { schedule: ScheduleInfo }) {
-  const zone = useTimeZone();
-  return (
-    <section className="stack" aria-labelledby="ended-title">
-      <div id="ended-title">
-        <PageHeading>This meeting has ended</PageHeading>
-      </div>
-      <p>
-        It was planned for{' '}
-        {formatPeriod(new Date(schedule.startsAt), new Date(schedule.endsAt), undefined, zone)} and
-        can no longer be started.
-      </p>
-      <TimeZoneLine />
-      <a href="/">Back to start</a>
-    </section>
-  );
-}
-
-/** A pre-join switch: records the choice only; no device is touched until the meeting connects. */
-function DeviceSwitch({
-  label,
-  icon,
-  on,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  icon: (on: boolean) => ReactNode;
-  on: boolean;
-  disabled: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      disabled={disabled}
-      className={on ? 'device-switch on' : 'device-switch'}
-      onClick={() => onChange(!on)}
-    >
-      <span className="device-switch-icon">{icon(on)}</span>
-      <span>{label}</span>
-      <span className="device-switch-state" aria-hidden="true">
-        {on ? 'On' : 'Off'}
-      </span>
-    </button>
-  );
-}
-
-/** The server's test meeting: a fixed link for testing, which works until the operator removes it. */
-function TestMeetingNote() {
-  return (
-    <p className="test-meeting-note" role="note">
-      Test meeting: this link stays valid.
-    </p>
-  );
-}
-
-function Unavailable() {
-  return (
-    <section className="stack" aria-labelledby="unavailable-title">
-      <div id="unavailable-title">
-        <PageHeading>This meeting is not available</PageHeading>
-      </div>
-      <p>
-        The meeting has ended, or the link is not complete. Meetings end shortly after everyone has
-        left.
-      </p>
-      <a href="/">Back to start</a>
     </section>
   );
 }

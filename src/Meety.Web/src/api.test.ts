@@ -1,4 +1,4 @@
-import { api, ApiError, describeError, requestTimeoutMs } from './api';
+import { api, ApiError, describeError, isCancelled, requestTimeoutMs } from './api';
 import { json, mockApi } from './test-utils';
 
 const key = 'AbCdEfGhIjKlMnOpQrSt_g';
@@ -87,5 +87,64 @@ describe('api', () => {
 
     expect(error.status).toBe(500);
     expect(error.message).toBe('Request failed (500)');
+  });
+
+  it('gives up on an answer whose body stalls after the headers, as "cannot be reached"', async () => {
+    vi.useFakeTimers();
+    const stalled = new Response(null, { status: 200 });
+    vi.spyOn(stalled, 'json').mockReturnValue(new Promise(() => undefined));
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(stalled);
+
+    const joining = failure(api.joinConference(key));
+    await vi.advanceTimersByTimeAsync(requestTimeoutMs);
+
+    expect((await joining).status).toBe(0);
+  });
+
+  it('a read cancelled by the caller is not an application failure', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+        }),
+    );
+    const lookup = new AbortController();
+
+    const pending = api.getConference('x', null, lookup.signal);
+    lookup.abort();
+
+    const error: unknown = await pending.catch((reason: unknown) => reason);
+    expect(isCancelled(error)).toBe(true);
+    expect(error).not.toBeInstanceOf(ApiError);
+  });
+
+  it('rejects wrongly typed optional fields and empty credentials', async () => {
+    mockApi({
+      'GET /api/features': () => json({ creationCodeRequired: false, schedulingAvailable: 'yes' }),
+      'GET /api/conferences/x': () => json({ key: 'x', url: 'https://m.test/x', testMeeting: 1 }),
+      [joinPath]: () =>
+        json({
+          serverUrl: 'wss://rtc.example.test',
+          accessToken: '',
+          participantId: 'p',
+          displayName: 'A',
+        }),
+    });
+
+    for (const call of [api.getFeatures(), api.getConference('x'), api.joinConference(key)]) {
+      expect((await failure(call)).message).toBe('Unexpected answer from the server.');
+    }
+  });
+
+  it('accepts answers without the optional fields', async () => {
+    mockApi({
+      'GET /api/features': () => json({ creationCodeRequired: true }),
+      'GET /api/conferences/x': () => json({ key: 'x', url: 'https://m.test/x' }),
+    });
+
+    await expect(api.getFeatures()).resolves.toEqual({ creationCodeRequired: true });
+    await expect(api.getConference('x')).resolves.toEqual({ key: 'x', url: 'https://m.test/x' });
   });
 });
