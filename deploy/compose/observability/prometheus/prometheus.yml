@@ -1,0 +1,23 @@
+# Prometheus for the observability stack. Nothing is scraped here: the app's metrics arrive by
+# OTLP (through Alloy), LiveKit's by remote write (Alloy scrapes them), Tempo's span metrics by
+# remote write.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+otlp:
+  # Resource attributes that become labels on every OTLP series (the rest stay in target_info).
+  promote_resource_attributes:
+    - service.name
+    - service.version
+    - deployment.environment.name
+
+storage:
+  tsdb:
+    # OTLP batches can arrive slightly out of order.
+    out_of_order_time_window: 5m
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

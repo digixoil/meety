@@ -73,7 +73,7 @@ Four ways to run it, from the lightest:
 | .NET SDK | 10.0.100 or a later 10.0 feature band (`src/global.json`) | server, AppHost, .NET tests |
 | Node.js with npm | 24 or later (`engines` in `package.json`; npm refuses older) | web client, its tests, end-to-end tests |
 | Docker with Compose v2 | current | LiveKit, the full stack, image builds, contract and end-to-end tests |
-| Docker buildx | current (part of Docker Desktop; on Linux `docker-buildx-plugin`) | LiveKit's webhooks and metrics in the Aspire stack ([observability](observability.md#while-developing-aspire-dashboard)); the stack runs without them otherwise |
+| Docker buildx | current (part of Docker Desktop, in WSL while it runs; on Linux `docker-buildx-plugin`) | LiveKit's webhooks and metrics in the Aspire stack ([observability](observability.md#while-developing-aspire-dashboard)); the stack runs without them otherwise |
 
 Optional:
 
@@ -274,6 +274,10 @@ Open `http://127.0.0.1:8080`. Settings come from `.env`
 ([configuration.md](configuration.md#stack-settings-docker-compose)).
 `docker compose down` stops it; `down -v` also removes the key ring volume.
 
+With Grafana, Loki, Tempo and Prometheus next to it (no Aspire): the preset
+`local-observability` instead of `local-full`, then Grafana on
+`http://127.0.0.1:3000` ([observability.md](observability.md#grafana-stack-docker-compose)).
+
 ### D. Behind Traefik with HTTPS
 
 `presets/local-traefik.env.example` routes `meet.localhost`,
@@ -356,6 +360,10 @@ renders its snapshot ([architecture.md](architecture.md#web-client-and-media)).
   leaving and why), and filter the structured logs at Debug for the server's
   decisions. What each operation emits, workflows to try and the limits:
   [observability.md](observability.md).
+- Grafana stack (stack C with the `local-observability` preset): the same
+  telemetry in Grafana with Loki, Tempo and Prometheus, kept across
+  restarts, plus LiveKit's logs and metrics and a Meety dashboard
+  ([observability.md](observability.md#grafana-stack-docker-compose)).
 - Stack B: set `Meety__Observability__Profile=Diagnostic` for the server and
   point `OTEL_EXPORTER_OTLP_ENDPOINT` at any OTLP receiver, for example the
   standalone dashboard
@@ -494,7 +502,8 @@ Documentation pictures, the test lab and the manual release checks:
 | Symptom | Cause and fix |
 | --- | --- |
 | "Node.js … is too old", or `web-installer` exits with code 1 | Node.js older than 24: [switch](#nodejs-versions), open a new terminal |
-| "LiveKit's webhooks and metrics are not wired: Docker buildx is not installed" | Install buildx (`docker-buildx-plugin` on Linux) and start again; the stack works without it, minus LiveKit's events and metrics |
+| "LiveKit's webhooks and metrics are not wired: Docker buildx is not installed" | In WSL with Docker Desktop: start Docker Desktop (its integration links buildx and Compose into WSL only while it runs). Native Linux engine: install `docker-buildx-plugin`. Then start again; the stack works without it, minus LiveKit's events and metrics |
+| `docker: unknown command: docker compose` in WSL | Docker Desktop is not running: its Compose plugin in WSL is a link into it. Start Docker Desktop, or install `docker-compose-plugin` for a native engine |
 | `livekit` FailedToStart, "port is already allocated" | Another LiveKit (often the Compose one) holds 7880–7882: `docker compose down` in `deploy/compose` |
 | Resources wait for ever, "Ensure that Docker is running" | Start Docker Desktop or the Docker service |
 | `ci/e2e.sh`: "ports are not available" for 8080 or 7880–7882 | Another stack holds them, for example the Aspire stack (also one started from Windows while you work in WSL). Stop it, or move the test stack: `MEETY_APP_PORT=18080 MEETY_PUBLIC_BASE_URL=http://127.0.0.1:18080 MEETY_LIVEKIT_HTTP_PORT=17880 MEETY_LIVEKIT_PUBLIC_URL=ws://127.0.0.1:17880 MEETY_RTC_TCP_PORT=17881 MEETY_RTC_UDP_PORT=17882 ci/e2e.sh` |

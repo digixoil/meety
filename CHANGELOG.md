@@ -33,6 +33,15 @@ All notable changes are recorded here. The format follows
   are logged once. The development stack runs the server with the Diagnostic
   profile and, with Docker buildx, wires LiveKit's webhooks and forwards its
   Prometheus metrics to the dashboard through an OpenTelemetry Collector.
+- A Grafana observability stack for Docker Compose, without Aspire
+  ([observability.md](doc/observability.md#grafana-stack-docker-compose)):
+  the overlay `compose.observability.yaml` and the preset
+  `local-observability` run Grafana with Loki, Tempo, Prometheus and Alloy
+  next to the app and LiveKit, with a Meety dashboard, linked logs, traces and
+  metrics, LiveKit's logs and metrics, and a readiness probe. New optional
+  stack settings: `MEETY_OBSERVABILITY_PROFILE`, `MEETY_LIVEKIT_WEBHOOKS`,
+  `MEETY_LIVEKIT_WEBHOOK_URLS`, `MEETY_LIVEKIT_PROMETHEUS_PORT` (all off by
+  default).
 - A development stack with one command (`dotnet run --project src/Meety.AppHost`,
   Aspire): LiveKit, server and web client with matching settings, a dashboard,
   profiles for the integration API and for limits, launch configurations for
@@ -49,6 +58,14 @@ All notable changes are recorded here. The format follows
 - ASP.NET Core's own request logs, which print raw paths and with them
   invitation keys, stay below Warning in every environment; the new request
   log replaces them.
+- Upgrade notes ([in production](doc/observability.md#in-production)): the
+  request log line (1005) ends in an outcome (`answered 401
+  api_key_invalid`): filter on its fields, not its text. Failed health
+  probes no longer log an error each; readiness changes are logged once
+  (1404 lost, 1405 back): move alerts there or to `/health/ready`. Each
+  request refused by a rate limit logs one Information line (1105). Keep the
+  observability profile at `Standard` and LiveKit's webhook path off the
+  public route.
 - `ci/gates.sh` checks that every LiveKit image pin names the same version.
 - The Vite dev server also forwards `/integration`, so the integration API and
   its reference page work on `http://127.0.0.1:5173` in development.

@@ -54,6 +54,9 @@ services:
       OTEL_EXPORTER_OTLP_PROTOCOL: ${MEETY_OTLP_PROTOCOL:-grpc}
       OTEL_EXPORTER_OTLP_HEADERS: ${MEETY_OTLP_HEADERS:-}
       OTEL_SERVICE_NAME: ${MEETY_OTLP_SERVICE_NAME:-meety}
+      # Observability profile (Standard for production) and LiveKit's webhooks (with MEETY_LIVEKIT_WEBHOOK_URLS).
+      Meety__Observability__Profile: ${MEETY_OBSERVABILITY_PROFILE:-Standard}
+      Meety__Observability__LiveKitWebhooks: ${MEETY_LIVEKIT_WEBHOOKS:-false}
     volumes:
       - app-keys:/data/keys
     ports:
@@ -116,6 +119,13 @@ services:
           # any public address. Hardened TURN (./set-turn-scope.sh) relays only to LiveKit itself.
           deny_peer_cidrs: ${MEETY_TURN_DENY_PEER_CIDRS:-[]}
           allow_restricted_peer_cidrs: ${MEETY_TURN_ALLOW_PEER_CIDRS:-[]}
+        # Telemetry, off by default: Prometheus metrics on this port inside the container networks
+        # (0 = off; never publish it) and webhook receivers inside the deployment (for example
+        # ["http://app:8080/system/livekit/webhook"] with MEETY_LIVEKIT_WEBHOOKS=true).
+        prometheus_port: ${MEETY_LIVEKIT_PROMETHEUS_PORT:-0}
+        webhook:
+          api_key: "${MEETY_LIVEKIT_API_KEY:?set MEETY_LIVEKIT_API_KEY}"
+          urls: ${MEETY_LIVEKIT_WEBHOOK_URLS:-[]}
     user: "65532:65532"
     ports:
       # Signaling for local use without Traefik (loopback by default).

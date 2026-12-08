@@ -11,6 +11,7 @@ backend in a deployment. Settings: [configuration.md](configuration.md#telemetry
 - [Signals at a glance](#signals-at-a-glance)
 - [Profiles](#profiles)
 - [While developing (Aspire dashboard)](#while-developing-aspire-dashboard)
+- [Grafana stack (Docker Compose)](#grafana-stack-docker-compose)
 - [Following one participation](#following-one-participation)
 - [Workflows to try](#workflows-to-try)
 - [Telemetry catalog](#telemetry-catalog)
@@ -21,6 +22,7 @@ backend in a deployment. Settings: [configuration.md](configuration.md#telemetry
 - [Browser reports](#browser-reports)
 - [LiveKit's view](#livekits-view)
 - [Turning export on in a deployment](#turning-export-on-in-a-deployment)
+- [In production](#in-production)
 - [Privacy](#privacy)
 - [Limitations](#limitations)
 - [Changing telemetry](#changing-telemetry)
@@ -62,7 +64,7 @@ profiles: request outcomes, readiness changes, LiveKit spans, the metrics, and
 the LiveKit events when the webhooks are on.
 
 To observe more in a deployment for a while, set the profile to Diagnostic
-and back; a single log category can be raised on its own too
+and back (not permanently: [in production](#in-production)); a single log category can be raised on its own too
 (`Logging__LogLevel__Meety.Server.Conferences=Debug`).
 
 ## While developing (Aspire dashboard)
@@ -86,9 +88,95 @@ the trace.
 **LiveKit's webhooks and metrics in the stack** need Aspire's container
 tunnel (LiveKit in its container reaches the server and the dashboard on the
 host through it), which Aspire builds with Docker buildx. Docker Desktop has
-buildx; on Linux install the `docker-buildx-plugin` package. Without buildx
-the stack still starts, prints `LiveKit's webhooks and metrics are not
-wired: ...`, and runs without them.
+buildx; on Linux install the `docker-buildx-plugin` package. In WSL, Docker
+Desktop's integration provides buildx (and Compose) only while Docker Desktop
+runs: its plugins are links into it. Without buildx the stack still starts,
+prints `LiveKit's webhooks and metrics are not wired: ...`, and runs without
+them; the [Grafana stack](#grafana-stack-docker-compose) needs no tunnel.
+
+## Grafana stack (Docker Compose)
+
+The same telemetry in Grafana, with Loki, Tempo and Prometheus behind it, and
+no Aspire: the overlay `deploy/compose/compose.observability.yaml` adds the
+backends to the Compose stack and turns the app's and LiveKit's telemetry on.
+The data stays across restarts, and the dashboards, LogQL, TraceQL and PromQL
+are the same as against any Grafana backend.
+
+```text
+app      --OTLP: logs, traces, metrics-->  Alloy  -->  Loki, Tempo, Prometheus
+LiveKit  --webhooks-->  app                Alloy  --scrape :6789-->  LiveKit's metrics
+LiveKit, Traefik  --JSON stdout-->  Docker  -->  Alloy  -->  Loki
+Alloy    --probe /health/ready every 15 s-->  app      Tempo  --span metrics, service graph-->  Prometheus
+                                   Grafana queries Prometheus, Loki and Tempo
+```
+
+Start it from `deploy/compose` (Docker with Compose, no .NET or Node.js
+needed; the app is built from the checkout):
+
+```bash
+cp presets/local-observability.env.example .env
+./set-local-ip.sh                       # media address: browsers never use loopback for WebRTC
+docker compose up -d --build --wait
+```
+
+| Open | What |
+| --- | --- |
+| `http://127.0.0.1:8080` | Meety |
+| `http://127.0.0.1:3000` | Grafana (`admin` / `admin`, from the preset): dashboard **Meety overview**, Explore |
+| `http://127.0.0.1:12345` | Alloy: pipeline components and their health |
+| `http://127.0.0.1:9090`, `:3100`, `:3200` | Prometheus, Loki and Tempo APIs |
+| `127.0.0.1:4317`, `:4318` | OTLP into Alloy, for a server run from an IDE |
+
+Every port binds to loopback; change one in `.env` when it is taken
+(`MEETY_GRAFANA_PORT` and the others in the preset).
+
+**In Grafana:**
+
+- **Meety overview** (home dashboard): LiveKit readiness, rooms and
+  participants now; requests by outcome and route, request and LiveKit call
+  durations, meeting starts and turn waits; joins, LiveKit events,
+  participation and meeting durations, disconnect reasons; browser events,
+  connect and reconnect times, round trip by candidate type, loss and jitter;
+  warnings and errors of Meety and LiveKit.
+- **A participation:** Explore → Tempo →
+  `{name="POST /api/conferences/{key}/join"}`; the trace holds the browser's
+  and LiveKit's events as described in
+  [Following one participation](#following-one-participation). A span's
+  **Logs** button opens its log lines (media statistics included); a log
+  line's **TraceID** opens its trace.
+- **Logs:** Explore → Loki → `{service_name="meety"}` (OTLP, with
+  `severity_text` and trace ids) or `{service_name="livekit"} | json`
+  (LiveKit's own log, `level` as a label).
+- **Service graph:** Explore → Tempo → Service Graph (the app, LiveKit's room
+  API and the webhook calls).
+
+**From an IDE:** a server started with `dotnet run` can send to the same
+stack: `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317` and
+`Meety__Observability__Profile=Diagnostic`. LiveKit's webhooks still go to the
+container app.
+
+**Data:** named volumes keep it; Loki and Tempo hold 72 hours, Prometheus
+7 days (`MEETY_METRICS_RETENTION`). `docker compose down` keeps the data;
+`docker compose down -v` removes it, and the app's key ring with it (saved
+display names reset).
+
+**Mind:**
+
+- The app sends metrics every 15 s in this stack (`OTEL_METRIC_EXPORT_INTERVAL`;
+  the SDK's default is 60 s, too coarse for one-minute rates). The first
+  numbers appear within about 15 s.
+- The readiness gauge updates only when `/health/ready` is called; Alloy
+  probes it every 15 s (`probe_success{job=~".*meety-ready"}`). Neither the
+  image's health check nor the Kubernetes probes call it.
+- Alloy reads the Docker socket (read-only) to collect LiveKit's and
+  Traefik's logs, only from this Compose project, as Traefik does for labels.
+- LiveKit's log lines name rooms and participant identities and can hold
+  addresses; they are kept for 72 hours only. The app's telemetry follows
+  [Privacy](#privacy).
+- Development only as it stands: Diagnostic profile, default Grafana
+  password, no TLS ([In production](#in-production)). On a test server keep
+  the ports on loopback, set `MEETY_GRAFANA_ADMIN_PASSWORD`, and reach
+  Grafana through an SSH tunnel (`ssh -L 3000:127.0.0.1:3000 <server>`).
 
 ## Following one participation
 
@@ -309,9 +397,16 @@ The server records each as a log line, a metric and a span: participants
 joining and leaving (how long they stayed, and LiveKit's disconnect reason),
 tracks published and unpublished (by source), rooms opened and closed (how
 long they existed: a room nobody joined closes after LiveKit's empty timeout,
-an abandoned one after the departure timeout). To turn them on outside the
-Aspire stack, add to LiveKit's configuration (`LIVEKIT_CONFIG` in
-`deploy/compose/compose.yaml`, the LiveKit config map in Kubernetes):
+an abandoned one after the departure timeout). In Docker Compose, set in
+`.env`:
+
+```bash
+MEETY_LIVEKIT_WEBHOOKS=true
+MEETY_LIVEKIT_WEBHOOK_URLS=["http://app:8080/system/livekit/webhook"]
+```
+
+Elsewhere, add to LiveKit's configuration (the LiveKit config map in
+Kubernetes):
 
 ```yaml
 webhook:
@@ -329,9 +424,12 @@ in its configuration (rooms, participants, tracks, packets, bytes, loss,
 jitter, RTT, NACKs, PLIs, quality scores, join latency, its API calls). The
 Aspire stack sets `prometheus_port: 6789` (inside the container network only)
 and runs an OpenTelemetry Collector (`livekit-metrics`) that scrapes it every
-10 s and sends it to the dashboard (resource `livekit`). In a deployment,
-scrape it with Prometheus or the same collector configuration
-(`LiveKitDevelopment.CollectorConfig` in `src/Meety.AppHost`).
+10 s and sends it to the dashboard (resource `livekit`). In Docker Compose,
+`MEETY_LIVEKIT_PROMETHEUS_PORT=6789` sets it (the
+[Grafana stack](#grafana-stack-docker-compose) scrapes it with Alloy); never
+publish the port. Elsewhere, scrape it with Prometheus or the collector
+configuration of the Aspire stack (`LiveKitDevelopment.CollectorConfig` in
+`src/Meety.AppHost`).
 
 ## Turning export on in a deployment
 
@@ -357,6 +455,81 @@ Check it: restart the app, start a meeting, and look for a trace named
 `POST /api/conferences/` and the metric `meety.room.creations` in the
 backend. Requests never wait for the collector; an unreachable one only loses
 telemetry, and shutdown waits at most the export timeout (3 s by default).
+
+## In production
+
+Keep the defaults: profile `Standard`, webhooks off, export only where a
+collector is ready for it. Then the additions cost almost nothing: without an
+OTLP endpoint no listener records spans or metrics, and Debug decision logs
+are skipped by a level check.
+
+**Upgrading from a version without the profiles** changes a few things you
+may rely on:
+
+- The request log line (1005) now ends in an outcome: `answered 401
+  api_key_invalid in 2.1 ms` instead of `answered 401 in 2.1 ms`. Same event
+  id and level; filter on the structured fields (`StatusCode`, `Outcome`,
+  `Route`), not on the message text.
+- The framework's health check service no longer logs an error for every
+  failed probe (every few seconds while LiveKit is down). The server logs
+  `LiveKit not ready: <reason>` (1404, Warning) once when readiness is lost
+  and `LiveKit ready` (1405) once when it is back, and the gauge
+  `meety.livekit.ready` holds the current state. All three update only
+  when `/health/ready` is called (the image's health check and the
+  Kubernetes probes use `/health/live`): keep a monitor on `/health/ready`
+  and move alerts from the old error lines to it, 1404 or the gauge. Setting
+  `Logging__LogLevel__Microsoft.Extensions.Diagnostics.HealthChecks.DefaultHealthCheckService`
+  brings the old lines back.
+- Every request refused by a rate limit logs one line (1105, Information,
+  category `Meety.Server.Api.RateLimitPolicies`). Under a flood that is one
+  line per refused request; if log volume matters more than the line, set
+  `Logging__LogLevel__Meety.Server.Api.RateLimitPolicies=Warning`, the
+  metric `meety.api.request.outcomes` (`rate_limited`) still counts them.
+- The browser's join answer has a new field, `diagnostics` (`false` in
+  Standard). The integration API is unchanged.
+- An unknown `Meety:Observability:Profile` value stops the app at start with
+  a message; an absent one means `Standard`.
+
+**Avoid in production:**
+
+- **Leaving the Diagnostic profile on.** Every participant then posts a
+  report every 5 s, each instance keeps up to 4096 join and room contexts per
+  map for 24 h, and Debug lines multiply the log volume. Turn it on for a
+  limited investigation and back off; the app logs a warning (1006) at start
+  while it is on. To look closer at one area, raise one category instead
+  (`Logging__LogLevel__Meety.Server.Conferences=Debug`).
+- **Raising whole namespaces to Debug or Trace** (`Microsoft`, `System`,
+  `Default`) for long: high volume, and third-party libraries do not follow
+  Meety's privacy rules. ASP.NET Core's own request logs stay below Warning
+  whatever is set, because they print raw paths with invitation keys; do not
+  work around that.
+- **Routing the webhook path publicly.** `/system/livekit/webhook` needs no
+  public route: LiveKit should call the app inside the deployment (Compose
+  network, cluster service). Requests are verified (signature, API key, body
+  hash, 64 KiB at most), but an unused public route is only attack surface.
+  In the Kubernetes example the app's network policy admits only the ingress
+  namespace, so LiveKit's calls are refused until the policy also admits
+  LiveKit's pods.
+- **Turning the webhooks on with a different API key** in LiveKit's
+  `webhook.api_key`: every event is then refused and logged (1412).
+- **Publishing LiveKit's `prometheus_port`** (`MEETY_LIVEKIT_PROMETHEUS_PORT`
+  in Compose). Scrape it inside the network; it describes every room's
+  traffic.
+- **Running the Grafana stack overlay (`compose.observability.yaml`) as it
+  is:** it turns on the Diagnostic profile and has a default Grafana
+  password ([Grafana stack](#grafana-stack-docker-compose)).
+- **Exporting without sampling under high traffic.** Everything is traced by
+  default; set `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and
+  `OTEL_TRACES_SAMPLER_ARG` (see [Traces](#traces)).
+- **Sending telemetry unencrypted across untrusted networks, or putting
+  collector credentials in plain configuration.** Use `https` endpoints
+  outside a private network; put `OTEL_EXPORTER_OTLP_HEADERS` with keys in
+  secrets (`secrets.properties` in Kubernetes, `.env` in Compose).
+- **Running the standalone Aspire dashboard as a production backend.** It
+  keeps telemetry in memory only, and the development command in the
+  developer guide turns its authentication off
+  (`ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS`). Use a real backend with
+  access control and retention.
 
 ## Privacy
 

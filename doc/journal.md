@@ -5,6 +5,8 @@ fix, evidence. Read it before debugging something similar.
 
 ## Contents
 
+- [2026-12-08 — Grafana charts empty while Prometheus had the metrics](#2026-12-08--grafana-charts-empty-while-prometheus-had-the-metrics)
+- [2026-12-08 — Readiness gauge missing in the Compose stack](#2026-12-08--readiness-gauge-missing-in-the-compose-stack)
 - [2026-12-08 — LiveKit could not start when it referred to the server](#2026-12-08--livekit-could-not-start-when-it-referred-to-the-server)
 - [2026-12-08 — An error line every 5 s while LiveKit was down](#2026-12-08--an-error-line-every-5-s-while-livekit-was-down)
 - [2026-12-08 — Aspire dashboard showed no traces for the server](#2026-12-08--aspire-dashboard-showed-no-traces-for-the-server)
@@ -35,6 +37,32 @@ fix, evidence. Read it before debugging something similar.
 - [2026-12-01 — Docker build failed on `RUN --mount`](#2026-12-01--docker-build-failed-on-run---mount)
 - [2026-12-01 — `COMPOSE_FILE` with two files failed on Windows](#2026-12-01--compose_file-with-two-files-failed-on-windows)
 
+## 2026-12-08 — Grafana charts empty while Prometheus had the metrics
+
+- **Symptom:** in the Compose Grafana stack, the Meety overview showed "No
+  data" in most charts; queries against Prometheus returned series, and
+  LiveKit's charts (scraped) drew.
+- **Cause:** the .NET OpenTelemetry SDK exports metrics every 60 s by
+  default. Grafana's `$__rate_interval` was one minute, so a rate window
+  rarely held two points of the app's metrics.
+- **Fix:** the overlay sets `OTEL_METRIC_EXPORT_INTERVAL=15000` for the app.
+- **Evidence:** after the change the same panels drew within a minute; a
+  screenshot of the dashboard before and after during validation.
+
+## 2026-12-08 — Readiness gauge missing in the Compose stack
+
+- **Symptom:** `meety.livekit.ready` never appeared in Prometheus, and no
+  readiness lines were logged, although the app exported everything else.
+- **Cause:** the readiness check runs only when `/health/ready` is called.
+  The image's health check and the Kubernetes probes call `/health/live`
+  (on purpose: one replica should not leave the ingress while LiveKit
+  restarts), and the Compose stack had no monitor.
+- **Fix:** Alloy probes `/health/ready` every 15 s in the Grafana stack
+  (`probe_success`, and the app's gauge and logs follow); the docs say a
+  monitor on `/health/ready` is what feeds them.
+- **Evidence:** with LiveKit stopped for 40 s: probe and gauge 0 within one
+  interval, one "not ready" and one "ready" line, a meeting start 503.
+
 ## 2026-12-08 — LiveKit could not start when it referred to the server
 
 - **Symptom:** with LiveKit's webhook pointing at the server, the `livekit`
@@ -42,7 +70,9 @@ fix, evidence. Read it before debugging something similar.
   start ... docker command 'BuildImage' ... unknown flag: --progress".
 - **Cause:** a container that refers to a host endpoint (the server, the
   dashboard) reaches it through Aspire's container tunnel, an image Aspire
-  builds with Docker buildx. The Docker Engine used had no buildx plugin.
+  builds with Docker buildx. In that WSL shell buildx (and Compose) were
+  links into Docker Desktop's WSL integration, and Docker Desktop was not
+  running: the links pointed nowhere.
 - **Fix:** the AppHost asks `docker buildx version` first and wires LiveKit's
   webhooks and the metrics collector only when it answers; otherwise it says
   so and the stack runs without them.

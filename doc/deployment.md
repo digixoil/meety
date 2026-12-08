@@ -38,6 +38,7 @@ flowchart TD
     Q1 -->|a server| Q3{Is there already a Traefik on the server?}
     Q2 -->|change the code, hot reload| D[local-debug]
     Q2 -->|try the whole app| F[local-full]
+    Q2 -->|watch it work: logs, traces, metrics| O[local-observability]
     Q2 -->|try the routing with HTTPS| LT[local-traefik]
     Q3 -->|yes| E[server-edge]
     Q3 -->|no, Meety gets ports 80/443| S[server-standalone]
@@ -47,6 +48,7 @@ flowchart TD
 | --- | --- | --- | --- | --- |
 | Debug from the IDE (LiveKit only in Docker) | `local-debug` | none | n/a | `http://127.0.0.1:5173` (Vite) |
 | Local full stack | `local-full` | none | built from checkout | `http://127.0.0.1:8080` |
+| Local full stack with Grafana, Loki, Tempo, Prometheus ([observability](observability.md#grafana-stack-docker-compose)) | `local-observability` | none | built from checkout | `http://127.0.0.1:8080`, Grafana `http://127.0.0.1:3000` |
 | Local full stack behind Traefik | `local-traefik` | bundled, `*.localhost` | built from checkout | `https://meet.localhost` |
 | Server behind an existing Traefik | `server-edge` | existing (network `frontend`) | registry | `https://meet.<domain>` |
 | Standalone server | `server-standalone` | bundled, Let's Encrypt | registry | `https://meet.<domain>` |
@@ -206,6 +208,18 @@ docker compose up -d --build --wait
 
 Open exactly `http://127.0.0.1:8080` (not `localhost`): the server accepts
 changes only from its configured address.
+
+### Local full stack with observability
+
+```sh
+cp presets/local-observability.env.example .env && ./set-local-ip.sh
+docker compose up -d --build --wait
+```
+
+The local full stack plus Grafana (`http://127.0.0.1:3000`, `admin` /
+`admin`) with Loki, Tempo, Prometheus and Alloy; the app runs the Diagnostic
+profile and LiveKit sends its events and metrics. For development only; what
+to look at: [observability.md](observability.md#grafana-stack-docker-compose).
 
 ### Local full stack behind Traefik
 
@@ -389,6 +403,7 @@ covered by [manual-testing.md](manual-testing.md).
 | Scheduled meetings and API keys | Set `MEETY_SCHEDULING_SIGNING_SECRET` once and back it up with `.env`: changing or losing it makes every scheduled link sent so far stop working ([configuration.md](configuration.md#scheduled-meetings)). To replace an API key, set the new one as `MEETY_INTEGRATION_API_KEY_2`, `docker compose up -d`, move the applications, then remove the old one. Both restart the app only. |
 | Logs | `docker compose logs -f app livekit`: JSON on stdout, rotated by Docker (3 x 10 MB per container). No names, links, tokens, keys or secrets. No access log in the bundled Traefik, because paths contain meeting links. Set retention for any log collector you add. |
 | Health | `/health/live` (process), `/health/ready` (LiveKit's room API answers and accepts the key and secret) for monitoring. |
+| Telemetry | Off by default. To export logs, traces and metrics, and for what to avoid in production (Diagnostic profile left on, public webhook route, alerts on the old health check error lines), see [observability.md](observability.md#in-production). |
 | Stop / remove | `docker compose down` (keeps volumes); `docker compose down -v` also deletes the key ring and certificates. |
 
 ## Troubleshooting

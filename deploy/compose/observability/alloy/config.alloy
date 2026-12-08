@@ -1,0 +1,149 @@
+// Grafana Alloy: the one collector of the observability stack (compose.observability.yaml).
+//
+//   OTLP from the app (logs, traces, metrics) -> Loki, Tempo, Prometheus
+//   LiveKit's Prometheus metrics (livekit:6789)  -> Prometheus
+//   JSON stdout of LiveKit and Traefik (Docker)  -> Loki
+//   the app's readiness, probed like a monitor   -> Prometheus
+//
+// The app's own stdout is not collected: its logs arrive by OTLP, with trace ids.
+
+logging {
+  level  = "warn"
+  format = "logfmt"
+}
+
+// ---------------------------------------------------------------- OTLP from the app
+
+otelcol.receiver.otlp "app" {
+  grpc {
+    endpoint = "0.0.0.0:4317"
+  }
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+  output {
+    logs    = [otelcol.processor.batch.app.input]
+    metrics = [otelcol.processor.batch.app.input]
+    traces  = [otelcol.processor.batch.app.input]
+  }
+}
+
+otelcol.processor.batch "app" {
+  output {
+    logs    = [otelcol.exporter.otlphttp.loki.input]
+    metrics = [otelcol.exporter.otlphttp.prometheus.input]
+    traces  = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "tempo:4317"
+    tls {
+      insecure = true
+    }
+  }
+}
+
+// Loki's native OTLP endpoint: trace and span ids become structured metadata.
+otelcol.exporter.otlphttp "loki" {
+  client {
+    endpoint = "http://loki:3100/otlp"
+  }
+}
+
+// Prometheus' OTLP receiver (--web.enable-otlp-receiver).
+otelcol.exporter.otlphttp "prometheus" {
+  client {
+    endpoint = "http://prometheus:9090/api/v1/otlp"
+  }
+}
+
+// ---------------------------------------------------------------- readiness
+
+// Probes the app's readiness every 15 s, as a monitor would: probe_success{job="meety-ready"}, and
+// the app's own meety.livekit.ready gauge and readiness logs, which update only when probed.
+prometheus.exporter.blackbox "app" {
+  config = "{ modules: { ready: { prober: http, timeout: 5s } } }"
+
+  target {
+    name    = "meety-ready"
+    address = "http://app:8080/health/ready"
+    module  = "ready"
+  }
+}
+
+prometheus.scrape "readiness" {
+  targets         = prometheus.exporter.blackbox.app.targets
+  job_name        = "meety-ready"
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+}
+
+// ---------------------------------------------------------------- LiveKit's metrics
+
+// LiveKit serves them when prometheus_port is set (MEETY_LIVEKIT_PROMETHEUS_PORT=6789); the port
+// is reachable on the stack's internal network only.
+prometheus.scrape "livekit" {
+  targets         = [{"__address__" = "livekit:6789", "service_name" = "livekit"}]
+  job_name        = "livekit"
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.prometheus.receiver]
+}
+
+prometheus.remote_write "prometheus" {
+  endpoint {
+    url = "http://prometheus:9090/api/v1/write"
+  }
+}
+
+// ---------------------------------------------------------------- container logs
+
+discovery.docker "project" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "project" {
+  targets = discovery.docker.project.targets
+
+  // This Compose project only, and only the services without OTLP logs.
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = sys.env("MEETY_COMPOSE_PROJECT")
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = "livekit|traefik"
+    action        = "keep"
+  }
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service_name"
+  }
+}
+
+loki.source.docker "project" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.project.output
+  labels     = {"deployment_environment" = sys.env("MEETY_ENVIRONMENT")}
+  forward_to = [loki.process.containers.receiver]
+}
+
+// LiveKit and Traefik write one JSON object per line; the level becomes a label, the line stays
+// whole (Grafana: `| json`).
+loki.process "containers" {
+  stage.json {
+    expressions = {level = "level"}
+  }
+  stage.labels {
+    values = {level = ""}
+  }
+  forward_to = [loki.write.loki.receiver]
+}
+
+loki.write "loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

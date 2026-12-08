@@ -143,7 +143,7 @@ What turns what on:
 
 | Variable | Purpose |
 | --- | --- |
-| `COMPOSE_FILE` | `compose.yaml` (pull image) or `compose.yaml:compose.build.yaml` (build from checkout) |
+| `COMPOSE_FILE` | `compose.yaml` (pull image) or `compose.yaml:compose.build.yaml` (build from checkout); add `:compose.observability.yaml` for the Grafana stack ([observability.md](observability.md#grafana-stack-docker-compose)) |
 | `COMPOSE_PATH_SEPARATOR` | `:` so `COMPOSE_FILE` works on every OS |
 | `COMPOSE_PROFILES` | `traefik` to run the bundled Traefik; empty otherwise |
 | `COMPOSE_PROJECT_NAME` | Prefix for containers, volumes and Traefik router names; unique per host |
@@ -174,6 +174,14 @@ What turns what on:
 | `MEETY_ASPNETCORE_ENVIRONMENT` | ASP.NET Core environment of the app container (default `Production`) |
 | `MEETY_TRAEFIK_LOG_LEVEL`, `MEETY_LIVEKIT_LOG_LEVEL` | Log levels (defaults `INFO`, `info`); raise to `DEBUG`/`debug` only while troubleshooting |
 | `MEETY_ACME_EMAIL`, `MEETY_ACME_CA_SERVER` | Bundled Traefik only: Let's Encrypt account and directory |
+| `MEETY_OTLP_ENDPOINT`, `MEETY_OTLP_PROTOCOL`, `MEETY_OTLP_HEADERS`, `MEETY_OTLP_SERVICE_NAME` | Telemetry export ([Telemetry](#telemetry)); empty endpoint = off |
+| `MEETY_OBSERVABILITY_PROFILE` | `Meety:Observability:Profile` (default `Standard`; `Diagnostic` for development and test servers only) |
+| `MEETY_LIVEKIT_WEBHOOKS`, `MEETY_LIVEKIT_WEBHOOK_URLS` | LiveKit's events to the app: `true` and `["http://app:8080/system/livekit/webhook"]` (defaults `false`, `[]`) |
+| `MEETY_LIVEKIT_PROMETHEUS_PORT` | LiveKit's Prometheus metrics port inside the container networks (default `0`, off; never publish it) |
+| `MEETY_OBSERVABILITY_BIND`, `MEETY_GRAFANA_PORT`, `MEETY_PROMETHEUS_PORT`, `MEETY_LOKI_PORT`, `MEETY_TEMPO_PORT`, `MEETY_ALLOY_PORT`, `MEETY_OTLP_GRPC_PORT`, `MEETY_OTLP_HTTP_PORT` | Grafana stack only: host interface (default `127.0.0.1`) and ports (defaults 3000, 9090, 3100, 3200, 12345, 4317, 4318) |
+| `MEETY_GRAFANA_ADMIN_USER`, `MEETY_GRAFANA_ADMIN_PASSWORD`, `MEETY_GRAFANA_ROOT_URL` | Grafana stack only: Grafana's administrator (default `admin` / `admin`: change it anywhere but your own computer) and its address |
+| `MEETY_OBSERVABILITY_ENVIRONMENT`, `MEETY_METRICS_RETENTION` | Grafana stack only: `deployment.environment.name` on the telemetry (default `development`) and how long Prometheus keeps metrics (default `7d`) |
+| `MEETY_ALLOY_IMAGE`, `MEETY_LOKI_IMAGE`, `MEETY_TEMPO_IMAGE`, `MEETY_PROMETHEUS_IMAGE`, `MEETY_GRAFANA_IMAGE` | Grafana stack only: pinned images (Alloy v1.19.2, Loki 3.7.8, Tempo 3.0.3, Prometheus v3.14.0, Grafana 13.2.1) |
 
 Required variables use `${NAME:?message}`: Compose stops with a clear error
 when one is missing. Compose resolves every variable in the file, also for
@@ -203,8 +211,8 @@ How much the server observes is set apart from where telemetry goes:
 
 | Setting | Default | Purpose |
 | --- | --- | --- |
-| `Meety:Observability:Profile` | `Standard` | `Standard` for production; `Diagnostic` adds Debug decision logs and browser reports, and joins each participant's browser reports and LiveKit events into the trace of their join ([profiles](observability.md#profiles)) |
-| `Meety:Observability:LiveKitWebhooks` | `false` | Accept LiveKit's room and participant events at `/system/livekit/webhook`; LiveKit must be configured to send them ([LiveKit's view](observability.md#livekits-view)) |
+| `Meety:Observability:Profile` | `Standard` | `Standard` for production (keep it there: [in production](observability.md#in-production)); `Diagnostic` adds Debug decision logs and browser reports, and joins each participant's browser reports and LiveKit events into the trace of their join ([profiles](observability.md#profiles)) |
+| `Meety:Observability:LiveKitWebhooks` | `false` | Accept LiveKit's room and participant events at `/system/livekit/webhook`; LiveKit must be configured to send them, from inside the deployment, not through a public route ([LiveKit's view](observability.md#livekits-view)) |
 
 Per-signal endpoints (`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and so on) work too.
 In Kubernetes, add the variables to the app container in an overlay.

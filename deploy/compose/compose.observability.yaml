@@ -1,0 +1,142 @@
+# Observability stack for development and test servers: Grafana with Loki (logs), Tempo (traces)
+# and Prometheus (metrics), fed by Grafana Alloy. Not for production as it is: the app runs the
+# Diagnostic profile (doc/observability.md#in-production).
+#
+# Enable through .env (preset presets/local-observability.env.example):
+#   COMPOSE_FILE=compose.yaml:compose.build.yaml:compose.observability.yaml
+#   MEETY_OBSERVABILITY_PROFILE=Diagnostic, MEETY_LIVEKIT_WEBHOOKS=true,
+#   MEETY_LIVEKIT_WEBHOOK_URLS=["http://app:8080/system/livekit/webhook"], MEETY_LIVEKIT_PROMETHEUS_PORT=6789
+#
+#   app     --OTLP (logs, traces, metrics)--> Alloy --> Loki, Tempo, Prometheus
+#   LiveKit --webhooks--> app (inside the deployment)     Alloy --scrape :6789--> LiveKit metrics
+#   LiveKit, Traefik --JSON stdout--> Docker --> Alloy --> Loki
+#   Tempo --span metrics, service graph--> Prometheus;    Grafana queries all three
+#
+# Every port binds to loopback (MEETY_OBSERVABILITY_BIND). Data lives in named volumes:
+# `docker compose down` keeps it, `down -v` removes it (and the app's key ring).
+# See doc/observability.md#grafana-stack-docker-compose.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  app:
+    environment:
+      # The app only knows Alloy; nothing leaves the stack.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      # Metrics every 15 s (the SDK's default is 60 s), so rates over a minute have several points.
+      OTEL_METRIC_EXPORT_INTERVAL: "15000"
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${MEETY_OBSERVABILITY_ENVIRONMENT:-development}
+    networks:
+      - observability
+
+  alloy:
+    image: ${MEETY_ALLOY_IMAGE:-grafana/alloy:v1.19.2}
+    restart: unless-stopped
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - --disable-reporting
+      - /etc/alloy/config.alloy
+    environment:
+      # Container logs are collected from this Compose project only.
+      MEETY_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-meety}
+      MEETY_ENVIRONMENT: ${MEETY_OBSERVABILITY_ENVIRONMENT:-development}
+    volumes:
+      - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # Read-only Docker API access to find this project's containers and read their logs.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    ports:
+      # Alloy's UI (pipeline health) and OTLP for a server started from an IDE.
+      - "${MEETY_OBSERVABILITY_BIND:-127.0.0.1}:${MEETY_ALLOY_PORT:-12345}:12345"
+      - "${MEETY_OBSERVABILITY_BIND:-127.0.0.1}:${MEETY_OTLP_GRPC_PORT:-4317}:4317"
+      - "${MEETY_OBSERVABILITY_BIND:-127.0.0.1}:${MEETY_OTLP_HTTP_PORT:-4318}:4318"
+    networks:
+      # internal: LiveKit's metrics port; observability: the backends.
+      - internal
+      - observability
+    depends_on: [loki, tempo, prometheus]
+    logging: *logging
+
+  loki:
+    image: ${MEETY_LOKI_IMAGE:-grafana/loki:3.7.8}
+    restart: unless-stopped
+    command: -config.file=/etc/loki/config.yml
+    volumes:
+      - ./observability/loki/config.yml:/etc/loki/config.yml:ro
+      - loki-data:/loki
+    ports:
+      - "${MEETY_OBSERVABILITY_BIND:-127.0.0.1}:${MEETY_LOKI_PORT:-3100}:3100"
+    networks: [observability]
+    logging: *logging
+
+  tempo:
+    image: ${MEETY_TEMPO_IMAGE:-grafana/tempo:3.0.3}
+    restart: unless-stopped
+    command: -config.file=/etc/tempo/config.yml
+    volumes:
+      - ./observability/tempo/config.yml:/etc/tempo/config.yml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "${MEETY_OBSERVABILITY_BIND:-127.0.0.1}:${MEETY_TEMPO_PORT:-3200}:3200"
+    networks: [observability]
+    logging: *logging
+
+  prometheus:
+    image: ${MEETY_PROMETHEUS_IMAGE:-prom/prometheus:v3.14.0}
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${MEETY_METRICS_RETENTION:-7d}
+      # Pushed, not scraped: the app's OTLP metrics (via Alloy), LiveKit's (Alloy scrapes them),
+      # Tempo's span metrics.
+      - --web.enable-otlp-receiver
+      - --web.enable-remote-write-receiver
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "${MEETY_OBSERVABILITY_BIND:-127.0.0.1}:${MEETY_PROMETHEUS_PORT:-9090}:9090"
+    networks: [observability]
+    logging: *logging
+
+  grafana:
+    image: ${MEETY_GRAFANA_IMAGE:-grafana/grafana:13.2.1}
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${MEETY_GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${MEETY_GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: ${MEETY_GRAFANA_ROOT_URL:-http://127.0.0.1:3000}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/meety-overview.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${MEETY_OBSERVABILITY_BIND:-127.0.0.1}:${MEETY_GRAFANA_PORT:-3000}:3000"
+    networks: [observability]
+    depends_on: [loki, tempo, prometheus]
+    logging: *logging
+
+networks:
+  # The telemetry backends and the app. Not internal: published ports need a routable network.
+  observability:
+
+volumes:
+  alloy-data:
+  loki-data:
+  tempo-data:
+  prometheus-data:
+  grafana-data:

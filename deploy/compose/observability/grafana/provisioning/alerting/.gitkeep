@@ -1,0 +1,1 @@
+# No alerting provisioned; the folder keeps Grafana from logging that it is missing.
