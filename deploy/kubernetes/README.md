@@ -18,6 +18,17 @@ deploy/kubernetes/
   verify.sh                   checks a deployment from outside, by its public names
 ```
 
+## Contents
+
+- [How it fits together](#how-it-fits-together)
+- [Cluster requirements](#cluster-requirements)
+- [Scenarios](#scenarios)
+- [Client addresses](#client-addresses)
+- [Install](#install)
+- [Check the deployment](#check-the-deployment)
+- [Upgrade, roll back, remove](#upgrade-roll-back-remove)
+- [Limits of this example](#limits-of-this-example)
+
 ## How it fits together
 
 | Name | Goes to | Through |

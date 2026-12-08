@@ -3,6 +3,32 @@
 Problems met while building and running Meety, newest first: symptom, cause,
 fix, evidence. Read it before debugging something similar.
 
+## Contents
+
+- [2026-12-05 — Black floating player on a Samsung phone; desktop window did not grow](#2026-12-05--black-floating-player-on-a-samsung-phone-desktop-window-did-not-grow)
+- [2026-12-05 — Phone floating view: a meeting sign instead of a participant's video](#2026-12-05--phone-floating-view-a-meeting-sign-instead-of-a-participants-video)
+- [2026-12-05 — Phone floating window changed size](#2026-12-05--phone-floating-window-changed-size)
+- [2026-12-05 — Phone floating player: stretched portrait video, enlarged tile ignored](#2026-12-05--phone-floating-player-stretched-portrait-video-enlarged-tile-ignored)
+- [2026-12-05 — A replaced floating window closed without telling](#2026-12-05--a-replaced-floating-window-closed-without-telling)
+- [2026-12-05 — The own camera went black for the others in the background (phones)](#2026-12-05--the-own-camera-went-black-for-the-others-in-the-background-phones)
+- [2026-12-04 — A click on a meeting control hung in end-to-end tests](#2026-12-04--a-click-on-a-meeting-control-hung-in-end-to-end-tests)
+- [2026-12-04 — The second camera switch on a computer failed](#2026-12-04--the-second-camera-switch-on-a-computer-failed)
+- [2026-12-04 — The meeting opened as "You left the meeting" in development](#2026-12-04--the-meeting-opened-as-you-left-the-meeting-in-development)
+- [2026-12-04 — Stopping a screen share while it started left its audio on](#2026-12-04--stopping-a-screen-share-while-it-started-left-its-audio-on)
+- [2026-12-03 — Every visitor behind two proxies shared one address](#2026-12-03--every-visitor-behind-two-proxies-shared-one-address)
+- [2026-12-03 — Release images reported a tag object as their commit](#2026-12-03--release-images-reported-a-tag-object-as-their-commit)
+- [2026-12-02 — Full view showed only the top of stacked videos](#2026-12-02--full-view-showed-only-the-top-of-stacked-videos)
+- [2026-12-02 — Deployment check failed with 404 right after start](#2026-12-02--deployment-check-failed-with-404-right-after-start)
+- [2026-12-02 — A full meeting only said "joining failed"](#2026-12-02--a-full-meeting-only-said-joining-failed)
+- [2026-12-02 — Videos flickered while someone spoke](#2026-12-02--videos-flickered-while-someone-spoke)
+- [2026-12-02 — Joining failed from a browser on the host](#2026-12-02--joining-failed-from-a-browser-on-the-host)
+- [2026-12-02 — Invitation keys in logs](#2026-12-02--invitation-keys-in-logs)
+- [2026-12-02 — A non-JSON body returned 404 instead of 415](#2026-12-02--a-non-json-body-returned-404-instead-of-415)
+- [2026-12-01 — LiveKit ignored its keys and its config file](#2026-12-01--livekit-ignored-its-keys-and-its-config-file)
+- [2026-12-01 — Traefik router names stayed literal](#2026-12-01--traefik-router-names-stayed-literal)
+- [2026-12-01 — Docker build failed on `RUN --mount`](#2026-12-01--docker-build-failed-on-run---mount)
+- [2026-12-01 — `COMPOSE_FILE` with two files failed on Windows](#2026-12-01--compose_file-with-two-files-failed-on-windows)
+
 ## 2026-12-05 — Black floating player on a Samsung phone; desktop window did not grow
 
 - **Symptom (owner):** on one Samsung phone the player showed the old page

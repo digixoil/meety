@@ -21,6 +21,19 @@ The browser talks to two places: the Meety server for everything about names
 and admission, and LiveKit for the meeting itself (signaling and media).
 LiveKit never sees an invitation key, and the Meety server never sees media.
 
+## Contents
+
+- [Components](#components)
+- [Request paths](#request-paths)
+- [Starting and joining a meeting](#starting-and-joining-a-meeting)
+- [Meeting lifecycle](#meeting-lifecycle)
+- [Server structure](#server-structure)
+- [Deployment shapes](#deployment-shapes)
+- [API rules](#api-rules)
+- [LiveKit boundary](#livekit-boundary)
+- [Web client and media](#web-client-and-media)
+- [Key design choices](#key-design-choices)
+
 ## Components
 
 | Component | Responsibility | State |
@@ -179,7 +192,7 @@ The same image and the same Compose file serve every shape; environment
 variables select it ([deployment.md](deployment.md)):
 
 - local debugging: LiveKit in Docker, the server and Vite on the host, started
-  by hand or by the optional `Meety.AppHost` ([development.md](development.md#development-stack-aspire));
+  by hand or by the optional `Meety.AppHost` ([development.md](developer-guide.md#a-development-stack-aspire));
 - local full stack: app and LiveKit in Docker on loopback;
 - local or standalone with the bundled Traefik (`COMPOSE_PROFILES=traefik`);
 - server behind an existing Traefik (shared Docker network, labels).

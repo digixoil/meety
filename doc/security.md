@@ -1,5 +1,17 @@
 # Security and Privacy
 
+## Contents
+
+- [Assets and trust boundaries](#assets-and-trust-boundaries)
+- [Threat model](#threat-model)
+- [Defaults that must stay](#defaults-that-must-stay)
+- [Abuse controls](#abuse-controls)
+  - [Scheduled links and API keys](#scheduled-links-and-api-keys)
+- [TURN](#turn)
+- [Containers](#containers)
+- [Operator responsibilities](#operator-responsibilities)
+- [Privacy](#privacy)
+
 ## Assets and trust boundaries
 
 | Asset | Where | Protection |

@@ -17,11 +17,19 @@ All notable changes are recorded here. The format follows
 - A development stack with one command (`dotnet run --project src/Meety.AppHost`,
   Aspire): LiveKit, server and web client with matching settings, a dashboard,
   profiles for the integration API and for limits, launch configurations for
-  VS Code ([development.md](doc/development.md#development-stack-aspire)).
+  VS Code ([developer guide](doc/developer-guide.md#a-development-stack-aspire)).
+  The AppHost checks the Node.js version first, and the dashboard's server
+  link opens a page that exists (the API reference, or the server's version).
+- A developer guide (`doc/developer-guide.md`): tools for Windows, WSL 2,
+  Linux and macOS, every way to run, debugging, running each kind of test,
+  troubleshooting. Longer documents start with a contents list, and
+  `doc/README.md` lists every document by reader.
 
 ### Changed
 
 - `ci/gates.sh` checks that every LiveKit image pin names the same version.
+- The Vite dev server also forwards `/integration`, so the integration API and
+  its reference page work on `http://127.0.0.1:5173` in development.
 
 ## [0.2.1] - 2026-12-08
 

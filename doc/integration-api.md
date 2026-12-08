@@ -10,6 +10,16 @@ The API is optional and off until the operator sets at least one key
 `Meety:Integration:ApiKeys:N`). Without keys every `/integration` path
 answers 404.
 
+## Contents
+
+- [Reference](#reference)
+- [Access](#access)
+- [Scheduled meeting](#scheduled-meeting)
+- [Instant meeting](#instant-meeting)
+- [Answer fields](#answer-fields)
+- [Errors and retries](#errors-and-retries)
+- [What the participants see](#what-the-participants-see)
+
 ## Reference
 
 While the API is on, its OpenAPI 3.1 document is at

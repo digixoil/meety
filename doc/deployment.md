@@ -6,6 +6,30 @@ and web client) and `livekit` (media server), optionally with a bundled
 `.env` file selects the scenario. Run the commands in this guide from
 `deploy/compose/`.
 
+## Contents
+
+- [Choose a scenario](#choose-a-scenario)
+- [Requirements](#requirements)
+  - [Host](#host)
+  - [Bandwidth](#bandwidth)
+  - [Network and DNS (server scenarios)](#network-and-dns-server-scenarios)
+  - [Client addresses and proxies](#client-addresses-and-proxies)
+  - [Browsers](#browsers)
+- [Local scenarios](#local-scenarios)
+  - [Debug from the IDE](#debug-from-the-ide)
+  - [Local full stack](#local-full-stack)
+  - [Local full stack behind Traefik](#local-full-stack-behind-traefik)
+- [Server scenarios](#server-scenarios)
+  - [Prepare](#prepare)
+  - [Behind an existing Traefik](#behind-an-existing-traefik)
+  - [Standalone with the bundled Traefik](#standalone-with-the-bundled-traefik)
+  - [TURN security](#turn-security)
+  - [Before sharing the address](#before-sharing-the-address)
+- [Verifying a deployment](#verifying-a-deployment)
+- [Operations](#operations)
+- [Troubleshooting](#troubleshooting)
+- [Kubernetes](#kubernetes)
+
 ## Choose a scenario
 
 ```mermaid

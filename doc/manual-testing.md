@@ -6,6 +6,17 @@ browsers, home routers and restrictive networks work. This guide lists the
 manual checks for a release and describes a small test lab to run them
 repeatably.
 
+## Contents
+
+- [What only manual tests cover](#what-only-manual-tests-cover)
+- [Release checklist](#release-checklist)
+- [Test lab](#test-lab)
+  - [Devices](#devices)
+  - [Networks](#networks)
+  - [Network C: blocking UDP on a test client](#network-c-blocking-udp-on-a-test-client)
+  - [Seeing which path a call uses](#seeing-which-path-a-call-uses)
+- [Recording results](#recording-results)
+
 ## What only manual tests cover
 
 | Id | Scenario | Pass when |

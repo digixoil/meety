@@ -9,6 +9,22 @@ to whoever should join.
 > scheme. Meety follows your device's light or dark
 > setting.
 
+## Contents
+
+- [Start a meeting](#start-a-meeting)
+- [Plan a meeting for later](#plan-a-meeting-for-later)
+- [Invite others and join](#invite-others-and-join)
+- [In the meeting](#in-the-meeting)
+  - [Focus on one video](#focus-on-one-video)
+  - [Full view](#full-view)
+  - [Floating view](#floating-view)
+- [When a meeting ends](#when-a-meeting-ends)
+- [Common problems](#common-problems)
+  - [Camera or microphone blocked](#camera-or-microphone-blocked)
+  - [Other messages](#other-messages)
+- [Privacy in short](#privacy-in-short)
+- [Questions and feedback](#questions-and-feedback)
+
 ## Start a meeting
 
 ![Start page: "Just share a link and meet." with a name field](images/home.png)

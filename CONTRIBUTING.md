@@ -20,7 +20,8 @@ anything you post. Be kind and patient: Meety is maintained in spare time.
 
 Please open an issue before larger work so we can agree on the approach.
 
-1. Read [doc/development.md](doc/development.md) and
+1. Set up and run Meety with the [developer guide](doc/developer-guide.md);
+   read [doc/development.md](doc/development.md) (conventions) and
    [doc/architecture.md](doc/architecture.md).
 2. Keep changes small and focused: one behavior per pull request.
 3. Add tests for new behavior, including failure paths

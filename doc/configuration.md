@@ -1,5 +1,14 @@
 # Configuration
 
+## Contents
+
+- [Server settings](#server-settings)
+- [Test meeting](#test-meeting)
+- [Scheduled meetings](#scheduled-meetings)
+- [Stack settings (Docker Compose)](#stack-settings-docker-compose)
+- [Telemetry](#telemetry)
+- [Generating LiveKit credentials](#generating-livekit-credentials)
+
 ## Server settings
 
 The server reads the `Meety` section of its configuration: `appsettings.json`,

@@ -100,12 +100,15 @@ Traefik, standalone server with Let's Encrypt) are in
 
 ## Documentation
 
+All documents by reader and task: [doc/README.md](doc/README.md).
+
 | For | Read |
 | --- | --- |
 | People in meetings | [User guide](doc/user-guide.md) |
 | Operators | [Deployment and operations](doc/deployment.md), [Configuration](doc/configuration.md), [Security and privacy](doc/security.md) |
 | Testers | [Manual testing and test lab](doc/manual-testing.md) |
-| Developers | [Architecture](doc/architecture.md), [Development](doc/development.md), [Testing](doc/testing.md), [Journal of what broke](doc/journal.md) |
+| Developers | [Developer guide](doc/developer-guide.md) (setup, running, debugging, tests), [Architecture](doc/architecture.md), [Development reference](doc/development.md), [Testing](doc/testing.md), [Journal of what broke](doc/journal.md) |
+| Integrators | [Integration API](doc/integration-api.md) |
 
 ## Repository layout
 
