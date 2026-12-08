@@ -60,7 +60,7 @@ export function createStatusFeed(doc: Document = document): StatusFeed | null {
   return {
     stream,
     show(status) {
-      const key = `${status.kind}|${status.title}|${status.detail}`;
+      const key = `${status.kind}|${status.people}|${status.label}`;
       if (stopped || key === shown) return;
       shown = key;
       current = status;

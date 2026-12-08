@@ -160,8 +160,8 @@ others. The button is there only in browsers that offer it.
   to allow this). It closes again when you come back.
 - In browsers with only a video player for this (for example Chrome on
   Android, Safari), the floating view is a small Meety sign of the meeting:
-  it says whether the meeting is going on, you are waiting for others, or
-  the connection is being restored, and how many others are there. It never
+  the number of people in the meeting (you included) in large type, and a
+  word for the state: waiting, in meeting, or reconnecting. It never
   shows anyone's name or video, and it works the same alone, with sound only,
   and with videos on. Use the player's own buttons to go back to Meety or to
   close it. It does not show whether sound is getting through: the phone may

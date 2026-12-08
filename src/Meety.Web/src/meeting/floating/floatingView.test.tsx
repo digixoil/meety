@@ -488,7 +488,7 @@ describe('Floating view (video player with the meeting indicator)', () => {
     expect(player.request).toHaveBeenCalledTimes(1);
     expect(player.shown).toBe(indicator());
     expect(indicator().dataset.status).toBe('waiting');
-    expect(player.drawn).toContain('Waiting for others');
+    expect(player.drawn).toContain('Waiting');
     expect(player.streams).toHaveLength(1);
     // The meeting page keeps its tiles; the session was only connected.
     expect(screen.getByRole('list', { name: 'Participants' })).toBeInTheDocument();
@@ -502,7 +502,8 @@ describe('Floating view (video player with the meeting indicator)', () => {
     await openPlayer();
 
     expect(indicator().dataset.status).toBe('ongoing');
-    expect(player.drawn).toContain('With 1 other person');
+    expect(player.drawn).toContain('2');
+    expect(player.drawn).toContain('In meeting');
     expect(player.drawn.join(' ')).not.toMatch(/Alice|Bob/u);
     // The meeting's own audio elements only.
     expect(document.querySelectorAll('audio')).toHaveLength(1);

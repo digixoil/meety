@@ -38,58 +38,67 @@ function recordingContext() {
 }
 
 describe('meetingStatus', () => {
-  it('says waiting while alone, in progress with others, and never names anyone', () => {
+  it('counts everyone in the meeting, says waiting while alone, and never names anyone', () => {
     expect(meetingStatus({ status: 'connected', participants: [me] })).toEqual({
       kind: 'waiting',
-      title: 'Waiting for others',
-      detail: 'Meeting open in Meety',
+      people: 1,
+      label: 'Waiting',
     });
-    expect(meetingStatus({ status: 'connected', participants: [me, bob] })).toMatchObject({
+    expect(meetingStatus({ status: 'connected', participants: [me, bob] })).toEqual({
       kind: 'ongoing',
-      detail: 'With 1 other person',
+      people: 2,
+      label: 'In meeting',
     });
-    const two = meetingStatus({ status: 'connected', participants: [me, bob, cid] });
-    expect(two).toMatchObject({ kind: 'ongoing', detail: 'With 2 other people' });
-    expect(JSON.stringify(two)).not.toMatch(/Alice|Bob|Cid/u);
+    const three = meetingStatus({ status: 'connected', participants: [me, bob, cid] });
+    expect(three).toMatchObject({ kind: 'ongoing', people: 3 });
+    expect(JSON.stringify(three)).not.toMatch(/Alice|Bob|Cid/u);
   });
 
-  it('says connecting and reconnecting, and only "open" when the state is not known', () => {
-    expect(meetingStatus({ status: 'connecting', participants: [] }).kind).toBe('connecting');
-    expect(meetingStatus({ status: 'reconnecting', participants: [me, bob] })).toMatchObject({
-      kind: 'reconnecting',
-      title: 'Reconnecting…',
+  it('shows no number while connecting or reconnecting, and only "open" when the state is not known', () => {
+    expect(meetingStatus({ status: 'connecting', participants: [] })).toEqual({
+      kind: 'connecting',
+      people: null,
+      label: 'Connecting…',
     });
-    expect(meetingStatus({ status: 'disconnected', participants: [] })).toMatchObject({
+    expect(meetingStatus({ status: 'reconnecting', participants: [me, bob] })).toEqual({
+      kind: 'reconnecting',
+      people: null,
+      label: 'Reconnecting…',
+    });
+    expect(meetingStatus({ status: 'disconnected', participants: [] })).toEqual({
       kind: 'open',
-      title: 'Meeting open',
-      detail: 'Return to Meety',
+      people: null,
+      label: 'Meeting open',
     });
   });
 });
 
 describe('drawStatus', () => {
-  it('draws the brand, the status and its detail on the whole picture', () => {
+  it('draws the number of people and the state on the whole picture, nothing else', () => {
     const { context, texts } = recordingContext();
-    drawStatus(context, meetingStatus({ status: 'connected', participants: [me] }));
-    expect(texts.map((each) => each.text)).toEqual([
-      'Meety',
-      'Waiting for others',
-      'Meeting open in Meety',
-    ]);
+    drawStatus(context, meetingStatus({ status: 'connected', participants: [me, bob, cid] }));
+    expect(texts.map((each) => each.text)).toEqual(['3', 'In meeting']);
+    expect(texts[0]?.font).toMatch(/ 172px /u);
     expect(context.fillRect).toHaveBeenCalledWith(0, 0, statusPicture.width, statusPicture.height);
+  });
+
+  it('draws only the state when the number is not known', () => {
+    const { context, texts } = recordingContext();
+    drawStatus(context, meetingStatus({ status: 'reconnecting', participants: [me, bob] }));
+    expect(texts.map((each) => each.text)).toEqual(['Reconnecting…']);
   });
 
   it('makes long text smaller so it fits the picture', () => {
     const { context, texts } = recordingContext();
     drawStatus(context, {
       kind: 'open',
-      title: 'A very long status line that would not fit',
-      detail: 'x',
+      people: null,
+      label: 'A very long status line that would not fit',
     });
-    const title = texts[1];
-    expect(title?.font).not.toMatch(/ 40px /u);
-    context.font = title?.font ?? '';
-    expect(context.measureText(title?.text ?? '').width).toBeLessThanOrEqual(
+    const label = texts[0];
+    expect(label?.font).not.toMatch(/ 44px /u);
+    context.font = label?.font ?? '';
+    expect(context.measureText(label?.text ?? '').width).toBeLessThanOrEqual(
       statusPicture.width - 64,
     );
   });
@@ -126,7 +135,7 @@ describe('createStatusFeed', () => {
     feed?.show(waiting);
     feed?.show({ ...waiting });
     expect(track.requestFrame).toHaveBeenCalledTimes(1);
-    expect(recording.context.fillText).toHaveBeenCalledTimes(3);
+    expect(recording.context.fillText).toHaveBeenCalledTimes(2);
 
     feed?.show(ongoing);
     expect(track.requestFrame).toHaveBeenCalledTimes(2);
@@ -142,7 +151,7 @@ describe('createStatusFeed', () => {
     feed?.refresh();
     feed?.refresh();
     expect(track.requestFrame).toHaveBeenCalledTimes(3);
-    expect(recording.texts.filter((each) => each.text === 'Waiting for others')).toHaveLength(3);
+    expect(recording.texts.filter((each) => each.text === 'Waiting')).toHaveLength(3);
 
     feed?.stop();
     feed?.refresh();

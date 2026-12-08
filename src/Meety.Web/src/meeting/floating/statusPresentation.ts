@@ -1,12 +1,15 @@
 import type { MeetingSnapshot } from '../session';
 
 /** What the floating meeting indicator says (browsers with only the video player: phones,
- * Safari). It tells that a meeting is open in Meety, never who is in it: no names, no link. It
- * says only what the page knows; it does not claim that sound or video still flow. */
+ * Safari). It tells that a meeting is open in Meety and how many people are in it, never who: no
+ * names, no link. It says only what the page knows; it does not claim that sound or video still
+ * flow. */
 export interface MeetingStatus {
   kind: 'ongoing' | 'waiting' | 'connecting' | 'reconnecting' | 'open';
-  title: string;
-  detail: string;
+  /** Everyone in the meeting, the visitor included; null when not connected (not known). */
+  people: number | null;
+  /** One or two words for the state. */
+  label: string;
 }
 
 export function meetingStatus(
@@ -14,22 +17,17 @@ export function meetingStatus(
 ): MeetingStatus {
   switch (meeting.status) {
     case 'connecting':
-      return { kind: 'connecting', title: 'Connecting…', detail: 'Return to Meety' };
+      return { kind: 'connecting', people: null, label: 'Connecting…' };
     case 'reconnecting':
-      return { kind: 'reconnecting', title: 'Reconnecting…', detail: 'Return to Meety' };
+      return { kind: 'reconnecting', people: null, label: 'Reconnecting…' };
     case 'connected': {
       const others = meeting.participants.filter((participant) => !participant.isLocal).length;
-      if (others === 0) {
-        return { kind: 'waiting', title: 'Waiting for others', detail: 'Meeting open in Meety' };
-      }
-      return {
-        kind: 'ongoing',
-        title: 'Meeting in progress',
-        detail: others === 1 ? 'With 1 other person' : `With ${others} other people`,
-      };
+      return others === 0
+        ? { kind: 'waiting', people: 1, label: 'Waiting' }
+        : { kind: 'ongoing', people: others + 1, label: 'In meeting' };
     }
     default:
-      return { kind: 'open', title: 'Meeting open', detail: 'Return to Meety' };
+      return { kind: 'open', people: null, label: 'Meeting open' };
   }
 }
 
@@ -64,10 +62,9 @@ export type StatusCanvas = Pick<
 
 const colors = {
   background: '#102b3b',
-  title: '#ffffff',
-  detail: '#99f6e4',
-  brand: '#f0fdfa',
-  stripe: {
+  number: '#ffffff',
+  label: '#ccfbf1',
+  dot: {
     ongoing: '#2dd4bf',
     waiting: '#99f6e4',
     connecting: '#99f6e4',
@@ -77,34 +74,52 @@ const colors = {
 } as const;
 const font = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
-/** Draws the indicator: the Meety symbol and name, the status in large type, a detail line and a
- * coloured stripe for the state. One still picture; nothing moves. */
+/** Draws the indicator, made to be read at a glance in a small player: the brand symbol (two
+ * people) with the number of people in large type beside it, and below a coloured dot with the
+ * state in one or two words. Without a number the symbol stands alone. One still picture; nothing
+ * moves. */
 export function drawStatus(context: StatusCanvas, status: MeetingStatus) {
   const { width, height } = statusPicture;
-  const left = 32;
   context.fillStyle = colors.background;
   context.fillRect(0, 0, width, height);
 
+  // The symbol and the number, centred together above the state line.
+  const symbol = 140;
+  const gap = 20;
+  const middle = 106;
+  const number = status.people === null ? '' : String(status.people);
+  let numberWidth = 0;
+  if (number) {
+    fitText(context, number, 800, 172, width - 64 - symbol - gap);
+    numberWidth = context.measureText(number).width;
+  }
+  const groupWidth = symbol + (number ? gap + numberWidth : 0);
+  const left = (width - groupWidth) / 2;
   context.save();
-  context.translate(left, 28);
-  context.scale(0.5, 0.5);
+  context.translate(left, middle - symbol / 2);
+  context.scale(symbol / 120, symbol / 120);
   drawSymbol(context);
   context.restore();
-  context.fillStyle = colors.brand;
+  if (number) {
+    context.fillStyle = colors.number;
+    context.textBaseline = 'middle';
+    context.fillText(number, left + symbol + gap, middle + 6);
+  }
+
+  // The state: a dot in the state's colour and the words, centred.
+  const dot = 12;
+  const dotGap = 16;
+  fitText(context, status.label, 600, 44, width - 64 - 2 * dot - dotGap);
+  const labelWidth = context.measureText(status.label).width;
+  const lineLeft = (width - (2 * dot + dotGap + labelWidth)) / 2;
+  const line = height - 42;
+  context.fillStyle = colors.dot[status.kind];
+  context.beginPath();
+  context.arc(lineLeft + dot, line, dot, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = colors.label;
   context.textBaseline = 'middle';
-  context.font = `600 30px ${font}`;
-  context.fillText('Meety', left + 72, 58);
-
-  context.textBaseline = 'alphabetic';
-  fitText(context, status.title, 700, 40, width - 2 * left);
-  context.fillStyle = colors.title;
-  context.fillText(status.title, left, 168);
-  fitText(context, status.detail, 400, 26, width - 2 * left);
-  context.fillStyle = colors.detail;
-  context.fillText(status.detail, left, 214);
-
-  context.fillStyle = colors.stripe[status.kind];
-  context.fillRect(0, height - 10, width, 10);
+  context.fillText(status.label, lineLeft + 2 * dot + dotGap, line);
 }
 
 /** Sets the largest font up to `size` with which `text` fits into `room`. */

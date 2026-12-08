@@ -49,6 +49,10 @@ All notable changes are recorded here. The format follows
   registry.
 - Obsolete lookups (identity, features, a meeting) are cancelled instead of
   left running.
+- The phone floating view (the browser's video player) leads with the number
+  of people in the meeting, in large type beside the Meety symbol, with the
+  state in a word or two below (Waiting, In meeting, Reconnecting…). The
+  sentences, the name and the stripe are gone.
 - Code organization: the browser and integration APIs share their contracts,
   operations and error answers from one place each; the meeting view's
   controls, camera switch and end screen, the conference page's states and

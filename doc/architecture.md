@@ -398,9 +398,11 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   instead of its tiles, so there is one set of video elements. Elsewhere, if
   the browser offers video Picture-in-Picture and canvas capture, the player
   shows a meeting indicator, not a participant's video: `floating/statusFeed.ts`
-  draws a fixed 480×270 canvas (brand symbol, a status from
-  `statusPresentation.ts`: in progress with the number of others, waiting,
-  connecting, reconnecting, open; no names, no link) and captures it with
+  draws a fixed 480×270 canvas made to be read at a glance in a small player
+  (`statusPresentation.ts`): the brand symbol with the number of people in
+  the meeting (the visitor included) in large type, and below a coloured dot
+  with the state in a word or two (in meeting, waiting, connecting,
+  reconnecting, open); no number while not connected, no names, no link) and captures it with
   `captureStream(0)`, asking for one frame per status change
   (`requestFrame`; where that is missing, the browser sends a frame when the
   canvas changes). While the player is open the picture is also sent again at
