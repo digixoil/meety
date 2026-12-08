@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
 
 namespace Meety.Server.Api;
@@ -29,11 +30,14 @@ public sealed class UpstreamAdmission(int permits = UpstreamAdmission.DefaultPer
     /// <summary>Lease to hold while the request runs; not acquired when the bound is reached.</summary>
     public RateLimitLease TryEnter() => _limiter.AttemptAcquire();
 
+    /// <summary>Requests holding a lease now (for the metrics).</summary>
+    public long ActiveRequests => permits - (_limiter.GetStatistics()?.CurrentAvailablePermits ?? permits);
+
     public void Dispose() => _limiter.Dispose();
 }
 
 /// <summary>Endpoint filter applying <see cref="UpstreamAdmission"/>.</summary>
-public sealed class UpstreamAdmissionFilter(UpstreamAdmission admission, ILogger<UpstreamAdmissionFilter> logger) : IEndpointFilter
+public sealed class UpstreamAdmissionFilter(UpstreamAdmission admission, MeetyMetrics metrics, ILogger<UpstreamAdmissionFilter> logger) : IEndpointFilter
 {
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
@@ -43,6 +47,7 @@ public sealed class UpstreamAdmissionFilter(UpstreamAdmission admission, ILogger
         if (!lease.IsAcquired)
         {
             logger.ServerBusy();
+            metrics.RequestRefused(budgetExceeded: false);
             return ApiProblems.Busy(context.HttpContext);
         }
 
@@ -71,6 +76,7 @@ public sealed class UpstreamAdmissionFilter(UpstreamAdmission admission, ILogger
             // Out of time. A creation cut off here may still have happened: an invitation key's room
             // stays empty and LiveKit removes it; a scheduled meeting's next join finds it.
             logger.OperationBudgetExceeded();
+            metrics.RequestRefused(budgetExceeded: true);
             return ApiProblems.MediaUnavailable();
         }
         finally

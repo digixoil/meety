@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
+using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
 using Microsoft.Extensions.Options;
 
@@ -66,22 +68,27 @@ public interface ILiveKitRooms
 /// Response bodies are never logged: CreateRoom returns TURN credentials. Answers are checked
 /// before use: a success whose body is not a valid room or room list counts as LiveKit being
 /// unavailable, never as "no rooms" or "created".</summary>
-public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens tokens, IOptions<MeetyOptions> options, ILogger<LiveKitRoomClient> logger) : ILiveKitRooms
+public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens tokens, IOptions<MeetyOptions> options, MeetyMetrics metrics, ILogger<LiveKitRoomClient> logger) : ILiveKitRooms
 {
     public const string HttpClientName = "livekit-rooms";
 
     /// <summary>Largest answer read. A room list of 100 rooms is about 100 KiB.</summary>
     public const int MaxResponseBytes = 4 * 1024 * 1024;
 
-    public async Task CreateRoomAsync(string name, CancellationToken cancellationToken)
+    public Task CreateRoomAsync(string name, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        using HttpResponseMessage response = await SendAsync("CreateRoom", new CreateRoomRequest(name), cancellationToken).ConfigureAwait(false);
-        RoomInfo? room = await ReadAsync<RoomInfo>(response, "CreateRoom", cancellationToken).ConfigureAwait(false);
-        if (room is null || !string.Equals(room.Name, name, StringComparison.Ordinal))
+        return MeasureAsync("CreateRoom", async () =>
         {
-            throw InvalidAnswer("CreateRoom", "not the requested room");
-        }
+            using HttpResponseMessage response = await SendAsync("CreateRoom", new CreateRoomRequest(name), cancellationToken).ConfigureAwait(false);
+            RoomInfo? room = await ReadAsync<RoomInfo>(response, "CreateRoom", cancellationToken).ConfigureAwait(false);
+            if (room is null || !string.Equals(room.Name, name, StringComparison.Ordinal))
+            {
+                throw InvalidAnswer("CreateRoom", "not the requested room");
+            }
+
+            return true;
+        });
     }
 
     public async Task<bool> RoomExistsAsync(string name, CancellationToken cancellationToken) =>
@@ -105,7 +112,10 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
 
     /// <summary>An absent or empty <c>rooms</c> is valid: LiveKit omits empty lists. A JSON null,
     /// a null entry, an entry without a name or with negative numbers is not.</summary>
-    private async Task<IReadOnlyList<RoomInfo>> ListAsync(IReadOnlyList<string> names, CancellationToken cancellationToken)
+    private Task<IReadOnlyList<RoomInfo>> ListAsync(IReadOnlyList<string> names, CancellationToken cancellationToken) =>
+        MeasureAsync("ListRooms", () => ListOnceAsync(names, cancellationToken));
+
+    private async Task<IReadOnlyList<RoomInfo>> ListOnceAsync(IReadOnlyList<string> names, CancellationToken cancellationToken)
     {
         using HttpResponseMessage response = await SendAsync("ListRooms", new ListRoomsRequest(names), cancellationToken).ConfigureAwait(false);
         ListRoomsResponse? body = await ReadAsync<ListRoomsResponse>(response, "ListRooms", cancellationToken).ConfigureAwait(false);
@@ -124,6 +134,24 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
         }
 
         return rooms!;
+    }
+
+    /// <summary>Times one operation, answer checks included, for the metrics. A call the caller
+    /// cancelled is not recorded.</summary>
+    private async Task<T> MeasureAsync<T>(string operation, Func<Task<T>> call)
+    {
+        long started = Stopwatch.GetTimestamp();
+        try
+        {
+            T result = await call().ConfigureAwait(false);
+            metrics.LiveKitCall(operation, Stopwatch.GetElapsedTime(started), failure: null);
+            return result;
+        }
+        catch (LiveKitUnavailableException exception)
+        {
+            metrics.LiveKitCall(operation, Stopwatch.GetElapsedTime(started), exception.Failure);
+            throw;
+        }
     }
 
     private async Task<HttpResponseMessage> SendAsync<TRequest>(string method, TRequest request, CancellationToken cancellationToken)

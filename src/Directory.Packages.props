@@ -16,6 +16,12 @@
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
     <!-- API reference page; its bundle is embedded (no CDN). Telemetry and AI features turned off in code. -->
     <PackageVersion Include="Scalar.AspNetCore" Version="3.4.3" />
+    <!-- Telemetry export over OTLP, only when an endpoint is configured. Metrics and client spans
+         come from the runtime itself; the ASP.NET Core instrumentation adds the route template to
+         server spans (the framework's own spans have none). -->
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
   </ItemGroup>
 
   <!-- Tests scope. -->
@@ -23,5 +29,7 @@
     <PackageVersion Include="xunit.v3.mtp-v2" Version="4.0.3" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
     <PackageVersion Include="Testcontainers" Version="4.17.0" />
+    <!-- Captures exported telemetry in the privacy tests. -->
+    <PackageVersion Include="OpenTelemetry.Exporter.InMemory" Version="1.21.0" />
   </ItemGroup>
 </Project>

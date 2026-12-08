@@ -22,7 +22,7 @@ public sealed class LiveKitRoomClientTests
             LiveKit = new LiveKitOptions { ApiUrl = "http://livekit:7880", ApiKey = "key", ApiSecret = new string('s', 40) },
         });
         HttpClient http = new(handler);
-        return new LiveKitRoomClient(http, new LiveKitAccessTokens(options, TimeProvider.System), options, NullLogger<LiveKitRoomClient>.Instance);
+        return new LiveKitRoomClient(http, new LiveKitAccessTokens(options, TimeProvider.System), options, MetricsProbe.Unobserved, NullLogger<LiveKitRoomClient>.Instance);
     }
 
     [Theory]

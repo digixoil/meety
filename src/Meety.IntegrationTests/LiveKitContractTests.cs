@@ -1,10 +1,14 @@
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Meety.Server.Api;
 using Meety.Server.Conferences;
+using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
 using Meety.Server.Media;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -32,7 +36,10 @@ public sealed class LiveKitContractTests(LiveKitServer server) : IClassFixture<L
     private LiveKitAccessTokens Tokens(string? secret = null) => new(Options(secret), TimeProvider.System);
 
     private LiveKitRoomClient Client(HttpClient http, string? secret = null, string? apiUrl = null) =>
-        new(http, Tokens(secret), Options(secret, apiUrl), NullLogger<LiveKitRoomClient>.Instance);
+        new(http, Tokens(secret), Options(secret, apiUrl), Metrics, NullLogger<LiveKitRoomClient>.Instance);
+
+    private static readonly MeetyMetrics Metrics = new(
+        new ServiceCollection().AddMetrics().BuildServiceProvider().GetRequiredService<IMeterFactory>(), new UpstreamAdmission());
 
     private async Task<HttpStatusCode> ValidateAsync(HttpClient http, string token)
     {

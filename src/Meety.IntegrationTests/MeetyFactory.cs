@@ -53,6 +53,9 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
     /// <summary>Requests the stubbed LiveKit health endpoint received.</summary>
     public List<HttpRequestMessage> HealthRequests { get; } = [];
 
+    /// <summary>Services added after the factory's own (for example telemetry exporters).</summary>
+    public Action<IServiceCollection>? ExtraServices { get; set; }
+
     /// <summary>Settings applied on top of the valid defaults (value null removes nothing; use "" to blank).</summary>
     public Dictionary<string, string> Overrides { get; } = [];
 
@@ -94,6 +97,7 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
             services.AddSingleton(_ => new Meety.Server.Api.UpstreamAdmission(UpstreamPermits, OperationBudget));
             services.AddSingleton(_ => new Meety.Server.Conferences.RoomCreationGate(maxWaiting: CreationWaiters));
             services.AddSingleton<IStartupFilter>(new PeerAddressFilter(() => PeerAddress));
+            ExtraServices?.Invoke(services);
         });
     }
 

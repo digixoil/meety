@@ -49,6 +49,11 @@ services:
       Meety__Integration__ApiKeys__1: ${MEETY_INTEGRATION_API_KEY_2:-}
       Meety__Integration__ReferencePage: ${MEETY_INTEGRATION_REFERENCE_PAGE:-false}
       Meety__Integration__LaunchMinutes: ${MEETY_INTEGRATION_LAUNCH_MINUTES:-15}
+      # Telemetry export (OpenTelemetry, OTLP): off while the endpoint is empty.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${MEETY_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${MEETY_OTLP_PROTOCOL:-grpc}
+      OTEL_EXPORTER_OTLP_HEADERS: ${MEETY_OTLP_HEADERS:-}
+      OTEL_SERVICE_NAME: ${MEETY_OTLP_SERVICE_NAME:-meety}
     volumes:
       - app-keys:/data/keys
     ports:

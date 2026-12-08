@@ -27,6 +27,7 @@
 | Devices, tracks, connection | `src/Meety.Web/src/meeting/livekitSession.ts` (the one owner of tracks) | `livekitSession.test.ts`, end-to-end specs | [architecture.md](architecture.md#web-client-and-media), [security.md](security.md#defaults-that-must-stay) |
 | Meeting screen | `src/Meety.Web/src/meeting/MeetingView.tsx` and its parts | `MeetingView.test.tsx` | [user-guide.md](user-guide.md) |
 | A setting | `src/Meety.Server/Hosting/MeetyOptions.cs`, `deploy/` | `MeetyOptionsValidatorTests` | [configuration.md](configuration.md) |
+| Telemetry, metrics | `src/Meety.Server/Diagnostics/Telemetry.cs`, `MeetyMetrics.cs` | `TelemetryTests`, `RoomCreationCoordinatorTests` | [configuration.md](configuration.md#telemetry) |
 
 Pictures in [images/](images/) are generated from the running application
 ([testing.md](testing.md#running)).

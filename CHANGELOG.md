@@ -6,6 +6,15 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Optional OpenTelemetry export of logs, traces and metrics: set
+  `MEETY_OTLP_ENDPOINT` (Compose) or `OTEL_EXPORTER_OTLP_ENDPOINT`. Nothing is
+  sent without it. Spans are named by route and carry no meeting keys, tokens,
+  names or user agents; incoming trace headers are ignored. New metrics for room
+  creation, LiveKit calls and the bound on conference requests
+  ([configuration.md](doc/configuration.md#telemetry)).
+
 ## [0.2.1] - 2026-12-08
 
 Fixes from a source code review, bounded waits for the media server, and a

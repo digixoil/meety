@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
 using Meety.Server.Media;
 using Microsoft.Extensions.Options;
@@ -88,7 +90,7 @@ public sealed class RoomCreationGate(TimeSpan? turnTimeout = null, int maxWaitin
 /// start fails. Such a room, if it appears later, is empty and LiveKit removes it after its
 /// empty timeout; until then it counts against the cap. A failed start is never retried with a new
 /// key.</para></summary>
-public sealed class RoomCreationCoordinator(ILiveKitRooms rooms, RoomCreationGate gate, IOptions<MeetyOptions> options, ILogger<RoomCreationCoordinator> logger)
+public sealed class RoomCreationCoordinator(ILiveKitRooms rooms, RoomCreationGate gate, IOptions<MeetyOptions> options, MeetyMetrics metrics, ILogger<RoomCreationCoordinator> logger)
 {
     /// <summary>Creates <paramref name="room"/> unless the cap is reached. With
     /// <paramref name="onlyIfMissing"/> nothing is counted or created when the room exists by the
@@ -99,11 +101,33 @@ public sealed class RoomCreationCoordinator(ILiveKitRooms rooms, RoomCreationGat
     /// Throws <see cref="LiveKitUnavailableException"/> when LiveKit cannot answer.</summary>
     public async Task<RoomCreation> CreateAsync(string room, bool onlyIfMissing, CancellationToken cancellationToken, Func<bool>? stillAllowed = null)
     {
+        // One span for the whole creation (the turn wait shows as the gap before its LiveKit calls);
+        // its only tag is the outcome, never the room name.
+        using Activity? activity = MeetyMetrics.Activities.StartActivity("meety.room.create");
+        try
+        {
+            RoomCreation outcome = await CreateInTurnAsync(room, onlyIfMissing, stillAllowed, cancellationToken).ConfigureAwait(false);
+            metrics.RoomCreation(outcome);
+            activity?.SetTag("meety.outcome", MeetyMetrics.OutcomeName(outcome));
+            return outcome;
+        }
+        catch (LiveKitUnavailableException)
+        {
+            metrics.RoomCreationFailed();
+            activity?.SetTag("meety.outcome", "media_unavailable").SetStatus(ActivityStatusCode.Error);
+            throw;
+        }
+    }
+
+    private async Task<RoomCreation> CreateInTurnAsync(string room, bool onlyIfMissing, Func<bool>? stillAllowed, CancellationToken cancellationToken)
+    {
         int cap = options.Value.Abuse.MaxActiveRooms;
         IDisposable? turn = null;
         if (cap > 0 || onlyIfMissing)
         {
+            long waitStarted = Stopwatch.GetTimestamp();
             turn = await gate.EnterAsync(cancellationToken).ConfigureAwait(false);
+            metrics.TurnWait(Stopwatch.GetElapsedTime(waitStarted), entered: turn is not null);
             if (turn is null)
             {
                 logger.RoomCreationBusy();
@@ -142,7 +166,9 @@ public sealed class RoomCreationCoordinator(ILiveKitRooms rooms, RoomCreationGat
             catch (LiveKitUnavailableException exception) when (exception.Failure != LiveKitFailure.Refused)
             {
                 // The room may exist although the answer was lost: look once, never create again.
-                if (!await rooms.RoomExistsAsync(room, cancellationToken).ConfigureAwait(false))
+                bool found = await rooms.RoomExistsAsync(room, cancellationToken).ConfigureAwait(false);
+                metrics.LostCreationAnswer(found);
+                if (!found)
                 {
                     throw;
                 }

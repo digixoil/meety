@@ -65,6 +65,7 @@ builder.Services.AddSingleton<LaunchLinks>();
 builder.Services.AddSingleton<IntegrationKeys>();
 builder.Services.AddIntegrationOpenApi();
 builder.Services.AddMeetyRateLimits();
+builder.AddMeetyTelemetry();
 
 // LiveKit is a private service: no redirects are followed (an answer from elsewhere is a failure)
 // and answers are size-bounded.

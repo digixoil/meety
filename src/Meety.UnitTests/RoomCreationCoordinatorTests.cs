@@ -1,4 +1,5 @@
 using Meety.Server.Conferences;
+using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
 using Meety.Server.Media;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -11,9 +12,9 @@ public sealed class RoomCreationCoordinatorTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static RoomCreationCoordinator Coordinator(ScriptedRooms rooms, RoomCreationGate gate, int cap = 10) =>
+    private static RoomCreationCoordinator Coordinator(ScriptedRooms rooms, RoomCreationGate gate, int cap = 10, MeetyMetrics? metrics = null) =>
         new(rooms, gate, Options.Create(new MeetyOptions { Abuse = new AbuseOptions { MaxActiveRooms = cap } }),
-            NullLogger<RoomCreationCoordinator>.Instance);
+            metrics ?? MetricsProbe.Unobserved, NullLogger<RoomCreationCoordinator>.Instance);
 
     [Fact]
     public async Task Gate_RefusesAtOnce_WhenEnoughStartsWaitAlready()
@@ -185,6 +186,51 @@ public sealed class RoomCreationCoordinatorTests
 
         Assert.Equal(RoomCreation.NotAllowed, await Coordinator(rooms, gate).CreateAsync("s", onlyIfMissing: true, Ct, stillAllowed: () => allowed));
         Assert.Equal(0, rooms.Creates);
+    }
+
+    [Fact]
+    public async Task Metrics_RecordEachOutcome_WithBoundedTagsOnly()
+    {
+        using MetricsProbe probe = new();
+        using RoomCreationGate gate = new(TimeSpan.FromMilliseconds(50));
+
+        Assert.Equal(RoomCreation.Created, await Coordinator(new ScriptedRooms(), gate, metrics: probe.Metrics).CreateAsync("r_secret", onlyIfMissing: false, Ct));
+        Assert.Equal(RoomCreation.CapacityReached, await Coordinator(new ScriptedRooms { Existing = { "a" } }, gate, cap: 1, metrics: probe.Metrics).CreateAsync("r_secret", onlyIfMissing: false, Ct));
+        await Assert.ThrowsAsync<LiveKitUnavailableException>(() =>
+            Coordinator(new ScriptedRooms { CountFails = true }, gate, metrics: probe.Metrics).CreateAsync("r_secret", onlyIfMissing: false, Ct));
+        using (IDisposable? held = await gate.EnterAsync(Ct))
+        {
+            Assert.Equal(RoomCreation.Busy, await Coordinator(new ScriptedRooms(), gate, metrics: probe.Metrics).CreateAsync("r_secret", onlyIfMissing: false, Ct));
+        }
+
+        Assert.Equal(
+            ["meety.outcome=created", "meety.outcome=capacity_reached", "meety.outcome=media_unavailable", "meety.outcome=busy"],
+            probe.Tags("meety.room.creations"));
+        Assert.Equal(
+            ["meety.outcome=entered", "meety.outcome=entered", "meety.outcome=entered", "meety.outcome=busy"],
+            probe.Tags("meety.room.creation.turn.wait"));
+        Assert.DoesNotContain(probe.Measurements, measurement => measurement.Tags.Contains("secret", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Metrics_CountLostAnswers_ByWhetherTheRoomExists(bool committed)
+    {
+        using MetricsProbe probe = new();
+        using RoomCreationGate gate = new();
+        ScriptedRooms rooms = new() { CreateFailure = LiveKitFailure.ServerError, CommitDespiteFailure = committed };
+
+        try
+        {
+            await Coordinator(rooms, gate, metrics: probe.Metrics).CreateAsync("r", onlyIfMissing: false, Ct);
+        }
+        catch (LiveKitUnavailableException) when (!committed)
+        {
+        }
+
+        Assert.Equal([$"meety.room.found={committed}"], probe.Tags("meety.room.creation.lost_answers"));
+        Assert.Equal([committed ? "meety.outcome=created" : "meety.outcome=media_unavailable"], probe.Tags("meety.room.creations"));
     }
 
     private sealed class ScriptedRooms : ILiveKitRooms
