@@ -50,7 +50,8 @@ All notable changes are recorded here. The format follows
   operations and error answers from one place each; the meeting view's
   controls, camera switch and end screen, the conference page's states and
   schedule rechecks, and the session's participant projection and end
-  reasons are separate modules.
+  reasons are separate modules. Helpers are named for what they mean
+  (for example `releaseTracks`, `endSession`, `NullIfBlank`).
 
 ### Documentation
 
@@ -59,6 +60,8 @@ All notable changes are recorded here. The format follows
   prompt; forwarded links), and why a read-only Docker socket mount is still
   privileged.
 - Documentation index: where to start for common changes.
+- Development guide: naming and comment conventions with the shared
+  vocabulary, and the log event id ranges as they are.
 - Architecture: the shared API modules, the LiveKit failure classes, request
   cancellation, schedule rechecks and a code map of the web client.
 - Kubernetes example: the new secrets (signing secret, integration API keys)

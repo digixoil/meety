@@ -65,20 +65,20 @@ export function useFloatingView({
    * close or adopt it. */
   const videoClaim = useRef(0);
   /** Closes what the current request opened (window or video player). */
-  const handle = useRef<(() => void) | null>(null);
+  const closeOpened = useRef<(() => void) | null>(null);
   /** The tile count the open floating window was last sized for. */
   const sizedFor = useRef(tiles);
   /** The meeting runs (for callbacks that arrive after a render). */
-  const running = useRef(active);
+  const meetingRunning = useRef(active);
   useEffect(() => {
-    running.current = active;
+    meetingRunning.current = active;
   }, [active]);
 
   /** Makes every pending request stale and closes what is open; no state change. */
   const release = useCallback(() => {
     generation.current += 1;
-    const close = handle.current;
-    handle.current = null;
+    const close = closeOpened.current;
+    closeOpened.current = null;
     close?.();
   }, []);
 
@@ -156,7 +156,7 @@ export function useFloatingView({
           return;
         }
         let stopWatching = () => {};
-        handle.current = () => {
+        closeOpened.current = () => {
           stopWatching();
           win.close();
         };
@@ -171,7 +171,7 @@ export function useFloatingView({
           stopWatching = watchWindowClosed(win, () => {
             if (current !== generation.current) return;
             // Closed by the visitor or the browser: back to the meeting view, still in the meeting.
-            handle.current = null;
+            closeOpened.current = null;
             generation.current += 1;
             setState(idle);
           });
@@ -215,7 +215,7 @@ export function useFloatingView({
         if (current !== generation.current) {
           // Closed, ended or replaced meanwhile: the late player goes again, unless a newer
           // request has claimed the same element (the player is then the newer request's).
-          if (!claimed()) exitVideo(element, () => adoptUnclaimed(element));
+          if (!claimed()) exitVideoPlayer(element, () => adoptUnclaimed(element));
           return;
         }
         adoptVideo(element, current);
@@ -232,21 +232,21 @@ export function useFloatingView({
    * close from here). A close the browser refuses leaves the player open, and the state says so
    * again (`exitVideo` reports it). */
   function adoptVideo(element: HTMLVideoElement, current = ++generation.current) {
-    if (!running.current || element.ownerDocument.pictureInPictureElement !== element) {
+    if (!meetingRunning.current || element.ownerDocument.pictureInPictureElement !== element) {
       if (current === generation.current) setState(idle);
       return;
     }
     videoClaim.current = current;
     const onLeave = () => {
       if (current !== generation.current) return;
-      handle.current = null;
+      closeOpened.current = null;
       generation.current += 1;
       setState(idle);
     };
     element.addEventListener('leavepictureinpicture', onLeave, { once: true });
-    handle.current = () => {
+    closeOpened.current = () => {
       element.removeEventListener('leavepictureinpicture', onLeave);
-      exitVideo(element, () => adoptUnclaimed(element));
+      exitVideoPlayer(element, () => adoptUnclaimed(element));
     };
     setState({ phase: 'open', container: null, message: null });
   }
@@ -299,7 +299,7 @@ export function useFloatingView({
 
 /** Asks the browser to close its player when it shows `element`; `stillOpen` runs when the
  * browser refused and the player still shows it. */
-function exitVideo(element: HTMLVideoElement, stillOpen: () => void) {
+function exitVideoPlayer(element: HTMLVideoElement, stillOpen: () => void) {
   const owner = element.ownerDocument;
   if (owner.pictureInPictureElement !== element) return;
   let request: Promise<void>;

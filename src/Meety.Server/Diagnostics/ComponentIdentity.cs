@@ -34,7 +34,7 @@ public sealed record ComponentIdentity(
             ?? "unknown";
         string[] parts = informational.Split('+', 2);
 
-        string? commit = Blank(Metadata(assembly, "SourceRevisionId")) ?? (parts.Length == 2 ? Blank(parts[1]) : null);
+        string? commit = NullIfBlank(AssemblyMetadata(assembly, "SourceRevisionId")) ?? (parts.Length == 2 ? NullIfBlank(parts[1]) : null);
         if (commit is { Length: > ShortCommitLength })
         {
             commit = commit[..ShortCommitLength];
@@ -45,8 +45,8 @@ public sealed record ComponentIdentity(
             product,
             parts[0],
             commit,
-            NormalizeBranch(Metadata(assembly, "SourceBranch")),
-            Blank(Metadata(assembly, "RepositoryUrl")));
+            NormalizeBranch(AssemblyMetadata(assembly, "SourceBranch")),
+            NullIfBlank(AssemblyMetadata(assembly, "RepositoryUrl")));
     }
 
     /// <summary>"refs/heads/main" → "main", "refs/tags/v1.0.0" → "v1.0.0"; blank → null.</summary>
@@ -69,9 +69,9 @@ public sealed record ComponentIdentity(
         return value;
     }
 
-    private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
-    private static string? Metadata(Assembly assembly, string key) =>
+    private static string? AssemblyMetadata(Assembly assembly, string key) =>
         assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(attribute => string.Equals(attribute.Key, key, StringComparison.OrdinalIgnoreCase))?
             .Value;

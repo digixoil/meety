@@ -28,7 +28,7 @@ public sealed class LiveKitHealthCheck(IHttpClientFactory httpClientFactory, Liv
 
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
-        if (Fresh() is { } cached)
+        if (CachedResultIfFresh() is { } cached)
         {
             return cached;
         }
@@ -36,7 +36,7 @@ public sealed class LiveKitHealthCheck(IHttpClientFactory httpClientFactory, Liv
         await _single.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (Fresh() is { } coalesced)
+            if (CachedResultIfFresh() is { } coalesced)
             {
                 return coalesced;
             }
@@ -53,7 +53,7 @@ public sealed class LiveKitHealthCheck(IHttpClientFactory httpClientFactory, Liv
 
     public void Dispose() => _single.Dispose();
 
-    private HealthCheckResult? Fresh() =>
+    private HealthCheckResult? CachedResultIfFresh() =>
         _last is { } last && time.GetUtcNow() - last.At < CacheFor ? last.Result : null;
 
     private async Task<HealthCheckResult> ProbeAsync(CancellationToken cancellationToken)

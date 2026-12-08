@@ -35,11 +35,11 @@ public static class RequestBody
         }
         catch (JsonException)
         {
-            return (null, Invalid());
+            return (null, InvalidBody());
         }
         catch (BadHttpRequestException exception)
         {
-            return (null, Rejected(exception));
+            return (null, BodyRejected(exception));
         }
     }
 
@@ -50,18 +50,18 @@ public static class RequestBody
         ArgumentNullException.ThrowIfNull(context);
         if (!CanHaveBody(context))
         {
-            return (null, Invalid());
+            return (null, InvalidBody());
         }
 
         (T? value, ProblemHttpResult? problem) = await ReadOptionalAsync<T>(context, cancellationToken).ConfigureAwait(false);
-        return problem is not null ? (null, problem) : value is null ? (null, Invalid()) : (value, null);
+        return problem is not null ? (null, problem) : value is null ? (null, InvalidBody()) : (value, null);
     }
 
-    public static ProblemHttpResult Invalid() => TypedResults.Problem(
+    public static ProblemHttpResult InvalidBody() => TypedResults.Problem(
         statusCode: StatusCodes.Status400BadRequest, title: "Invalid request body");
 
     /// <summary>The server stopped reading the body: too large (413) or malformed framing (400).</summary>
-    private static ProblemHttpResult Rejected(BadHttpRequestException exception) => TypedResults.Problem(
+    private static ProblemHttpResult BodyRejected(BadHttpRequestException exception) => TypedResults.Problem(
         statusCode: exception.StatusCode,
         title: exception.StatusCode == StatusCodes.Status413PayloadTooLarge ? "Request body too large" : "Invalid request body");
 }

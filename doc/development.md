@@ -46,9 +46,10 @@ the server is reachable.
   Add new keys to `MeetyOptions`, the validator, `appsettings.json`,
   `deploy/compose/compose.yaml`, `.env.example` and
   [configuration.md](configuration.md) in the same change.
-- Logging: `[LoggerMessage]` methods in per-area catalogs (`Hosting/HostingLog.cs`,
-  event ids 1000-1099); never log display names, invitation keys, tokens or
-  secrets.
+- Logging: `[LoggerMessage]` methods in one catalog (`Hosting/HostingLog.cs`),
+  event ids by area: 1000 hosting, 1100 API protections, 1200 identity, 1300
+  conferences and room creation, 1400 LiveKit. Never log display names,
+  invitation keys, tokens or secrets.
 - Errors: ProblemDetails with `traceId`; never return exception messages.
 - Versions: the product version lives only in `src/Directory.Build.props`;
   package versions only in `src/Directory.Packages.props`; lock files
@@ -65,6 +66,17 @@ the server is reachable.
   texts may be fuller; the user guide explains the rest.
 - C#: nullable enabled, analyzers with warnings as errors, `Async` suffix and
   `CancellationToken` last.
+- Names and comments: a name says what a thing means in the domain
+  (`PlanScheduledMeeting`, `handleDeviceLost`, `NullIfBlank`), not only what
+  kind of thing it is (`Sign`, `lost`, `Blank`); short names are fine in a
+  small local scope. Comments explain what the code cannot: why (browser and
+  SDK constraints, races after an `await`, privacy rules), ownership,
+  preconditions and what a step must not do; not what the next line does. A
+  long workflow gets one summary at its entry point, and the parts point to
+  it. The terms used across code and docs: an *invitation key* (instant
+  meeting) and a *scheduled link*; the *creation turn* (one start at a time
+  counts and creates rooms); a *stop always wins* (a newer stop makes a start
+  in flight stale); the session's *snapshot* (what the UI renders).
 
 ## Releasing
 

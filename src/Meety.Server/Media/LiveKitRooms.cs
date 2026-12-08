@@ -80,7 +80,7 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
         RoomInfo? room = await ReadAsync<RoomInfo>(response, "CreateRoom", cancellationToken).ConfigureAwait(false);
         if (room is null || !string.Equals(room.Name, name, StringComparison.Ordinal))
         {
-            throw Invalid("CreateRoom", "not the requested room");
+            throw InvalidAnswer("CreateRoom", "not the requested room");
         }
     }
 
@@ -111,7 +111,7 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
         ListRoomsResponse? body = await ReadAsync<ListRoomsResponse>(response, "ListRooms", cancellationToken).ConfigureAwait(false);
         if (body is null)
         {
-            throw Invalid("ListRooms", "null");
+            throw InvalidAnswer("ListRooms", "null");
         }
 
         IReadOnlyList<RoomInfo?> rooms = body.Rooms ?? [];
@@ -119,7 +119,7 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
         {
             if (room is null || string.IsNullOrEmpty(room.Name) || room.NumParticipants < 0 || room.MaxParticipants < 0)
             {
-                throw Invalid("ListRooms", "invalid room entry");
+                throw InvalidAnswer("ListRooms", "invalid room entry");
             }
         }
 
@@ -184,7 +184,7 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
         }
     }
 
-    private LiveKitUnavailableException Invalid(string method, string reason)
+    private LiveKitUnavailableException InvalidAnswer(string method, string reason)
     {
         logger.LiveKitResponseInvalid(method, reason);
         return new LiveKitUnavailableException(LiveKitFailure.InvalidResponse, $"LiveKit {method} returned an invalid response");
