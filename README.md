@@ -116,6 +116,7 @@ Traefik, standalone server with Let's Encrypt) are in
 | `src/Meety.Web/` | React + TypeScript + Vite client (built into the server's `wwwroot`) |
 | `src/Meety.UnitTests/`, `src/Meety.IntegrationTests/` | xUnit tests (integration tests include LiveKit contract tests) |
 | `src/Meety.E2E/` | Playwright end-to-end and accessibility tests |
+| `src/Meety.AppHost/` | Optional development stack (Aspire): LiveKit, server and web client with one command |
 | `deploy/compose/` | Docker Compose stack, presets, `set-local-ip.sh`, `verify.sh` |
 | `deploy/kubernetes/` | Kustomize example: app and LiveKit on Kubernetes |
 | `deploy/dockerhub/` | Overview page of the Docker Hub repository `russlank/meety` |

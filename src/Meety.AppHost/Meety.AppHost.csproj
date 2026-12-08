@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Development orchestration (Aspire): starts LiveKit in a container and the server and the Vite
+    dev server natively, with the Aspire dashboard. Only for development: nothing references this
+    project, the image never contains it, and Meety builds, tests and runs without it.
+    The build fetches the Aspire CLI bundle (dashboard and orchestrator) of the package version on
+    first use, unless the Aspire CLI is installed. CI only compiles: see the property group below.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(AppTargetFramework)</TargetFramework>
+    <RootNamespace>Meety.AppHost</RootNamespace>
+    <UserSecretsId>meety-apphost-dev</UserSecretsId>
+  </PropertyGroup>
+
+  <!-- CI builds and checks the code but never runs it: placeholder bundle paths skip the download
+       of the dashboard and orchestrator. -->
+  <PropertyGroup Condition="'$(CI)' == 'true'">
+    <DcpDir>$(MSBuildProjectDirectory)/obj/not-run-in-ci/</DcpDir>
+    <AspireDashboardDir>$(MSBuildProjectDirectory)/obj/not-run-in-ci/</AspireDashboardDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Aspire.Hosting.AppHost" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" />
+    <PackageReference Include="Aspire.Hosting.JavaScript" />
+  </ItemGroup>
+
+</Project>

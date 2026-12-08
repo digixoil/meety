@@ -24,6 +24,16 @@ run_dotnet() {
   step "dotnet build";            dotnet build Meety.slnx -c Release --no-restore "${props[@]}"
   step "dotnet test";             dotnet test --solution Meety.slnx -c Release --no-build
   step "dotnet format";           dotnet format Meety.slnx --verify-no-changes --no-restore
+  # Compose, Kubernetes, CI, the contract tests and the development stack run the same LiveKit.
+  step "LiveKit image pins agree"
+  local pins
+  pins="$( (grep -rhoE 'livekit/livekit-server:v[0-9][0-9.]*' "$root/deploy" "$root/.woodpecker" "$root/src/Meety.IntegrationTests" --include='*.yaml' --include='*.example' --include='*.cs';
+            sed -nE 's/.*Tag = "(v[0-9][0-9.]*)".*/livekit\/livekit-server:\1/p' "$root/src/Meety.AppHost/LiveKitDevelopment.cs") | sort -u)"
+  if [ "$(printf '%s\n' "$pins" | grep -c .)" -ne 1 ]; then
+    printf 'LiveKit images differ:\n%s\n' "$pins" >&2
+    exit 1
+  fi
+  echo "$pins"
 }
 
 run_web() {

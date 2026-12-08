@@ -1,0 +1,32 @@
+{
+  // Development stack with the Aspire extension (microsoft-aspire.aspire-vscode): LiveKit in
+  // Docker, the server and Vite natively, the dashboard; breakpoints work in the server.
+  // The profiles are those of src/Meety.AppHost/Properties/launchSettings.json (doc/development.md).
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "aspire",
+      "request": "launch",
+      "name": "Meety",
+      "program": "${workspaceFolder}/src/Meety.AppHost/Meety.AppHost.csproj",
+      "launchProfile": "meety",
+      "env": { "ASPIRE_CLI_TELEMETRY_OPTOUT": "true" }
+    },
+    {
+      "type": "aspire",
+      "request": "launch",
+      "name": "Meety: integration API",
+      "program": "${workspaceFolder}/src/Meety.AppHost/Meety.AppHost.csproj",
+      "launchProfile": "meety-integration",
+      "env": { "ASPIRE_CLI_TELEMETRY_OPTOUT": "true" }
+    },
+    {
+      "type": "aspire",
+      "request": "launch",
+      "name": "Meety: limits",
+      "program": "${workspaceFolder}/src/Meety.AppHost/Meety.AppHost.csproj",
+      "launchProfile": "meety-limits",
+      "env": { "ASPIRE_CLI_TELEMETRY_OPTOUT": "true" }
+    }
+  ]
+}

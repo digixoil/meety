@@ -14,6 +14,14 @@ All notable changes are recorded here. The format follows
   names or user agents; incoming trace headers are ignored. New metrics for room
   creation, LiveKit calls and the bound on conference requests
   ([configuration.md](doc/configuration.md#telemetry)).
+- A development stack with one command (`dotnet run --project src/Meety.AppHost`,
+  Aspire): LiveKit, server and web client with matching settings, a dashboard,
+  profiles for the integration API and for limits, launch configurations for
+  VS Code ([development.md](doc/development.md#development-stack-aspire)).
+
+### Changed
+
+- `ci/gates.sh` checks that every LiveKit image pin names the same version.
 
 ## [0.2.1] - 2026-12-08
 

@@ -28,6 +28,7 @@
 | Meeting screen | `src/Meety.Web/src/meeting/MeetingView.tsx` and its parts | `MeetingView.test.tsx` | [user-guide.md](user-guide.md) |
 | A setting | `src/Meety.Server/Hosting/MeetyOptions.cs`, `deploy/` | `MeetyOptionsValidatorTests` | [configuration.md](configuration.md) |
 | Telemetry, metrics | `src/Meety.Server/Diagnostics/Telemetry.cs`, `MeetyMetrics.cs` | `TelemetryTests`, `RoomCreationCoordinatorTests` | [configuration.md](configuration.md#telemetry) |
+| The development stack | `src/Meety.AppHost/` | `ci/apphost-check.sh` | [development.md](development.md#development-stack-aspire) |
 
 Pictures in [images/](images/) are generated from the running application
 ([testing.md](testing.md#running)).

@@ -1,0 +1,96 @@
+using Aspire.Hosting.Dotnet;
+using Meety.AppHost;
+using Microsoft.Extensions.Configuration;
+
+// Development stack: LiveKit in a container, the server and the Vite dev server as native processes,
+// with the Aspire dashboard for their state, logs and telemetry. It reproduces the manual
+// development setup (doc/development.md) and does not replace it: the browser uses Vite on
+// 127.0.0.1:5173, Vite forwards the API to the server, and the browser talks to LiveKit directly.
+//
+// Fixed ports on purpose: browsers reach LiveKit for signaling and media at the numbers LiveKit
+// advertises, and the server accepts state-changing API calls only from the origin in
+// Meety:PublicBaseUrl. The ports equal the Compose defaults, so this stack and the Compose one do
+// not run side by side.
+IDistributedApplicationBuilder builder = DistributedApplication.CreateBuilder(args);
+
+DevelopmentCredentials credentials;
+string mediaAddress;
+LiveKitRoomSettings rooms;
+try
+{
+    credentials = DevelopmentCredentials.Load(builder.AppHostDirectory);
+    mediaAddress = MediaAddress.Resolve(builder.Configuration["LiveKit:MediaAddress"]);
+    rooms = LiveKitRoomSettings.From(builder.Configuration.GetSection("LiveKit:Room"));
+}
+catch (InvalidOperationException problem)
+{
+    // A setting to fix, not a crash: one line that says which and how.
+    await Console.Error.WriteLineAsync($"Meety development stack not started: {problem.Message}").ConfigureAwait(false);
+    return 1;
+}
+
+IResourceBuilder<ContainerResource> livekit = builder.AddContainer("livekit", LiveKitDevelopment.Image, LiveKitDevelopment.Tag)
+    .WithEnvironment("LIVEKIT_CONFIG", LiveKitDevelopment.Config(credentials, mediaAddress, rooms, builder.Configuration["LiveKit:LogLevel"] ?? "info"))
+    .WithHttpEndpoint(port: LiveKitDevelopment.HttpPort, targetPort: LiveKitDevelopment.HttpPort, name: "http", isProxied: false)
+    .WithHttpHealthCheck("/", endpointName: "http")
+    // Media goes straight to the container, published on every interface with equal host and
+    // container ports: LiveKit advertises these numbers with the media address.
+    .WithContainerRuntimeArgs(LiveKitDevelopment.MediaPortArgs())
+    .WithUrlForEndpoint("http", url => url.DisplayLocation = UrlDisplayLocation.DetailsOnly);
+
+IResourceBuilder<DotnetProjectResource> server = builder.AddDotnetProject("server", "../Meety.Server/Meety.Server.csproj")
+    .WithEnvironment("Meety__PublicBaseUrl", Web.Origin)
+    .WithEnvironment("Meety__LiveKit__PublicUrl", LiveKitDevelopment.PublicUrl)
+    .WithEnvironment("Meety__LiveKit__ApiUrl", LiveKitDevelopment.ApiUrl)
+    .WithEnvironment("Meety__LiveKit__ApiKey", credentials.ApiKey)
+    .WithEnvironment("Meety__LiveKit__ApiSecret", credentials.ApiSecret)
+    .WithEnvironment(context =>
+    {
+        // Scenario settings (launch profiles, user secrets): Server:Meety:X:Y becomes Meety__X__Y.
+        foreach ((string key, string? value) in builder.Configuration.GetSection("Server").AsEnumerable(makePathsRelative: true))
+        {
+            if (value is not null)
+            {
+                context.EnvironmentVariables[key.Replace(":", "__", StringComparison.Ordinal)] = value;
+            }
+        }
+    })
+    .WithHttpHealthCheck("/health/ready")
+    .WaitFor(livekit);
+
+// Scheduled meetings and the integration API, with a signing secret and an API key generated once
+// per machine and kept in the AppHost's secret store (stable across restarts, never committed;
+// `aspire secret list`). The dashboard shows both under Parameters; the integration API is called
+// on the server's port.
+if (builder.Configuration.GetValue<bool>("Scenarios:Integration"))
+{
+    // 44 letters and digits are valid base64 of 33 bytes, as the signing secret must be.
+    IResourceBuilder<ParameterResource> signingSecret = builder.AddParameter(
+        "scheduling-signing-secret", new GenerateParameterDefault { MinLength = 44, Special = false }, secret: true, persist: true);
+    IResourceBuilder<ParameterResource> integrationKey = builder.AddParameter(
+        "integration-api-key", new GenerateParameterDefault { MinLength = 43, Special = false }, secret: true, persist: true);
+    server
+        .WithEnvironment("Meety__Scheduling__SigningSecret", signingSecret)
+        .WithEnvironment("Meety__Integration__ApiKeys__0", integrationKey)
+        .WithEnvironment("Meety__Integration__ReferencePage", "true")
+        .WithUrlForEndpoint("http", endpoint => new ResourceUrlAnnotation { Url = "/integration/reference", DisplayText = "API reference" });
+}
+
+builder.AddViteApp("web", "../Meety.Web")
+    .WithEndpoint("http", endpoint =>
+    {
+        endpoint.Port = Web.Port;
+        endpoint.TargetPort = Web.Port;
+        endpoint.IsProxied = false;
+    })
+    .WithEnvironment("MEETY_API_URL", server.GetEndpoint("http"))
+    .WithHttpHealthCheck("/")
+    .WithUrlForEndpoint("http", url =>
+    {
+        url.Url = Web.Origin;
+        url.DisplayText = "Meety";
+    })
+    .WaitFor(server);
+
+await builder.Build().RunAsync().ConfigureAwait(false);
+return 0;

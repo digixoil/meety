@@ -1,12 +1,14 @@
 <Project>
   <!--
     Central package versions. Projects write <PackageReference Include="X" /> without Version.
-    Test projects (*Tests) get their own scope so test tooling never reaches the application.
+    Test projects (*Tests) get their own scope so test tooling never reaches the application, and
+    so does the development orchestration (Meety.AppHost): Aspire is never part of the server.
   -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <PackageScope Condition="$(MSBuildProjectName.EndsWith('Tests'))">Tests</PackageScope>
+    <PackageScope Condition="'$(MSBuildProjectName)' == 'Meety.AppHost'">AppHost</PackageScope>
     <PackageScope Condition="'$(PackageScope)' == ''">App</PackageScope>
   </PropertyGroup>
 
@@ -22,6 +24,14 @@
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+  </ItemGroup>
+
+  <!-- Development orchestration scope (one Aspire version for all three; the build fetches the
+       matching Aspire CLI bundle, the dashboard and the orchestrator, on first use). -->
+  <ItemGroup Condition="'$(PackageScope)' == 'AppHost'">
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.JavaScript" Version="17.0.1" />
   </ItemGroup>
 
   <!-- Tests scope. -->
