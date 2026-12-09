@@ -78,7 +78,7 @@ and open `http://localhost:17300`:
 | Console | Raw output; the server writes one line per request (`POST /api/conferences/{key}/join answered 409 conference_full in 6.6 ms (trace …)`) and LiveKit its own log |
 | Structured logs | Filter by `server` and level (Debug for decisions); every Meety event has an event id ([Logs](#logs)) and a trace link |
 | Traces | One trace per request, and one per participation ([Following one participation](#following-one-participation)) |
-| Metrics | `server` → meter `Meety.Server`; `livekit` → LiveKit's own metrics |
+| Metrics | `server` → meter `Meety.Server`; `livekit-metrics` → LiveKit's own metrics (the collector that scrapes them) |
 
 From a terminal: `aspire otel traces server`, `aspire otel spans server
 --trace-id <id>`, `aspire otel logs server --search "Browser"`,
@@ -489,7 +489,7 @@ in its configuration (rooms, participants, tracks, packets, bytes, loss,
 jitter, RTT, NACKs, PLIs, quality scores, join latency, its API calls). The
 Aspire stack sets `prometheus_port: 6789` (inside the container network only)
 and runs an OpenTelemetry Collector (`livekit-metrics`) that scrapes it every
-10 s and sends it to the dashboard (resource `livekit`). In Docker Compose,
+10 s and sends it to the dashboard under its own resource (`livekit-metrics`: the dashboard links telemetry to a resource by name and instance id, which the collector has and LiveKit's scrape does not). In Docker Compose,
 `MEETY_LIVEKIT_PROMETHEUS_PORT=6789` sets it (the
 [Grafana stack](#grafana-stack-docker-compose) scrapes it with Alloy); never
 publish the port. Elsewhere, scrape it with Prometheus or the collector

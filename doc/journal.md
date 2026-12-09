@@ -5,6 +5,7 @@ fix, evidence. Read it before debugging something similar.
 
 ## Contents
 
+- [2026-12-09 — LiveKit's metrics listed as a second livekit in the Aspire dashboard](#2026-12-09--livekits-metrics-listed-as-a-second-livekit-in-the-aspire-dashboard)
 - [2026-12-09 — LiveKit's trace setting sent nothing](#2026-12-09--livekits-trace-setting-sent-nothing)
 - [2026-12-09 — Media statistics mixed LiveKit's two connections](#2026-12-09--media-statistics-mixed-livekits-two-connections)
 - [2026-12-09 — LiveKit's room_started missing from the creation's trace](#2026-12-09--livekits-room_started-missing-from-the-creations-trace)
@@ -39,6 +40,23 @@ fix, evidence. Read it before debugging something similar.
 - [2026-12-01 — Traefik router names stayed literal](#2026-12-01--traefik-router-names-stayed-literal)
 - [2026-12-01 — Docker build failed on `RUN --mount`](#2026-12-01--docker-build-failed-on-run---mount)
 - [2026-12-01 — `COMPOSE_FILE` with two files failed on Windows](#2026-12-01--compose_file-with-two-files-failed-on-windows)
+
+## 2026-12-09 — LiveKit's metrics listed as a second livekit in the Aspire dashboard
+
+- **Symptom:** besides the `livekit` container, the dashboard showed a
+  telemetry source `livekit` (Metrics) not attached to any resource.
+- **Cause:** the collector's Prometheus receiver names scraped metrics after
+  the job and target (`service.name=livekit`,
+  `service.instance.id=livekit:6789`). The dashboard links telemetry to a
+  resource only by name and the instance id it assigned; nothing matched.
+- **Fix:** the collector stamps its own Aspire identity on the metrics
+  (`resource_detection` with the `env` detector reads
+  `OTEL_RESOURCE_ATTRIBUTES`; `service.name` from `OTEL_SERVICE_NAME`), so
+  LiveKit's metrics belong to the `livekit-metrics` resource. The LiveKit
+  container's own instance id is not available to another container.
+- **Evidence:** the pinned collector (0.166.0) with these processors exported
+  `service.name=livekit-metrics` and the instance id from the environment;
+  dashboard check on Windows pending.
 
 ## 2026-12-09 — LiveKit's trace setting sent nothing
 

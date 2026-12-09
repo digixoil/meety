@@ -85,7 +85,11 @@ internal static class LiveKitDevelopment
     public const string CollectorImage = "otel/opentelemetry-collector-contrib";
     public const string CollectorTag = "0.166.0";
 
-    /// <summary>Scrape LiveKit every 10 s, export to the endpoint and key Aspire gives the container.</summary>
+    /// <summary>Scrape LiveKit every 10 s, export to the endpoint and key Aspire gives the container.
+    /// The metrics carry the collector's own identity (OTEL_SERVICE_NAME, and the instance id in
+    /// OTEL_RESOURCE_ATTRIBUTES): the dashboard links telemetry to a resource by name and instance
+    /// id, and the scrape's own (job "livekit", instance "livekit:6789") match no resource, so they
+    /// showed as a separate telemetry source named livekit.</summary>
     public static readonly string CollectorConfig = $$"""
         receivers:
           prometheus:
@@ -95,6 +99,15 @@ internal static class LiveKitDevelopment
                   scrape_interval: 10s
                   static_configs:
                     - targets: ["livekit:{{MetricsPort}}"]
+        processors:
+          resource_detection:
+            detectors: [env]
+            override: true
+          resource:
+            attributes:
+              - key: service.name
+                value: ${env:OTEL_SERVICE_NAME}
+                action: upsert
         exporters:
           otlp_grpc:
             endpoint: ${env:OTEL_EXPORTER_OTLP_ENDPOINT}
@@ -106,6 +119,7 @@ internal static class LiveKitDevelopment
           pipelines:
             metrics:
               receivers: [prometheus]
+              processors: [resource_detection, resource]
               exporters: [otlp_grpc]
           telemetry:
             logs:
