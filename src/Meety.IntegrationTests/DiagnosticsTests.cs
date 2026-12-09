@@ -41,7 +41,7 @@ public sealed class DiagnosticsTests
         (await JoinAsync(browser, key)).Dispose(); // full
         (await JoinAsync(browser, InvitationKey.Create())).Dispose(); // not running
         (await JoinAsync(browser, key)).Dispose(); // over the per-minute budget
-        Telemetry.Flush(factory);
+        telemetry.Flush(factory);
         await factory.DisposeAsync();
 
         Assert.Contains(telemetry.Spans, span => IsJoin(span) && Equals(span.GetTagItem("meety.outcome"), "conference_full") && Equals(span.GetTagItem("meety.meeting.kind"), "instant"));
@@ -111,7 +111,7 @@ public sealed class DiagnosticsTests
             new { name = "session.disconnected", attributes = new Dictionary<string, object> { ["reason"] = "connection_lost", ["note"] = Name } },
             new { name = Name, outcome = Name },
         ]);
-        Telemetry.Flush(factory);
+        telemetry.Flush(factory);
         await factory.DisposeAsync();
 
         Assert.Equal(HttpStatusCode.NoContent, reported.StatusCode);
@@ -163,7 +163,7 @@ public sealed class DiagnosticsTests
         using HttpResponseMessage forged = await ReportAsync(browser, capability[..^4] + "AAAA", events);
         factory.Time.Advance(BrowserReportCapability.Lifetime);
         using HttpResponseMessage expired = await ReportAsync(browser, capability, events);
-        Telemetry.Flush(factory);
+        telemetry.Flush(factory);
         await factory.DisposeAsync();
 
         foreach (HttpResponseMessage refused in (HttpResponseMessage[])[byId, forged, expired])
@@ -225,7 +225,7 @@ public sealed class DiagnosticsTests
             {"event":"room_finished","room":{"name":"{{room}}","creationTime":"{{now - 300}}"},"createdAt":"{{now}}"}
             """, MeetyFactory.LiveKitApiSecret);
         using HttpResponseMessage forged = await PostWebhookAsync(livekit, """{"event":"room_finished"}""", "another-secret-0123456789-0123456789-01");
-        Telemetry.Flush(factory);
+        telemetry.Flush(factory);
         await factory.DisposeAsync();
 
         Assert.Equal(HttpStatusCode.OK, joinedEvent.StatusCode);
@@ -338,9 +338,13 @@ public sealed class DiagnosticsTests
     /// <summary>In-memory exporters for the three signals.</summary>
     private sealed class Telemetry
     {
+        private readonly List<MetricSnapshot> exportedMetrics = [];
+
         public List<Activity> Spans { get; } = [];
 
-        public List<MetricSnapshot> Metrics { get; } = [];
+        /// <summary>Metrics as collected by <see cref="Flush"/>, before the host stops: the
+        /// provider's export at shutdown can land after the host is disposed.</summary>
+        public List<MetricSnapshot> Metrics { get; private set; } = [];
 
         public List<LogRecord> Logs { get; } = [];
 
@@ -350,13 +354,17 @@ public sealed class DiagnosticsTests
             factory.ExtraServices = services =>
             {
                 services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddInMemoryExporter(Spans));
-                services.ConfigureOpenTelemetryMeterProvider(meters => meters.AddInMemoryExporter(Metrics));
+                services.ConfigureOpenTelemetryMeterProvider(meters => meters.AddInMemoryExporter(exportedMetrics, TelemetryTests.OnDemandOnly));
                 services.AddLogging(logging => logging.AddOpenTelemetry(options => options.AddInMemoryExporter(Logs)));
             };
             return factory;
         }
 
-        public static void Flush(MeetyFactory factory) => factory.Services.GetRequiredService<MeterProvider>().ForceFlush();
+        public void Flush(MeetyFactory factory)
+        {
+            factory.Services.GetRequiredService<MeterProvider>().ForceFlush();
+            Metrics = [.. exportedMetrics];
+        }
 
         public string Describe()
         {

@@ -56,7 +56,7 @@ public sealed class TelemetryTests
     public async Task ExportedTelemetry_IsUseful_AndHoldsNothingSensitive()
     {
         List<Activity> spans = [];
-        List<MetricSnapshot> metrics = [];
+        List<MetricSnapshot> exportedMetrics = [];
         List<LogRecord> logs = [];
         using MeetyFactory factory = ScheduledMeetingTests.Factory();
         factory.Overrides["Meety:Integration:ApiKeys:0"] = IntegrationApiTests.Key;
@@ -66,7 +66,7 @@ public sealed class TelemetryTests
         factory.ExtraServices = services =>
         {
             services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddInMemoryExporter(spans));
-            services.ConfigureOpenTelemetryMeterProvider(meters => meters.AddInMemoryExporter(metrics));
+            services.ConfigureOpenTelemetryMeterProvider(meters => meters.AddInMemoryExporter(exportedMetrics, OnDemandOnly));
             services.AddLogging(logging => logging.AddOpenTelemetry(options => options.AddInMemoryExporter(logs)));
         };
 
@@ -74,10 +74,12 @@ public sealed class TelemetryTests
         Dictionary<string, object> resource = factory.Services.GetRequiredService<TracerProvider>().GetResource().Attributes
             .ToDictionary(attribute => attribute.Key, attribute => attribute.Value);
 
-        // Metrics are collected on demand; stopping the host then waits for requests still
-        // finishing (a server span ends after its response) and flushes spans and logs, so nothing
-        // is added while the lists are read.
+        // Metrics are read as collected now, on demand: the meter provider exports once more when it
+        // shuts down, and that export can land after the host is disposed, while the list is read.
+        // Stopping the host waits for requests still finishing (a server span ends after its
+        // response) and flushes spans and logs, so nothing is added to those afterwards.
         factory.Services.GetRequiredService<MeterProvider>().ForceFlush();
+        List<MetricSnapshot> metrics = [.. exportedMetrics];
         await factory.DisposeAsync();
 
         string exported = Describe(spans, metrics, logs);
@@ -293,6 +295,11 @@ public sealed class TelemetryTests
     }
 
     /// <summary>Everything an exporter would send, as text.</summary>
+    /// <summary>Metrics are exported only when asked (<c>ForceFlush</c>) and at shutdown, never
+    /// on a timer, so a test reads a complete collection.</summary>
+    internal static void OnDemandOnly(MetricReaderOptions reader) =>
+        reader.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds = Timeout.Infinite;
+
     private static string Describe(List<Activity> spans, List<MetricSnapshot> metrics, List<LogRecord> logs)
     {
         StringBuilder text = new();

@@ -5,6 +5,7 @@ fix, evidence. Read it before debugging something similar.
 
 ## Contents
 
+- [2026-12-09 — Two tests failed now and then in CI](#2026-12-09--two-tests-failed-now-and-then-in-ci)
 - [2026-12-09 — A default for BUILDPLATFORM would have built ARM images under emulation](#2026-12-09--a-default-for-buildplatform-would-have-built-arm-images-under-emulation)
 - [2026-12-09 — LiveKit's metrics listed as a second livekit in the Aspire dashboard](#2026-12-09--livekits-metrics-listed-as-a-second-livekit-in-the-aspire-dashboard)
 - [2026-12-09 — LiveKit's trace setting sent nothing](#2026-12-09--livekits-trace-setting-sent-nothing)
@@ -41,6 +42,27 @@ fix, evidence. Read it before debugging something similar.
 - [2026-12-01 — Traefik router names stayed literal](#2026-12-01--traefik-router-names-stayed-literal)
 - [2026-12-01 — Docker build failed on `RUN --mount`](#2026-12-01--docker-build-failed-on-run---mount)
 - [2026-12-01 — `COMPOSE_FILE` with two files failed on Windows](#2026-12-01--compose_file-with-two-files-failed-on-windows)
+
+## 2026-12-09 — Two tests failed now and then in CI
+
+- **Symptom:** the `main` pipeline failed once on
+  `Capability_NamesTheParticipant_UntilItExpires` (`p-1` found in the
+  capability), and locally `ExportedTelemetry_IsUseful_AndHoldsNothingSensitive`
+  failed in 2 of 5 runs of `ci/gates.sh dotnet` ("Collection was modified").
+- **Cause:** the capability is random base64url text, which contains the
+  three characters `p-1` about once in 2,600 runs. The telemetry tests
+  disposed the host and then read the in-memory metrics, but the meter
+  provider exports once more at shutdown, and that export landed after
+  `DisposeAsync` returned: the list doubled (35 to 70 entries) on every run,
+  sometimes while it was being read. Spans and logs did not change after
+  disposal.
+- **Fix:** the capability test uses a 30-character participant identity.
+  Test metrics are exported only on demand (no timer) and read from a copy
+  taken at `ForceFlush`, before the host stops (`TelemetryTests` and the
+  diagnostics tests' helper).
+- **Evidence:** a probe after disposal showed only the metric list growing;
+  with the fix the telemetry test passed 25 runs alone and `ci/gates.sh
+  dotnet` 5 runs (439 each).
 
 ## 2026-12-09 — A default for BUILDPLATFORM would have built ARM images under emulation
 

@@ -202,10 +202,12 @@ public sealed class DiagnosticsTests
     {
         ManualTime time = new();
         BrowserReportCapability capabilities = new(new EphemeralDataProtectionProvider(), time);
-        string issued = capabilities.Issue("p-1");
+        // Long enough that the random capability text cannot contain it by chance ("p-1" did, in CI).
+        const string Participant = "participant-identity-7f3c9a1e5b";
+        string issued = capabilities.Issue(Participant);
 
-        Assert.Equal("p-1", capabilities.ParticipantOf(issued));
-        Assert.DoesNotContain("p-1", issued, StringComparison.Ordinal);
+        Assert.Equal(Participant, capabilities.ParticipantOf(issued));
+        Assert.DoesNotContain(Participant, issued, StringComparison.Ordinal);
         time.Advance(BrowserReportCapability.Lifetime);
         Assert.Null(capabilities.ParticipantOf(issued));
     }
