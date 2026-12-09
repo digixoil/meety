@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using Meety.Server.Hosting;
 using Microsoft.Extensions.Options;
@@ -18,8 +17,8 @@ public sealed class SessionCorrelation(IOptions<MeetyOptions> options, TimeProvi
 
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
 
-    private readonly ConcurrentDictionary<string, Entry> _participants = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, Entry> _rooms = new(StringComparer.Ordinal);
+    private readonly Store _participants = new();
+    private readonly Store _rooms = new();
 
     public bool Enabled { get; } = options.Value.Observability.IsDiagnostic;
 
@@ -33,7 +32,7 @@ public sealed class SessionCorrelation(IOptions<MeetyOptions> options, TimeProvi
 
     public ActivityContext? Room(string? room) => Find(_rooms, room);
 
-    private void Remember(ConcurrentDictionary<string, Entry> entries, string key, Activity? activity)
+    private void Remember(Store store, string key, Activity? activity)
     {
         // An activity nobody records (export off, or sampled out) has no trace to join.
         if (!Enabled || activity is null || !activity.Recorded || string.IsNullOrEmpty(key))
@@ -41,17 +40,12 @@ public sealed class SessionCorrelation(IOptions<MeetyOptions> options, TimeProvi
             return;
         }
 
-        if (entries.Count >= Capacity)
-        {
-            Prune(entries);
-        }
-
-        entries[key] = new Entry(activity.Context, time.GetUtcNow());
+        store.Set(key, new Entry(activity.Context, time.GetUtcNow()));
     }
 
-    private ActivityContext? Find(ConcurrentDictionary<string, Entry> entries, string? key)
+    private ActivityContext? Find(Store store, string? key)
     {
-        if (!Enabled || string.IsNullOrEmpty(key) || !entries.TryGetValue(key, out Entry entry))
+        if (!Enabled || string.IsNullOrEmpty(key) || store.Get(key) is not { } entry)
         {
             return null;
         }
@@ -59,26 +53,59 @@ public sealed class SessionCorrelation(IOptions<MeetyOptions> options, TimeProvi
         return time.GetUtcNow() - entry.At < Lifetime ? entry.Context : null;
     }
 
-    /// <summary>Drops expired entries, then the oldest quarter if still full. Rare: only when full.</summary>
-    private void Prune(ConcurrentDictionary<string, Entry> entries)
+    private readonly record struct Entry(ActivityContext Context, DateTimeOffset At);
+
+    /// <summary>One lock per store: the capacity holds exactly, also with concurrent joins. Pruning
+    /// (expired entries, then the oldest quarter) happens only when full.</summary>
+    private sealed class Store
     {
-        DateTimeOffset now = time.GetUtcNow();
-        foreach ((string key, Entry entry) in entries)
+        private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+        private readonly Lock _lock = new();
+
+        public int Count
         {
-            if (now - entry.At >= Lifetime)
+            get
             {
-                entries.TryRemove(key, out _);
+                lock (_lock)
+                {
+                    return _entries.Count;
+                }
             }
         }
 
-        if (entries.Count >= Capacity)
+        public Entry? Get(string key)
         {
-            foreach (string key in entries.OrderBy(pair => pair.Value.At).Take(Capacity / 4).Select(pair => pair.Key).ToList())
+            lock (_lock)
             {
-                entries.TryRemove(key, out _);
+                return _entries.TryGetValue(key, out Entry entry) ? entry : null;
+            }
+        }
+
+        public void Set(string key, Entry entry)
+        {
+            lock (_lock)
+            {
+                if (_entries.Count >= Capacity && !_entries.ContainsKey(key))
+                {
+                    foreach (string old in _entries.Where(pair => entry.At - pair.Value.At >= Lifetime).Select(pair => pair.Key).ToList())
+                    {
+                        _entries.Remove(old);
+                    }
+
+                    if (_entries.Count >= Capacity)
+                    {
+                        foreach (string old in _entries.OrderBy(pair => pair.Value.At).Take(Capacity / 4).Select(pair => pair.Key).ToList())
+                        {
+                            _entries.Remove(old);
+                        }
+                    }
+                }
+
+                _entries[key] = entry;
             }
         }
     }
 
-    private readonly record struct Entry(ActivityContext Context, DateTimeOffset At);
+    /// <summary>For tests: entries held (participants, rooms).</summary>
+    internal (int Participants, int Rooms) Counts => (_participants.Count, _rooms.Count);
 }

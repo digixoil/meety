@@ -85,7 +85,8 @@ public sealed class DiagnosticsTests
         using HttpResponseMessage joined = await JoinAsync(browser, key);
         using HttpResponseMessage reported = await ReportAsync(browser, "any", [new { name = "session.connect", outcome = "ok" }]);
 
-        Assert.False((await JsonAsync(joined)).GetProperty("diagnostics").GetBoolean());
+        JsonElement join = await JsonAsync(joined);
+        Assert.True(!join.TryGetProperty("diagnostics", out JsonElement capability) || capability.ValueKind == JsonValueKind.Null);
         Assert.Equal(HttpStatusCode.NotFound, reported.StatusCode);
     }
 
@@ -100,11 +101,12 @@ public sealed class DiagnosticsTests
         using HttpResponseMessage joined = await JoinAsync(browser, key);
         JsonElement join = await JsonAsync(joined);
         string participant = join.GetProperty("participantId").GetString()!;
+        string capability = join.GetProperty("diagnostics").GetString()!;
 
-        using HttpResponseMessage reported = await ReportAsync(browser, participant,
+        using HttpResponseMessage reported = await ReportAsync(browser, capability,
         [
             new { name = "session.connect", outcome = "ok", ageMs = 4000, durationMs = 350 },
-            new { name = "media.stats", ageMs = 100, attributes = new Dictionary<string, object> { ["rttMs"] = 42.5, ["candidate"] = "relay", ["transport"] = "udp", ["sendLossPercent"] = 1.5 } },
+            new { name = "media.stats", ageMs = 100, attributes = new Dictionary<string, object> { ["path"] = "publish", ["rttMs"] = 42.5, ["candidate"] = "relay", ["transport"] = "udp", ["sendLossPercent"] = 1.5 } },
             new { name = "device.start", outcome = "denied", attributes = new Dictionary<string, object> { ["device"] = Name } },
             new { name = "session.disconnected", attributes = new Dictionary<string, object> { ["reason"] = "connection_lost", ["note"] = Name } },
             new { name = Name, outcome = Name },
@@ -113,10 +115,12 @@ public sealed class DiagnosticsTests
         await factory.DisposeAsync();
 
         Assert.Equal(HttpStatusCode.NoContent, reported.StatusCode);
-        Assert.True(join.GetProperty("diagnostics").GetBoolean());
+        Assert.DoesNotContain(participant, capability, StringComparison.Ordinal);
         Activity joinSpan = Assert.Single(telemetry.Spans, IsJoin);
         Activity connect = Assert.Single(telemetry.Spans, span => span.DisplayName == "browser session.connect");
         Assert.Equal(joinSpan.TraceId, connect.TraceId);
+        Assert.Equal("browser", connect.GetTagItem(MeetyMetrics.OriginTag));
+        Assert.Equal(true, connect.GetTagItem("meety.correlated"));
         Assert.Equal(joinSpan.SpanId, connect.ParentSpanId);
         Assert.InRange(connect.Duration, TimeSpan.FromMilliseconds(349), TimeSpan.FromMilliseconds(351));
         // Media samples: no span of their own, but their log line is in the join's trace.
@@ -128,7 +132,7 @@ public sealed class DiagnosticsTests
         Assert.Equal(ActivityStatusCode.Error, denied.Status);
         Assert.Null(denied.GetTagItem("meety.browser.device"));
         Assert.Equal(3, telemetry.Spans.Count(span => span.DisplayName.StartsWith("browser ", StringComparison.Ordinal)));
-        Assert.Contains(telemetry.Metrics, metric => metric.Name == "meety.browser.media.round_trip" && HasTag(metric, "meety.ice.candidate", "relay"));
+        Assert.Contains(telemetry.Metrics, metric => metric.Name == "meety.browser.media.round_trip" && HasTag(metric, "meety.ice.candidate", "relay") && HasTag(metric, "meety.media.path", "publish"));
         Assert.Contains(telemetry.Metrics, metric => metric.Name == "meety.browser.connect.duration");
         Assert.Contains(factory.Logs.Records, record => record.Contains("|1500|Browser session.disconnected observed (reason connection_lost)", StringComparison.Ordinal));
         Assert.Contains(factory.Logs.Records, record => record.Contains("|1313|Join (instant meeting)", StringComparison.Ordinal));
@@ -136,7 +140,41 @@ public sealed class DiagnosticsTests
         string exported = telemetry.Describe() + string.Join('\n', factory.Logs.Records);
         Assert.DoesNotContain(Name, exported, StringComparison.Ordinal);
         Assert.DoesNotContain(participant, exported, StringComparison.Ordinal);
+        Assert.DoesNotContain(capability, exported, StringComparison.Ordinal);
         Assert.DoesNotContain(key, exported, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DiagnosticProfile_ReportWithoutValidCapability_IsRefused_AndRecordsNothing()
+    {
+        Telemetry telemetry = new();
+        using MeetyFactory factory = telemetry.Attach(new MeetyFactory());
+        factory.Overrides["Meety:Observability:Profile"] = "Diagnostic";
+        using HttpClient browser = await NamedClientAsync(factory);
+        string key = await CreatedKeyAsync(browser);
+        using HttpResponseMessage joined = await JoinAsync(browser, key);
+        JsonElement join = await JsonAsync(joined);
+        string participant = join.GetProperty("participantId").GetString()!;
+        string capability = join.GetProperty("diagnostics").GetString()!;
+        object[] events = [new { name = "session.disconnected", attributes = new Dictionary<string, object> { ["reason"] = "connection_lost" } }];
+
+        // The participant id alone (what a report named before), a forged and an expired capability.
+        using HttpResponseMessage byId = await ReportAsync(browser, participant, events);
+        using HttpResponseMessage forged = await ReportAsync(browser, capability[..^4] + "AAAA", events);
+        factory.Time.Advance(BrowserReportCapability.Lifetime);
+        using HttpResponseMessage expired = await ReportAsync(browser, capability, events);
+        Telemetry.Flush(factory);
+        await factory.DisposeAsync();
+
+        foreach (HttpResponseMessage refused in (HttpResponseMessage[])[byId, forged, expired])
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            Assert.Contains(BrowserDiagnostics.RefusedType, await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain(telemetry.Spans, span => span.DisplayName.StartsWith("browser ", StringComparison.Ordinal));
+        Assert.DoesNotContain(factory.Logs.Records, record => record.Contains("|1500|", StringComparison.Ordinal));
+        Assert.Equal(3, factory.Logs.Records.Count(record => record.Contains("|1501|Browser report refused", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -169,10 +207,20 @@ public sealed class DiagnosticsTests
             {"event":"participant_joined","room":{"sid":"RM_1","name":"{{room}}","numParticipants":1,"turnPassword":"turn-secret-value"},
              "participant":{"sid":"PA_1","identity":"{{participant}}","name":"{{Name}}","joinedAt":"{{now - 90}}"},"id":"EV_1","createdAt":"{{now - 90}}"}
             """, MeetyFactory.LiveKitApiSecret);
+        // LiveKit retries a delivery whose answer it missed: the same event id again.
+        using HttpResponseMessage repeated = await PostWebhookAsync(livekit, $$"""
+            {"event":"participant_joined","room":{"name":"{{room}}"},"participant":{"identity":"{{participant}}","joinedAt":"{{now - 90}}"},"id":"EV_1","createdAt":"{{now - 90}}"}
+            """, MeetyFactory.LiveKitApiSecret);
         using HttpResponseMessage leftEvent = await PostWebhookAsync(livekit, $$"""
             {"event":"participant_left","room":{"name":"{{room}}"},
-             "participant":{"identity":"{{participant}}","name":"{{Name}}","joinedAt":"{{now - 90}}","disconnectReason":"CLIENT_INITIATED"},"createdAt":"{{now}}"}
+             "participant":{"identity":"{{participant}}","name":"{{Name}}","joinedAt":"{{now - 90}}","disconnectReason":"CLIENT_INITIATED"},"id":"EV_2","createdAt":"{{now}}"}
             """, MeetyFactory.LiveKitApiSecret);
+        // Another participant whose join time LiveKit did not send: unknown, not a 0 s stay.
+        using HttpResponseMessage leftUnknown = await PostWebhookAsync(livekit, $$"""
+            {"event":"participant_left","room":{"name":"{{room}}"},"participant":{"identity":"other","disconnectReason":"DUPLICATE_IDENTITY"},"id":"EV_3","createdAt":"{{now}}"}
+            """, MeetyFactory.LiveKitApiSecret);
+        using HttpResponseMessage unexpiring = await PostWebhookAsync(livekit, """{"event":"room_finished"}""", MeetyFactory.LiveKitApiSecret, withExpiry: false);
+        using HttpResponseMessage oversized = await PostWebhookAsync(livekit, $$"""{"event":"room_finished","pad":"{{new string('x', LiveKitWebhook.MaxBodyBytes)}}"}""", MeetyFactory.LiveKitApiSecret);
         using HttpResponseMessage finished = await PostWebhookAsync(livekit, $$"""
             {"event":"room_finished","room":{"name":"{{room}}","creationTime":"{{now - 300}}"},"createdAt":"{{now}}"}
             """, MeetyFactory.LiveKitApiSecret);
@@ -184,11 +232,23 @@ public sealed class DiagnosticsTests
         Assert.Equal(HttpStatusCode.OK, leftEvent.StatusCode);
         Assert.Equal(HttpStatusCode.OK, finished.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, forged.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, leftUnknown.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, unexpiring.StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, oversized.StatusCode);
 
         Activity joinSpan = Assert.Single(telemetry.Spans, IsJoin);
-        Activity left = Assert.Single(telemetry.Spans, span => span.DisplayName == "livekit participant_left");
+        Activity left = Assert.Single(telemetry.Spans, span => span.DisplayName == "livekit participant_left" && Equals(span.GetTagItem("meety.correlated"), true));
         Assert.Equal(joinSpan.TraceId, left.TraceId);
         Assert.Equal("client_initiated", left.GetTagItem("meety.disconnect.reason"));
+        Assert.Equal("livekit_webhook", left.GetTagItem(MeetyMetrics.OriginTag));
+        // At LiveKit's event time, not at the delivery; the join event once despite the retry.
+        Activity joinedSpan = Assert.Single(telemetry.Spans, span => span.DisplayName == "livekit participant_joined");
+        Assert.Equal(factory.Time.GetUtcNow().AddSeconds(-90).ToUnixTimeSeconds(), new DateTimeOffset(joinedSpan.StartTimeUtc).ToUnixTimeSeconds());
+        Assert.Contains(factory.Logs.Records, record => record.Contains("|1413|LiveKit sent the participant_joined event again", StringComparison.Ordinal));
+        Assert.Contains(factory.Logs.Records, record => record.Contains("|1414|Participant left: duplicate_identity (instant meeting; LiveKit sent no join time)", StringComparison.Ordinal));
+        Assert.Contains(factory.Logs.Records, record => record.Contains("|1412|LiveKit webhook refused: no expiry", StringComparison.Ordinal));
+        Assert.Equal(1, telemetry.Metrics.Last(metric => metric.Name == "meety.participant.duration").MetricPoints.Sum(point => point.GetHistogramCount()));
         Activity roomCreation = Assert.Single(telemetry.Spans, span => span.OperationName == "meety.room.create");
         Assert.Equal(roomCreation.TraceId, Assert.Single(telemetry.Spans, span => span.DisplayName == "livekit room_finished").TraceId);
         Assert.Contains(factory.Logs.Records, record => record.Contains("|1409|Participant left after 90 s: client_initiated (instant meeting)", StringComparison.Ordinal));
@@ -224,22 +284,27 @@ public sealed class DiagnosticsTests
     private static Task<HttpResponseMessage> JoinAsync(HttpClient client, string key) =>
         client.PostAsync(new Uri($"/api/conferences/{key}/join", UriKind.Relative), null, Ct);
 
-    private static Task<HttpResponseMessage> ReportAsync(HttpClient client, string participantId, object[] events) =>
-        client.PostAsJsonAsync(new Uri("/api/diagnostics/browser", UriKind.Relative), new { participantId, events }, Ct);
+    private static Task<HttpResponseMessage> ReportAsync(HttpClient client, string capability, object[] events) =>
+        client.PostAsJsonAsync(new Uri("/api/diagnostics/browser", UriKind.Relative), new { capability, events }, Ct);
 
     /// <summary>As LiveKit signs it: HS256 with the API secret, issued by the key, the body's SHA-256 as a claim.</summary>
-    private static async Task<HttpResponseMessage> PostWebhookAsync(HttpClient client, string body, string secret)
+    private static async Task<HttpResponseMessage> PostWebhookAsync(HttpClient client, string body, string secret, bool withExpiry = true)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(body);
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         string header = Base64Url("""{"alg":"HS256","typ":"JWT"}"""u8);
-        string payload = Base64Url(JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object>
+        Dictionary<string, object> claims = new()
         {
             ["iss"] = "test-key",
             ["nbf"] = now,
-            ["exp"] = now + 300,
             ["sha256"] = Convert.ToBase64String(SHA256.HashData(bytes)),
-        }));
+        };
+        if (withExpiry)
+        {
+            claims["exp"] = now + 300;
+        }
+
+        string payload = Base64Url(JsonSerializer.SerializeToUtf8Bytes(claims));
         string signature = Base64Url(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.ASCII.GetBytes($"{header}.{payload}")));
         using HttpRequestMessage request = new(HttpMethod.Post, LiveKitWebhook.Path) { Content = new ByteArrayContent(bytes) };
         request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/webhook+json");

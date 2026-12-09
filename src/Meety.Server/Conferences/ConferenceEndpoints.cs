@@ -117,7 +117,7 @@ public static class ConferenceEndpoints
     internal static async Task<Results<Ok<JoinResponse>, ProblemHttpResult>> JoinAsync(
         string key, HttpContext context, VisitorIdentity identity, ILiveKitRooms rooms, LiveKitAccessTokens tokens,
         TestMeeting testMeeting, ScheduledMeetings scheduled, TimeProvider time, RoomCreationCoordinator creator,
-        IOptions<MeetyOptions> options, MeetyMetrics metrics, SessionCorrelation correlation, ILoggerFactory loggers, CancellationToken cancellationToken)
+        IOptions<MeetyOptions> options, MeetyMetrics metrics, SessionCorrelation correlation, BrowserReportCapability capabilities, ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         // An invitation key names an "r_" room; only a genuine scheduled link names an "s_" room.
         ScheduledMeeting? meeting = null;
@@ -190,7 +190,7 @@ public static class ConferenceEndpoints
 
         // Diagnostic profile: the browser's reports and LiveKit's events for this participant join this trace.
         correlation.RememberParticipant(participantId, context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpActivityFeature>()?.Activity);
-        return TypedResults.Ok(new JoinResponse(options.Value.LiveKit.PublicUrl, token, participantId, displayName, correlation.Enabled));
+        return TypedResults.Ok(new JoinResponse(options.Value.LiveKit.PublicUrl, token, participantId, displayName, correlation.Enabled ? capabilities.Issue(participantId) : null));
     }
 
     /// <summary>The test meeting has ended (or never ran): start it again, as a new meeting would be

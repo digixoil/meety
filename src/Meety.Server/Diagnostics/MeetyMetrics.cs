@@ -15,6 +15,10 @@ public sealed class MeetyMetrics
     public const string MeterName = "Meety.Server";
     public const string ActivitySourceName = "Meety.Server";
 
+    /// <summary>On spans Meety makes from what others reported (<c>browser</c>, <c>livekit_webhook</c>), so
+    /// they are not mistaken for traced execution; LiveKit's own spans come from its service.</summary>
+    public const string OriginTag = "meety.telemetry.origin";
+
     internal static readonly ActivitySource Activities = new(ActivitySourceName);
 
     private readonly Counter<long> _roomCreations;
@@ -94,9 +98,9 @@ public sealed class MeetyMetrics
         _browserReconnect = meter.CreateHistogram(
             "meety.browser.reconnect.duration", "s", "How long a browser's connection to LiveKit was being restored, by scope (signal or full).", advice: ShortDurations);
         _browserRoundTrip = meter.CreateHistogram(
-            "meety.browser.media.round_trip", "s", "Round-trip time of a browser's media connection, by candidate type and transport.", advice: ShortDurations);
+            "meety.browser.media.round_trip", "s", "Round-trip time of a browser's media connection, by path (publish or subscribe), candidate type and transport.", advice: ShortDurations);
         _browserJitter = meter.CreateHistogram(
-            "meety.browser.media.jitter", "s", "Highest jitter of the media a browser received.", advice: ShortDurations);
+            "meety.browser.media.jitter", "s", "Highest jitter among the media streams a browser received.", advice: ShortDurations);
         _browserPacketLoss = meter.CreateHistogram(
             "meety.browser.media.packet_loss", "%", "Share of media packets lost, by direction (send or receive).", advice: Percentages);
     }
@@ -125,11 +129,12 @@ public sealed class MeetyMetrics
     public void BrowserReconnected(TimeSpan duration, string scope) =>
         _browserReconnect.Record(duration.TotalSeconds, new KeyValuePair<string, object?>("meety.reconnect.scope", scope));
 
-    public void BrowserMediaRoundTrip(TimeSpan roundTrip, string candidate, string transport) =>
+    public void BrowserMediaRoundTrip(TimeSpan roundTrip, string candidate, string transport, string path) =>
         _browserRoundTrip.Record(
             roundTrip.TotalSeconds,
             new KeyValuePair<string, object?>("meety.ice.candidate", candidate),
-            new KeyValuePair<string, object?>("network.transport", transport));
+            new KeyValuePair<string, object?>("network.transport", transport),
+            new KeyValuePair<string, object?>("meety.media.path", path));
 
     public void BrowserMediaJitter(TimeSpan jitter) => _browserJitter.Record(jitter.TotalSeconds);
 

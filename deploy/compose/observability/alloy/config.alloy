@@ -2,7 +2,7 @@
 //
 //   OTLP from the app (logs, traces, metrics) -> Loki, Tempo, Prometheus
 //   LiveKit's Prometheus metrics (livekit:6789)  -> Prometheus
-//   JSON stdout of LiveKit and Traefik (Docker)  -> Loki
+//   JSON stdout of LiveKit and Traefik (Docker)  -> Loki, IP addresses masked
 //   the app's readiness, probed like a monitor   -> Prometheus
 //
 // The app's own stdout is not collected: its logs arrive by OTLP, with trace ids.
@@ -61,7 +61,7 @@ otelcol.exporter.otlphttp "prometheus" {
 
 // ---------------------------------------------------------------- readiness
 
-// Probes the app's readiness every 15 s, as a monitor would: probe_success{job="meety-ready"}, and
+// Probes the app's readiness every 15 s, as a monitor would: probe_success{job=~".*meety-ready"}, and
 // the app's own meety.livekit.ready gauge and readiness logs, which update only when probed.
 prometheus.exporter.blackbox "app" {
   config = "{ modules: { ready: { prober: http, timeout: 5s } } }"
@@ -99,8 +99,11 @@ prometheus.remote_write "prometheus" {
 
 // ---------------------------------------------------------------- container logs
 
+// Through the Docker API proxy (compose.observability.yaml: docker-api), never the socket itself.
 discovery.docker "project" {
-  host = "unix:///var/run/docker.sock"
+  host = sys.env("MEETY_DOCKER_API")
+  // A recreated container is found within this time; its log is then read from its start.
+  refresh_interval = "15s"
 }
 
 discovery.relabel "project" {
@@ -124,20 +127,32 @@ discovery.relabel "project" {
 }
 
 loki.source.docker "project" {
-  host       = "unix:///var/run/docker.sock"
+  host       = sys.env("MEETY_DOCKER_API")
   targets    = discovery.relabel.project.output
   labels     = {"deployment_environment" = sys.env("MEETY_ENVIRONMENT")}
   forward_to = [loki.process.containers.receiver]
 }
 
 // LiveKit and Traefik write one JSON object per line; the level becomes a label, the line stays
-// whole (Grafana: `| json`).
+// whole (Grafana: `| json`) except for IP addresses: participants' (LiveKit's ICE candidates,
+// Traefik's ClientAddr) become 0.0.0.0 / ::. The lines still hold LiveKit's room names,
+// participant identities and the request paths Traefik saw (invitation keys): this stack is for
+// people allowed to see the meetings themselves (doc/observability.md#privacy).
 loki.process "containers" {
   stage.json {
     expressions = {level = "level"}
   }
   stage.labels {
     values = {level = ""}
+  }
+  stage.replace {
+    expression = "\\b((?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(?:\\.(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3})\\b"
+    replace    = "0.0.0.0"
+  }
+  stage.replace {
+    // Four groups or more, or a "::": never a time of day (12:34:56).
+    expression = "\\b((?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}|(?:[0-9a-fA-F]{1,4}:){1,6}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4})*)?)\\b"
+    replace    = "::"
   }
   forward_to = [loki.write.loki.receiver]
 }

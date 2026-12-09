@@ -127,10 +127,22 @@ internal static partial class HostingLog
     [LoggerMessage(EventId = 1412, Level = LogLevel.Warning, Message = "LiveKit webhook refused: {Reason}")]
     public static partial void LiveKitWebhookRefused(this ILogger logger, string reason);
 
+    [LoggerMessage(EventId = 1413, Level = LogLevel.Debug, Message = "LiveKit sent the {Event} event again (a retry); recorded once")]
+    public static partial void LiveKitEventRepeated(this ILogger logger, string @event);
+
+    [LoggerMessage(EventId = 1414, Level = LogLevel.Information, Message = "Participant left: {Reason} ({Kind} meeting; LiveKit sent no join time)")]
+    public static partial void ParticipantLeftAfterUnknown(this ILogger logger, string kind, string reason);
+
+    [LoggerMessage(EventId = 1415, Level = LogLevel.Information, Message = "LiveKit closed a room ({Kind} meeting; LiveKit sent no creation time)")]
+    public static partial void RoomFinishedAfterUnknown(this ILogger logger, string kind);
+
     // A browser's report (Diagnostic profile): the event, its outcome and attributes from the
     // catalog in BrowserDiagnostics, never free text from the browser.
     [LoggerMessage(EventId = 1500, Message = "Browser {Event} {Outcome}{Details}, {AgeSeconds:0.0} s ago")]
     public static partial void BrowserReported(this ILogger logger, LogLevel level, string @event, string outcome, string details, double ageSeconds);
+
+    [LoggerMessage(EventId = 1501, Level = LogLevel.Debug, Message = "Browser report refused: no valid capability (missing, forged or expired)")]
+    public static partial void BrowserReportRefused(this ILogger logger);
 
     // Profile in force at start: Diagnostic records more and accepts browser reports.
     [LoggerMessage(EventId = 1006, Level = LogLevel.Warning, Message = "Diagnostic observability profile: decisions logged at Debug, browser reports accepted. Use Standard in production")]

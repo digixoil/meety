@@ -8,8 +8,9 @@ using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Meety.Server.Diagnostics;
 
-/// <summary>A browser's report: what happened on its side of a meeting since the last one.</summary>
-public sealed record BrowserReport(string? ParticipantId, IReadOnlyList<BrowserEvent?>? Events);
+/// <summary>A browser's report: what happened on its side of a meeting since the last one.
+/// <c>Capability</c>: the value the join answer gave (<see cref="BrowserReportCapability"/>).</summary>
+public sealed record BrowserReport(string? Capability, IReadOnlyList<BrowserEvent?>? Events);
 
 /// <summary>One thing that happened in the browser. <c>AgeMs</c>: how long ago it ended, by the
 /// browser's clock, so the browser's and the server's clocks need not agree.</summary>
@@ -24,12 +25,18 @@ public sealed record BrowserEvent(string? Name, double? AgeMs, double? DurationM
 /// value from a fixed set or a numeric range. Anything else is dropped, so a browser cannot put
 /// names, addresses, device labels or free text into the telemetry, and cannot widen its
 /// vocabulary. Reports are size-bounded (the API's body limit, <see cref="MaxEvents"/>) and
-/// rate-limited per client address.</para></summary>
+/// rate-limited per client address, and need the participation's capability: without a valid one
+/// nothing is recorded (403, problem type <c>urn:meety:diagnostics-refused</c>).</para>
+/// <para>Spans made from reports are reconstructions, not the browser's own tracing: they carry
+/// <c>meety.telemetry.origin = browser</c> and <c>meety.correlated</c> (whether the join's trace
+/// was found; without it, an evicted or another instance's participation, the report's request
+/// is their trace).</para></summary>
 public static class BrowserDiagnostics
 {
     public const string Route = "/diagnostics/browser";
     public const int MaxEvents = 50;
     public const int ReportsPerMinute = 60;
+    public const string RefusedType = "urn:meety:diagnostics-refused";
 
     /// <summary>Events older than this (a tab asleep for a long time) are recorded as this old.</summary>
     private static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(10);
@@ -56,6 +63,7 @@ public static class BrowserDiagnostics
             ["jitterMs"] = Attribute.Between(0, 60_000),
             ["sendLossPercent"] = Attribute.Between(0, 100),
             ["receiveLossPercent"] = Attribute.Between(0, 100),
+            ["path"] = Attribute.OneOf("publish", "subscribe"),
             ["candidate"] = Attribute.OneOf("host", "srflx", "prflx", "relay", "unknown"),
             ["transport"] = Attribute.OneOf("udp", "tcp", "unknown"),
             ["relay"] = Attribute.OneOf("udp", "tcp", "tls", "none"),
@@ -85,7 +93,8 @@ public static class BrowserDiagnostics
     }
 
     internal static async Task<Results<NoContent, ProblemHttpResult>> ReceiveAsync(
-        HttpContext context, SessionCorrelation correlation, MeetyMetrics metrics, TimeProvider time, ILoggerFactory loggers, CancellationToken cancellationToken)
+        HttpContext context, BrowserReportCapability capabilities, SessionCorrelation correlation, MeetyMetrics metrics, TimeProvider time,
+        ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         (BrowserReport? report, ProblemHttpResult? invalid) = await RequestBody.ReadRequiredAsync<BrowserReport>(context, cancellationToken).ConfigureAwait(false);
         if (invalid is not null)
@@ -94,8 +103,16 @@ public static class BrowserDiagnostics
         }
 
         ILogger logger = loggers.CreateLogger(typeof(BrowserDiagnostics));
+        if (capabilities.ParticipantOf(report!.Capability) is not { } participantId)
+        {
+            logger.BrowserReportRefused();
+            return TypedResults.Problem(
+                statusCode: StatusCodes.Status403Forbidden, title: "Report not accepted",
+                detail: "The report needs the capability of a current participation.", type: RefusedType);
+        }
+
         DateTimeOffset received = time.GetUtcNow();
-        ActivityContext? session = correlation.Participant(report!.ParticipantId);
+        ActivityContext? session = correlation.Participant(participantId);
         Activity? request = Activity.Current;
         foreach (BrowserEvent? reported in (report.Events ?? []).Take(MaxEvents))
         {
@@ -156,7 +173,8 @@ public static class BrowserDiagnostics
             : MeetyMetrics.Activities.StartActivity(name, ActivityKind.Internal, request?.Context ?? default, startTime: started);
         if (span is not null)
         {
-            span.SetTag("meety.browser.event", accepted.Name).SetTag(RequestOutcome.OutcomeTag, accepted.Outcome);
+            span.SetTag("meety.browser.event", accepted.Name).SetTag(RequestOutcome.OutcomeTag, accepted.Outcome)
+                .SetTag(MeetyMetrics.OriginTag, "browser").SetTag("meety.correlated", session is not null);
             foreach ((string key, object value) in accepted.Attributes)
             {
                 span.SetTag("meety.browser." + key, value);
@@ -200,7 +218,8 @@ public static class BrowserDiagnostics
             case "media.stats":
                 if (accepted.Number("rttMs") is { } rtt)
                 {
-                    metrics.BrowserMediaRoundTrip(TimeSpan.FromMilliseconds(rtt), accepted.Text("candidate") ?? "unknown", accepted.Text("transport") ?? "unknown");
+                    metrics.BrowserMediaRoundTrip(
+                        TimeSpan.FromMilliseconds(rtt), accepted.Text("candidate") ?? "unknown", accepted.Text("transport") ?? "unknown", accepted.Text("path") ?? "unknown");
                 }
 
                 if (accepted.Number("jitterMs") is { } jitter)

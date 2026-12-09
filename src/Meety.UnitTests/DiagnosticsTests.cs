@@ -5,6 +5,7 @@ using System.Text.Json;
 using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
 using Meety.Server.Media;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
@@ -91,6 +92,10 @@ public sealed class DiagnosticsTests
     [InlineData("secret", "wrong signature")]
     [InlineData("issuer", "another API key")]
     [InlineData("expired", "expired")]
+    [InlineData("unexpiring", "no expiry")]
+    [InlineData("early", "not yet valid")]
+    [InlineData("algorithm", "wrong algorithm")]
+    [InlineData("malformed", "unreadable token")]
     [InlineData("missing", "no token")]
     [InlineData("garbage", "wrong signature")]
     public void Webhook_NotFromThisLiveKit_IsRefused(string change, string reason)
@@ -103,6 +108,10 @@ public sealed class DiagnosticsTests
             "secret" => Sign(body, secret: "other-secret-0123456789-0123456789-01"),
             "issuer" => Sign(body, issuer: "other-key"),
             "expired" => Sign(body, expires: now.AddMinutes(-5)),
+            "unexpiring" => Sign(body, withExpiry: false),
+            "early" => Sign(body, claims: new() { ["nbf"] = now.AddMinutes(5).ToUnixTimeSeconds() }),
+            "algorithm" => Sign(body, algorithm: "HS512"),
+            "malformed" => Sign(body, claims: new() { ["exp"] = "tomorrow" }),
             "missing" => null,
             _ => "a.b.c",
         };
@@ -124,6 +133,7 @@ public sealed class DiagnosticsTests
         Assert.Equal(1_700_000_000_000, parsed.RoomCreatedMs);
         Assert.Equal(1_700_000_030_500, parsed.JoinedMs);
         Assert.Equal(1_700_000_090_000, parsed.CreatedMs);
+        Assert.Equal("EV_1", parsed.Id);
         Assert.Equal(("CLIENT_INITIATED", "SCREEN_SHARE"), (parsed.DisconnectReason, parsed.TrackSource));
         Assert.Null(LiveKitEvent.Parse("""{"room":{}}"""u8.ToArray()));
         Assert.Null(LiveKitEvent.Parse("not json"u8.ToArray()));
@@ -168,6 +178,88 @@ public sealed class DiagnosticsTests
         Assert.NotNull(correlation.Room($"room-{(SessionCorrelation.Capacity * 2) - 1}"));
     }
 
+    [Fact]
+    public async Task Correlation_CapacityHolds_UnderConcurrentJoins()
+    {
+        SessionCorrelation correlation = Correlation(ObservabilityOptions.Diagnostic, TimeProvider.System);
+        using Activity recorded = Recorded();
+
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(worker => Task.Run(() =>
+        {
+            for (int i = 0; i < SessionCorrelation.Capacity; i++)
+            {
+                correlation.RememberParticipant($"p-{worker}-{i}", recorded);
+                correlation.RememberRoom($"r-{worker}-{i}", recorded);
+            }
+        })));
+
+        Assert.InRange(correlation.Counts.Participants, 1, SessionCorrelation.Capacity);
+        Assert.InRange(correlation.Counts.Rooms, 1, SessionCorrelation.Capacity);
+    }
+
+    [Fact]
+    public void Capability_NamesTheParticipant_UntilItExpires()
+    {
+        ManualTime time = new();
+        BrowserReportCapability capabilities = new(new EphemeralDataProtectionProvider(), time);
+        string issued = capabilities.Issue("p-1");
+
+        Assert.Equal("p-1", capabilities.ParticipantOf(issued));
+        Assert.DoesNotContain("p-1", issued, StringComparison.Ordinal);
+        time.Advance(BrowserReportCapability.Lifetime);
+        Assert.Null(capabilities.ParticipantOf(issued));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("p-1")]
+    [InlineData("not-base64!*")]
+    [InlineData("CfDJ8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    public void Capability_NotIssuedHere_NamesNoOne(string? capability)
+    {
+        BrowserReportCapability capabilities = new(new EphemeralDataProtectionProvider(), TimeProvider.System);
+
+        Assert.Null(capabilities.ParticipantOf(capability));
+        Assert.Null(capabilities.ParticipantOf(new string('A', 2048)));
+        // Another server's keys (another deployment, or keys replaced): refused, not an error.
+        string foreign = new BrowserReportCapability(new EphemeralDataProtectionProvider(), TimeProvider.System).Issue("p-1");
+        Assert.Null(capabilities.ParticipantOf(foreign));
+        string issued = capabilities.Issue("p-1");
+        Assert.Null(capabilities.ParticipantOf(issued[..^2] + (issued[^2] == 'A' ? "BB" : "AA")));
+    }
+
+    [Fact]
+    public void WebhookIds_RetryIsDropped_WithinTheWindow()
+    {
+        ManualTime time = new();
+        LiveKitEvents.RecentIds seen = new(time);
+
+        Assert.True(seen.FirstTime("EV_1"));
+        Assert.False(seen.FirstTime("EV_1"));
+        Assert.True(seen.FirstTime("EV_2"));
+        Assert.True(seen.FirstTime(null));
+        Assert.True(seen.FirstTime(null));
+        time.Advance(LiveKitEvents.RecentIds.Window);
+        Assert.True(seen.FirstTime("EV_1"));
+    }
+
+    [Fact]
+    public void WebhookIds_StayBounded()
+    {
+        ManualTime time = new();
+        LiveKitEvents.RecentIds seen = new(time);
+
+        for (int i = 0; i < LiveKitEvents.RecentIds.Capacity * 2; i++)
+        {
+            time.Advance(TimeSpan.FromMilliseconds(1));
+            Assert.True(seen.FirstTime($"EV_{i}"));
+        }
+
+        Assert.False(seen.FirstTime($"EV_{(LiveKitEvents.RecentIds.Capacity * 2) - 1}"));
+        Assert.True(seen.FirstTime("EV_0"));
+    }
+
     private static SessionCorrelation Correlation(string profile, TimeProvider time) =>
         new(Options.Create(new MeetyOptions { Observability = new ObservabilityOptions { Profile = profile } }), time);
 
@@ -184,17 +276,28 @@ public sealed class DiagnosticsTests
     private static Dictionary<string, JsonElement> Json(string json) =>
         JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
 
-    private static string Sign(byte[] body, string secret = Secret, string issuer = "unit-key", DateTimeOffset? expires = null)
+    private static string Sign(byte[] body, string secret = Secret, string issuer = "unit-key", DateTimeOffset? expires = null, bool withExpiry = true,
+        string algorithm = "HS256", Dictionary<string, object>? claims = null)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        string header = Base64Url("""{"alg":"HS256","typ":"JWT"}"""u8);
-        string payload = Base64Url(JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, object>
+        string header = Base64Url(Encoding.UTF8.GetBytes($$"""{"alg":"{{algorithm}}","typ":"JWT"}"""));
+        Dictionary<string, object> payloadClaims = new()
         {
             ["iss"] = issuer,
             ["nbf"] = now.ToUnixTimeSeconds(),
-            ["exp"] = (expires ?? now.AddMinutes(5)).ToUnixTimeSeconds(),
             ["sha256"] = Convert.ToBase64String(SHA256.HashData(body)),
-        }));
+        };
+        if (withExpiry)
+        {
+            payloadClaims["exp"] = (expires ?? now.AddMinutes(5)).ToUnixTimeSeconds();
+        }
+
+        foreach ((string name, object value) in claims ?? [])
+        {
+            payloadClaims[name] = value;
+        }
+
+        string payload = Base64Url(JsonSerializer.SerializeToUtf8Bytes(payloadClaims));
         string signature = Base64Url(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.ASCII.GetBytes($"{header}.{payload}")));
         return $"{header}.{payload}.{signature}";
     }

@@ -181,7 +181,7 @@ What turns what on:
 | `MEETY_OBSERVABILITY_BIND`, `MEETY_GRAFANA_PORT`, `MEETY_PROMETHEUS_PORT`, `MEETY_LOKI_PORT`, `MEETY_TEMPO_PORT`, `MEETY_ALLOY_PORT`, `MEETY_OTLP_GRPC_PORT`, `MEETY_OTLP_HTTP_PORT` | Grafana stack only: host interface (default `127.0.0.1`) and ports (defaults 3000, 9090, 3100, 3200, 12345, 4317, 4318) |
 | `MEETY_GRAFANA_ADMIN_USER`, `MEETY_GRAFANA_ADMIN_PASSWORD`, `MEETY_GRAFANA_ROOT_URL` | Grafana stack only: Grafana's administrator (default `admin` / `admin`: change it anywhere but your own computer) and its address |
 | `MEETY_OBSERVABILITY_ENVIRONMENT`, `MEETY_METRICS_RETENTION` | Grafana stack only: `deployment.environment.name` on the telemetry (default `development`) and how long Prometheus keeps metrics (default `7d`) |
-| `MEETY_ALLOY_IMAGE`, `MEETY_LOKI_IMAGE`, `MEETY_TEMPO_IMAGE`, `MEETY_PROMETHEUS_IMAGE`, `MEETY_GRAFANA_IMAGE` | Grafana stack only: pinned images (Alloy v1.19.2, Loki 3.7.8, Tempo 3.0.3, Prometheus v3.14.0, Grafana 13.2.1) |
+| `MEETY_ALLOY_IMAGE`, `MEETY_LOKI_IMAGE`, `MEETY_TEMPO_IMAGE`, `MEETY_PROMETHEUS_IMAGE`, `MEETY_GRAFANA_IMAGE`, `MEETY_SOCKET_PROXY_IMAGE` | Grafana stack only: pinned images (Alloy v1.19.2, Loki 3.7.8, Tempo 3.0.3, Prometheus v3.14.0, Grafana 13.2.1, and the Docker API proxy Alloy reads container logs through, wollomatic/socket-proxy 1.14.0) |
 
 Required variables use `${NAME:?message}`: Compose stops with a clear error
 when one is missing. Compose resolves every variable in the file, also for

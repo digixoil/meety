@@ -24,9 +24,10 @@ public sealed record ScheduleInfo(DateTimeOffset OpensAt, DateTimeOffset StartsA
 /// <summary>Body of a planning request. Times are ISO 8601 with an offset (<c>Z</c> or <c>+01:00</c>).</summary>
 public sealed record ScheduleRequest(string? CreationCode, string? OpensAt, string? StartsAt, string? EndsAt);
 
-/// <summary>Diagnostics: the browser reports what happens in the meeting (Diagnostic observability
-/// profile only).</summary>
-public sealed record JoinResponse(string ServerUrl, string AccessToken, string ParticipantId, string DisplayName, bool Diagnostics = false);
+/// <summary>Diagnostics (Diagnostic observability profile only, otherwise absent): an opaque,
+/// expiring capability the browser sends with its reports of what happens in the meeting. Only the
+/// server can make one, so a report names no participant it did not join.</summary>
+public sealed record JoinResponse(string ServerUrl, string AccessToken, string ParticipantId, string DisplayName, string? Diagnostics = null);
 
 /// <summary>Optional body of <c>POST /api/conferences</c>.</summary>
 public sealed record CreateConferenceRequest(string? CreationCode);

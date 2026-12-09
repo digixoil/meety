@@ -75,8 +75,9 @@ services:
     labels:
       - "traefik.enable=${MEETY_TRAEFIK_ENABLE:-false}"
       - "traefik.docker.network=${MEETY_EDGE_NETWORK:-meety-edge}"
-      # meet.<domain> -> Meety web application and API
-      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-meet.rule=Host(`${MEETY_MEET_HOST:-meet.localhost}`)"
+      # meet.<domain> -> Meety web application and API. LiveKit's webhooks come from inside the
+      # deployment only: their path is not served publicly (404 from Traefik).
+      - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-meet.rule=Host(`${MEETY_MEET_HOST:-meet.localhost}`) && !PathPrefix(`/system/livekit/`)"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-meet.entrypoints=${MEETY_TRAEFIK_ENTRYPOINT:-websecure}"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-meet.tls=true"
       - "traefik.http.routers.${COMPOSE_PROJECT_NAME:-meety}-meet.tls.certresolver=${MEETY_TRAEFIK_CERTRESOLVER:-myresolver}"

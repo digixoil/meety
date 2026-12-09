@@ -32,7 +32,8 @@ public sealed class LiveKitHealthCheck : IHealthCheck, IDisposable
     private readonly IOptions<MeetyOptions> _options;
     private readonly TimeProvider _time;
     private readonly ILogger<LiveKitHealthCheck> _logger;
-    private (HealthCheckResult Result, DateTimeOffset At)? _last;
+    // Replaced whole (never mutated), read without the lock by the gauge and the cache.
+    private Snapshot? _last;
 
     public LiveKitHealthCheck(
         IHttpClientFactory httpClientFactory, LiveKitAccessTokens tokens, IOptions<MeetyOptions> options, TimeProvider time,
@@ -46,7 +47,7 @@ public sealed class LiveKitHealthCheck : IHealthCheck, IDisposable
         _logger = logger;
         meters.Create(MeetyMetrics.MeterName).CreateObservableGauge(
             "meety.livekit.ready",
-            () => _last is { } last ? [new Measurement<int>(last.Result.Status == HealthStatus.Healthy ? 1 : 0)] : Array.Empty<Measurement<int>>(),
+            () => Volatile.Read(ref _last) is { } last ? [new Measurement<int>(last.Result.Status == HealthStatus.Healthy ? 1 : 0)] : Array.Empty<Measurement<int>>(),
             description: "Whether LiveKit's room API accepted Meety's credentials at the last readiness check (1) or not (0).");
     }
 
@@ -66,8 +67,8 @@ public sealed class LiveKitHealthCheck : IHealthCheck, IDisposable
             }
 
             HealthCheckResult result = await ProbeAsync(cancellationToken).ConfigureAwait(false);
-            HealthStatus? before = _last?.Result.Status;
-            _last = (result, _time.GetUtcNow());
+            HealthStatus? before = Volatile.Read(ref _last)?.Result.Status;
+            Volatile.Write(ref _last, new Snapshot(result, _time.GetUtcNow()));
             if (before != result.Status)
             {
                 if (result.Status == HealthStatus.Healthy)
@@ -91,7 +92,7 @@ public sealed class LiveKitHealthCheck : IHealthCheck, IDisposable
     public void Dispose() => _single.Dispose();
 
     private HealthCheckResult? CachedResultIfFresh() =>
-        _last is { } last && _time.GetUtcNow() - last.At < CacheFor ? last.Result : null;
+        Volatile.Read(ref _last) is { } last && _time.GetUtcNow() - last.At < CacheFor ? last.Result : null;
 
     private async Task<HealthCheckResult> ProbeAsync(CancellationToken cancellationToken)
     {
@@ -122,4 +123,6 @@ public sealed class LiveKitHealthCheck : IHealthCheck, IDisposable
             return HealthCheckResult.Unhealthy("LiveKit timeout");
         }
     }
+
+    private sealed record Snapshot(HealthCheckResult Result, DateTimeOffset At);
 }

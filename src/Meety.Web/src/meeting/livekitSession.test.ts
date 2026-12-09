@@ -1402,6 +1402,79 @@ describe('LiveKitMeetingSession diagnostics', () => {
     ]);
   });
 
+  it('samples each media path from its own connection, one sample at a time', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const { room, events } = await diagnosedSession();
+      // Chrome names the entries of both connections alike: T1, CP1, L1.
+      const connection = (rtt: number, candidateType: string) => [
+        { id: 'T1', type: 'transport', selectedCandidatePairId: 'CP1' },
+        { id: 'CP1', type: 'candidate-pair', localCandidateId: 'L1', currentRoundTripTime: rtt },
+        { id: 'L1', type: 'local-candidate', candidateType, protocol: 'udp' },
+      ];
+      const report = (entries: object[]) => new Map(entries.map((entry, i) => [String(i), entry]));
+      let answer: (value: Map<string, object>) => void = () => undefined;
+      const sending = vi.fn(
+        () => new Promise<Map<string, object>>((resolve) => (answer = resolve)),
+      );
+      room.localParticipant.trackPublications.set('TR_L', {
+        source: 'microphone',
+        isMuted: false,
+        track: { getRTCStatsReport: sending } as never,
+      });
+      room.remoteParticipants.set('them', {
+        trackPublications: new Map([
+          [
+            'TR_R',
+            {
+              track: {
+                getRTCStatsReport: () =>
+                  Promise.resolve(
+                    report([
+                      ...connection(0.015, 'host'),
+                      { id: 'I1', type: 'inbound-rtp', packetsReceived: 90, packetsLost: 10 },
+                    ]),
+                  ),
+              },
+            },
+          ],
+        ]),
+      });
+
+      vi.advanceTimersByTime(10_000);
+      vi.advanceTimersByTime(10_000); // the first sample still waits: no second one
+      answer(report(connection(0.08, 'relay')));
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+
+      expect(sending).toHaveBeenCalledOnce();
+      expect(events.filter((event) => event.name === 'media.stats')).toEqual([
+        {
+          name: 'media.stats',
+          attributes: {
+            path: 'publish',
+            rttMs: 80,
+            candidate: 'relay',
+            transport: 'udp',
+            relay: 'none',
+          },
+        },
+        {
+          name: 'media.stats',
+          attributes: {
+            path: 'subscribe',
+            rttMs: 15,
+            candidate: 'host',
+            transport: 'udp',
+            relay: 'none',
+            receiveLossPercent: 10,
+          },
+        },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports the end once, with the reason the view shows, and sends what is left', async () => {
     const { session, room, events, diagnostics } = await diagnosedSession();
 

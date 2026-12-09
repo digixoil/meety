@@ -103,8 +103,15 @@ public static class LiveKitWebhook
                 return "another API key";
             }
 
+            // LiveKit's tokens always carry exp, nbf and iat (valid for 5 minutes): a token without
+            // an expiry is not LiveKit's and would stay replayable forever.
             long seconds = now.ToUnixTimeSeconds();
-            if (root.TryGetProperty("exp", out JsonElement expires) && expires.GetInt64() < seconds - (long)ClockLeeway.TotalSeconds)
+            if (!root.TryGetProperty("exp", out JsonElement expires))
+            {
+                return "no expiry";
+            }
+
+            if (expires.GetInt64() < seconds - (long)ClockLeeway.TotalSeconds)
             {
                 return "expired";
             }
@@ -171,7 +178,7 @@ public static class LiveKitWebhook
 /// are kept only to tell the meeting kind and to find the join's trace; they are never recorded.</summary>
 internal sealed record LiveKitEvent(
     string Name, string? RoomName, long? RoomCreatedMs, string? ParticipantId, long? JoinedMs,
-    string? DisconnectReason, string? TrackSource, long? CreatedMs)
+    string? DisconnectReason, string? TrackSource, long? CreatedMs, string? Id = null)
 {
     public static LiveKitEvent? Parse(byte[] body)
     {
@@ -195,7 +202,8 @@ internal sealed record LiveKitEvent(
                 Milliseconds(participant, "joinedAtMs", "joinedAt"),
                 String(participant, "disconnectReason"),
                 String(track, "source"),
-                Milliseconds(root, null, "createdAt"));
+                Milliseconds(root, null, "createdAt"),
+                String(root, "id"));
         }
         catch (JsonException)
         {
@@ -254,40 +262,81 @@ public sealed class LiveKitEvents(IOptions<MeetyOptions> options, TimeProvider t
 
     private readonly string? _testRoom = TestMeeting.Normalize(options.Value.TestMeeting.Key) is { Length: > 0 } key ? Conferences.RoomName.For(key) : null;
 
+    private readonly RecentIds _seen = new(time);
+
+    /// <summary>An event LiveKit says happened further back than this (or in the future) is placed
+    /// at its arrival instead: a clock that disagrees must not stretch a trace.</summary>
+    private static readonly TimeSpan MaxEventAge = TimeSpan.FromMinutes(10);
+
+    /// <summary>A span with zero length would be ended "now" by the runtime instead of when it happened.</summary>
+    private static readonly TimeSpan Instant = TimeSpan.FromMilliseconds(1);
+
     internal void Record(LiveKitEvent received, Activity? request)
     {
         string name = KnownEvents.Contains(received.Name) ? received.Name : "other";
+
+        // LiveKit retries a delivery whose answer it did not get: the same event (same id) again.
+        if (!_seen.FirstTime(received.Id))
+        {
+            logger.LiveKitEventRepeated(name);
+            return;
+        }
+
         string kind = KindOf(received.RoomName);
         metrics.LiveKitEvent(name, kind);
 
+        // At the time LiveKit gives the event (seconds), not at its delivery.
+        DateTimeOffset arrived = time.GetUtcNow();
+        DateTimeOffset happened = received.CreatedMs is { } createdMs && DateTimeOffset.FromUnixTimeMilliseconds(createdMs) is var at
+            && at <= arrived && arrived - at < MaxEventAge ? at : arrived;
+
+        // A participant's events belong to its join's trace, a room's to its creation's: LiveKit's
+        // observation of what followed, linked to the delivery that told it.
         bool aboutParticipant = name.StartsWith("participant_", StringComparison.Ordinal) || name.StartsWith("track_", StringComparison.Ordinal);
         ActivityContext? parent = aboutParticipant ? correlation.Participant(received.ParticipantId) : correlation.Room(received.RoomName);
         using Activity? span = parent is { } joined
-            ? MeetyMetrics.Activities.StartActivity($"livekit {name}", ActivityKind.Internal, joined, links: request is null ? null : [new ActivityLink(request.Context)])
-            : MeetyMetrics.Activities.StartActivity($"livekit {name}");
-        span?.SetTag("meety.livekit.event", name).SetTag(RequestOutcome.MeetingKindTag, kind);
+            ? MeetyMetrics.Activities.StartActivity($"livekit {name}", ActivityKind.Internal, joined, links: request is null ? null : [new ActivityLink(request.Context)], startTime: happened)
+            : MeetyMetrics.Activities.StartActivity($"livekit {name}", ActivityKind.Internal, request?.Context ?? default, startTime: happened);
+        span?.SetTag("meety.livekit.event", name).SetTag(RequestOutcome.MeetingKindTag, kind)
+            .SetTag(MeetyMetrics.OriginTag, "livekit_webhook").SetTag("meety.correlated", parent is not null);
+        span?.SetEndTime((happened + Instant).UtcDateTime);
 
-        long now = received.CreatedMs ?? time.GetUtcNow().ToUnixTimeMilliseconds();
+        long now = received.CreatedMs ?? arrived.ToUnixTimeMilliseconds();
         switch (name)
         {
             case "room_started":
                 logger.RoomStarted(kind);
                 break;
             case "room_finished":
-                TimeSpan existed = Since(received.RoomCreatedMs, now);
-                metrics.MeetingFinished(existed, kind);
-                span?.SetTag("meety.duration_s", Math.Round(existed.TotalSeconds));
-                logger.RoomFinished(kind, existed.TotalSeconds);
+                if (Since(received.RoomCreatedMs, now) is { } existed)
+                {
+                    metrics.MeetingFinished(existed, kind);
+                    span?.SetTag("meety.duration_s", Math.Round(existed.TotalSeconds));
+                    logger.RoomFinished(kind, existed.TotalSeconds);
+                }
+                else
+                {
+                    logger.RoomFinishedAfterUnknown(kind);
+                }
+
                 break;
             case "participant_joined":
                 logger.ParticipantJoined(kind);
                 break;
             case "participant_left":
                 string reason = Reason(received.DisconnectReason);
-                TimeSpan stayed = Since(received.JoinedMs, now);
-                metrics.ParticipantLeft(stayed, kind, reason);
-                span?.SetTag("meety.disconnect.reason", reason).SetTag("meety.duration_s", Math.Round(stayed.TotalSeconds));
-                logger.ParticipantLeft(kind, stayed.TotalSeconds, reason);
+                span?.SetTag("meety.disconnect.reason", reason);
+                if (Since(received.JoinedMs, now) is { } stayed)
+                {
+                    metrics.ParticipantLeft(stayed, kind, reason);
+                    span?.SetTag("meety.duration_s", Math.Round(stayed.TotalSeconds));
+                    logger.ParticipantLeft(kind, stayed.TotalSeconds, reason);
+                }
+                else
+                {
+                    logger.ParticipantLeftAfterUnknown(kind, reason);
+                }
+
                 break;
             case "participant_connection_aborted":
                 span?.SetStatus(ActivityStatusCode.Error);
@@ -314,6 +363,56 @@ public sealed class LiveKitEvents(IOptions<MeetyOptions> options, TimeProvider t
     private static string Reason(string? reason) =>
         reason?.ToLowerInvariant() is { } value && KnownReasons.Contains(value) ? value : "unknown";
 
-    private static TimeSpan Since(long? startedMs, long nowMs) =>
-        startedMs is { } started && nowMs >= started ? TimeSpan.FromMilliseconds(nowMs - started) : TimeSpan.Zero;
+    /// <summary>Null when LiveKit gave no start time (or one after the event): unknown, not zero.</summary>
+    private static TimeSpan? Since(long? startedMs, long nowMs) =>
+        startedMs is { } started && nowMs >= started ? TimeSpan.FromMilliseconds(nowMs - started) : null;
+
+    /// <summary>Event ids seen in the last minutes, bounded: enough to drop LiveKit's retries,
+    /// never a record of the meetings. An event without an id is always recorded.</summary>
+    internal sealed class RecentIds(TimeProvider time)
+    {
+        public const int Capacity = 4096;
+
+        public static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
+
+        private readonly Dictionary<string, DateTimeOffset> _seen = new(StringComparer.Ordinal);
+        private readonly Lock _lock = new();
+
+        public bool FirstTime(string? id)
+        {
+            if (string.IsNullOrEmpty(id))
+            {
+                return true;
+            }
+
+            DateTimeOffset now = time.GetUtcNow();
+            lock (_lock)
+            {
+                if (_seen.TryGetValue(id, out DateTimeOffset at) && now - at < Window)
+                {
+                    return false;
+                }
+
+                if (_seen.Count >= Capacity)
+                {
+                    foreach (string old in _seen.Where(pair => now - pair.Value >= Window).Select(pair => pair.Key).ToList())
+                    {
+                        _seen.Remove(old);
+                    }
+
+                    // Still full within the window (a burst beyond any real deployment): forget the oldest.
+                    if (_seen.Count >= Capacity)
+                    {
+                        foreach (string old in _seen.OrderBy(pair => pair.Value).Take(Capacity / 4).Select(pair => pair.Key).ToList())
+                        {
+                            _seen.Remove(old);
+                        }
+                    }
+                }
+
+                _seen[id] = now;
+                return true;
+            }
+        }
+    }
 }

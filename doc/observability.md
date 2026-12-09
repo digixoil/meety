@@ -105,7 +105,7 @@ are the same as against any Grafana backend.
 ```text
 app      --OTLP: logs, traces, metrics-->  Alloy  -->  Loki, Tempo, Prometheus
 LiveKit  --webhooks-->  app                Alloy  --scrape :6789-->  LiveKit's metrics
-LiveKit, Traefik  --JSON stdout-->  Docker  -->  Alloy  -->  Loki
+LiveKit, Traefik  --JSON stdout-->  Docker  --API proxy (reads only)-->  Alloy  --IPs masked-->  Loki
 Alloy    --probe /health/ready every 15 s-->  app      Tempo  --span metrics, service graph-->  Prometheus
                                    Grafana queries Prometheus, Loki and Tempo
 ```
@@ -129,6 +129,13 @@ docker compose up -d --build --wait
 
 Every port binds to loopback; change one in `.env` when it is taken
 (`MEETY_GRAFANA_PORT` and the others in the preset).
+
+**Check it** end to end: `ci/observability-check.sh` starts the stack under
+its own project and ports, drives a meeting through the API, checks that the
+trace, logs and metrics arrive in Tempo, Loki and Prometheus (correlated, and
+without keys, ids or addresses), that Grafana's data sources answer and that
+the Docker API proxy refuses what Alloy does not need; then it removes what it
+created.
 
 **In Grafana:**
 
@@ -168,14 +175,25 @@ display names reset).
 - The readiness gauge updates only when `/health/ready` is called; Alloy
   probes it every 15 s (`probe_success{job=~".*meety-ready"}`). Neither the
   image's health check nor the Kubernetes probes call it.
-- Alloy reads the Docker socket (read-only) to collect LiveKit's and
-  Traefik's logs, only from this Compose project, as Traefik does for labels.
-- LiveKit's log lines name rooms and participant identities and can hold
-  addresses; they are kept for 72 hours only. The app's telemetry follows
+- Alloy never gets the Docker socket. The socket gives full control of the
+  host (a read-only mount does not limit the API), so a proxy (`docker-api`)
+  holds it and answers Alloy alone: GET only, and only listing and inspecting
+  containers and networks and reading container logs; creating, executing,
+  copying files out and everything else is refused. Alloy then reads the logs
+  of LiveKit and Traefik of this Compose project only. Container metadata
+  still includes each container's environment (LiveKit's API secret too):
+  Alloy is as trusted as the deployment's operators.
+- LiveKit's and Traefik's log lines are kept as they are written, except for
+  IP addresses (Alloy masks IPv4 as `0.0.0.0` and IPv6 as `::`, participants'
+  ICE candidates and client addresses among them). They still name rooms and
+  participant identities, and Traefik's hold the paths it saw (invitation
+  keys); they are kept for 72 hours. Only the app's own telemetry follows
   [Privacy](#privacy).
-- Development only as it stands: Diagnostic profile, default Grafana
-  password, no TLS ([In production](#in-production)). On a test server keep
-  the ports on loopback, set `MEETY_GRAFANA_ADMIN_PASSWORD`, and reach
+- Trust: one developer's machine, or a test server whose operators may see
+  the meetings themselves. Diagnostic profile, a default Grafana password, no
+  TLS, and OTLP receivers that take telemetry from anyone who reaches them:
+  every port binds to loopback for that reason ([In production](#in-production)).
+  On a test server keep it so, set `MEETY_GRAFANA_ADMIN_PASSWORD`, and reach
   Grafana through an SSH tunnel (`ssh -L 3000:127.0.0.1:3000 <server>`).
 
 ## Following one participation
@@ -201,10 +219,27 @@ POST /api/conferences/{key}/join            1.5 ms   server: the join request
   browser session.disconnected                       browser: reason left
 ```
 
-Media samples (every 10 s) are in the trace's logs, not as spans. The trace
-that started a meeting (`POST /api/conferences/`) also gets LiveKit's
-`room_started` and `room_finished` (with how long the room existed). Each
-browser or LiveKit span links to the request that delivered it.
+Media samples (every 10 s, one per path: what this browser sends and what it
+receives) are in the trace's logs, not as spans. The trace that started a
+meeting (`POST /api/conferences/`) also gets LiveKit's `room_started` and
+`room_finished` (with how long the room existed). Each browser or LiveKit span
+links to the request that delivered it.
+
+How to read it:
+
+- `browser` and `livekit` spans are **reconstructions**, not the browser's or
+  LiveKit's own tracing: the server makes them from a report or an event.
+  They carry `meety.telemetry.origin` (`browser`, `livekit_webhook`) and
+  `meety.correlated` (`true` when the join's or creation's trace was found;
+  `false` places the span in the trace of the request that delivered it).
+- A browser span is placed by the age the browser sent, so its clock does not
+  matter. A LiveKit span is placed at the time LiveKit gives (whole seconds,
+  so it may show up to a second early), unless that time is in the future or
+  older than 10 minutes; then at its arrival.
+- LiveKit retries a delivery it got no answer for: an event with an id seen
+  in the last 15 minutes is recorded once (Debug 1413). A duration LiveKit
+  gives no start time for is unknown, not zero: logged as such (1414, 1415)
+  and left out of the duration metrics.
 
 ## Workflows to try
 
@@ -234,8 +269,8 @@ route template; nothing below carries a key, link, token or name.
 | Protections | any API route | — | 1100 cross-origin, 1101 busy, 1104 time budget, 1105 rate limit, 1102 body too large, 1103 wrong integration key | `meety.conference.requests.refused`, `meety.conference.requests.active`, `aspnetcore.rate_limiting.*` |
 | Any API request | all of the above | the request span has `meety.outcome` (and `meety.meeting.kind` for meetings) | 1005 with the outcome | `meety.api.request.outcomes` |
 | LiveKit trouble | any of the above, readiness | the `meety.livekit.*` span with error status | 1400 status, 1401 unreachable, 1402 unreadable, 1403 credentials refused; readiness 1404 lost, 1405 back | `meety.livekit.call.duration` by outcome, `meety.livekit.ready` |
-| Browser reports | `POST /api/diagnostics/browser` (Diagnostic profile) | `browser <event>` in the join's trace | 1500 | `meety.browser.*` |
-| LiveKit events | `POST /system/livekit/webhook` (webhooks on) | `livekit <event>` in the join's or the creation's trace | 1406–1411; refused 1412 | `meety.livekit.events`, `meety.meeting.duration`, `meety.participant.duration` |
+| Browser reports | `POST /api/diagnostics/browser` (Diagnostic profile) | `browser <event>` in the join's trace | 1500; refused (no valid capability) Debug 1501 | `meety.browser.*` |
+| LiveKit events | `POST /system/livekit/webhook` (webhooks on) | `livekit <event>` in the join's or the creation's trace | 1406–1411; unknown duration 1414, 1415; retry dropped Debug 1413; refused 1412 | `meety.livekit.events`, `meety.meeting.duration`, `meety.participant.duration` |
 | Start-up | — | — | 1000 identity, 1001 test meeting on, 1002 settings refused, 1003 planning on, 1004 integration API on, 1006 Diagnostic profile, 1007 webhooks on | — |
 | Health probes | `/health/live`, `/health/ready` | none (left out on purpose) | none (readiness changes: 1404, 1405) | HTTP metrics |
 
@@ -306,7 +341,10 @@ line and in `meety.api.request.outcomes` by route.
   trigger.
 - Incoming `traceparent` and `baggage` headers are ignored: browsers and
   callers cannot join or tag the server's traces; the participation trace is
-  the server's own, found by the participant id it generated.
+  the server's own, found by the participant id it generated. Outgoing calls
+  (to LiveKit's API) still carry the server's own `traceparent`, never the
+  visitor's, and no baggage (`OutgoingCalls_CarryMeetysTrace_NotTheVisitors`
+  checks it on real sockets); LiveKit does not read it.
 - Sampling: everything by default. For high traffic:
   `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and
   `OTEL_TRACES_SAMPLER_ARG=0.1` (10%); a participation then gets its own
@@ -336,8 +374,8 @@ Meety's own (meter `Meety.Server`); every tag has a fixed set of values:
 | `meety.browser.events` | counter | `meety.browser.event`; `meety.outcome` ([Browser reports](#browser-reports)) |
 | `meety.browser.connect.duration` | histogram (s) | `meety.outcome`: `ok`, `failed`, `cancelled` |
 | `meety.browser.reconnect.duration` | histogram (s) | `meety.reconnect.scope`: `signal`, `full` |
-| `meety.browser.media.round_trip` | histogram (s) | `meety.ice.candidate`: `host`, `srflx`, `prflx`, `relay`, `unknown`; `network.transport`: `udp`, `tcp`, `unknown` |
-| `meety.browser.media.jitter` | histogram (s) | — |
+| `meety.browser.media.round_trip` | histogram (s) | `meety.ice.candidate`: `host`, `srflx`, `prflx`, `relay`, `unknown`; `network.transport`: `udp`, `tcp`, `unknown`; `meety.media.path`: `publish`, `subscribe`, `unknown` |
+| `meety.browser.media.jitter` | histogram (s) | — (the highest jitter of the received streams) |
 | `meety.browser.media.packet_loss` | histogram (%) | `meety.direction`: `send`, `receive` |
 
 Built in: `Microsoft.AspNetCore.Hosting` (`http.server.request.duration` by
@@ -354,12 +392,31 @@ growth of `meety.livekit.call.duration` with an outcome other than `ok`;
 
 ## Browser reports
 
-With the Diagnostic profile the join answer says `"diagnostics": true`, and
-the browser reports its side of the meeting to `/api/diagnostics/browser`
-every 5 s and once more when the meeting ends
-(`src/Meety.Web/src/meeting/diagnostics.ts`). A report that did not arrive
-(the network dropped, which is when it matters most) is sent again with the
-next one. The server accepts only its catalog
+With the Diagnostic profile the join answer carries `diagnostics`: an opaque
+capability for this participation (protected with the app's Data Protection
+keys, valid 26 hours), `null` in Standard. The browser reports its side of the
+meeting to `/api/diagnostics/browser` with it, every 5 s and once more when
+the meeting ends (`src/Meety.Web/src/meeting/diagnostics.ts`). A report
+without a valid capability (missing, forged, expired, or from another
+deployment's keys) is refused with 403 (`urn:meety:diagnostics-refused`,
+Debug 1501) and recorded nowhere, so a report can only describe a
+participation the server issued, and only to the trace of that participation.
+
+Delivery is best effort, in bounded memory, and never disturbs the meeting:
+
+- at most 50 events wait; when full, routine samples (`media.stats`,
+  `connection.quality`, `participants.changed`) give way first, so what
+  happened (a reconnection, why the meeting ended, a device failure) stays;
+- a report gets 5 s; one that did not arrive (no answer, 408, 429, 5xx) is
+  sent again with the next one, each event at most three times; a report in
+  flight when the meeting ends is sent again once it fails;
+- 401, 403 or 404 (the server does not take reports, or the capability is no
+  longer valid) stop the reports for this meeting; any other 4xx drops that
+  report;
+- nothing is stored beyond the page; a lost answer can make the server
+  record a report twice.
+
+The server accepts only its catalog
 (`src/Meety.Server/Diagnostics/BrowserDiagnostics.cs`); anything else is
 dropped:
 
@@ -370,7 +427,7 @@ dropped:
 | `session.reconnected` | — (with duration) | `scope` |
 | `session.disconnected` | — | `reason`: `left`, `ended`, `full`, `removed`, `duplicate`, `connection_lost`, `failed` |
 | `connection.quality` | — | `quality`: `excellent`, `good`, `poor`, `lost`, `unknown` (LiveKit's rating of this participant) |
-| `media.stats` (every 10 s) | — | `rttMs`, `jitterMs`, `sendLossPercent`, `receiveLossPercent`; `candidate`: `host`, `srflx`, `prflx`, `relay`; `transport`: `udp`, `tcp`; `relay`: `udp`, `tcp`, `tls`, `none`; `limitation` of the sent video: `none`, `cpu`, `bandwidth`, `other` |
+| `media.stats` (every 10 s, one per path) | — | `path`: `publish` (what this browser sends: `sendLossPercent`, `limitation` of the sent video: `none`, `cpu`, `bandwidth`, `other`) or `subscribe` (what it receives: `receiveLossPercent`, `jitterMs`, the highest of the received streams); both: `rttMs` and the connection's `candidate`: `host`, `srflx`, `prflx`, `relay`; `transport`: `udp`, `tcp`; `relay`: `udp`, `tcp`, `tls`, `none` |
 | `device.start` | `ok`, `denied`, `not_found`, `in_use`, `failed`, `stale` (turned off or left meanwhile), `cancelled` (share picker closed) (with duration) | `device`: `microphone`, `camera`, `screen` |
 | `device.stop`, `device.lost` | — | `device` |
 | `camera.switch` | `ok`, `restored` (back to the previous camera), `failed`, `stale` (with duration) | — |
@@ -378,6 +435,14 @@ dropped:
 | `audio.playback` | `blocked`, `started` (the browser's autoplay rule) | — |
 | `participants.changed` | — | `participants` |
 | `page.error` | — | `errorType`: `error`, `type_error`, `range_error`, `reference_error`, `syntax_error`, `dom_exception`, `rejection`, `other` |
+
+Media statistics come from each path's own connection (LiveKit uses one to
+send and one to receive; their statistics ids repeat, so they are never
+mixed). Loss is per stream since the previous sample: a stream that is new or
+restarted (after a reconnection) counts from zero, one that left is
+forgotten, and loss never goes negative. A value the statistics do not give
+(no round trip yet, a sent stream the far end has not reported on) is left
+out, not sent as 0.
 
 Reports are rate-limited per address (60 a minute), hold at most 50 events,
 and are within the API's body limit. Failures (`failed`, `denied`,
@@ -430,6 +495,14 @@ and runs an OpenTelemetry Collector (`livekit-metrics`) that scrapes it every
 publish the port. Elsewhere, scrape it with Prometheus or the collector
 configuration of the Aspire stack (`LiveKitDevelopment.CollectorConfig` in
 `src/Meety.AppHost`).
+
+**Traces: none to be had.** LiveKit v1.13 has a `trace.jaeger_url` setting
+(OTLP/HTTP despite the name), but its spans come only from the internal RPC
+clients for egress, ingress, SIP and agent dispatch, which Meety does not use;
+room creation, signalling, participants and media have no spans, and LiveKit
+reads no incoming trace context. Checked against the pinned version: with the
+setting on, starting rooms and a two-person meeting sent nothing. So the
+setting is not wired; webhooks, metrics and logs are LiveKit's view.
 
 ## Turning export on in a deployment
 
@@ -485,8 +558,9 @@ may rely on:
   line per refused request; if log volume matters more than the line, set
   `Logging__LogLevel__Meety.Server.Api.RateLimitPolicies=Warning`, the
   metric `meety.api.request.outcomes` (`rate_limited`) still counts them.
-- The browser's join answer has a new field, `diagnostics` (`false` in
-  Standard). The integration API is unchanged.
+- The browser's join answer has a new field, `diagnostics` (`null` in
+  Standard; the reports' capability in Diagnostic). The integration API is
+  unchanged.
 - An unknown `Meety:Observability:Profile` value stops the app at start with
   a message; an absent one means `Standard`.
 
@@ -516,8 +590,13 @@ may rely on:
   in Compose). Scrape it inside the network; it describes every room's
   traffic.
 - **Running the Grafana stack overlay (`compose.observability.yaml`) as it
-  is:** it turns on the Diagnostic profile and has a default Grafana
-  password ([Grafana stack](#grafana-stack-docker-compose)).
+  is:** it turns on the Diagnostic profile, has a default Grafana password,
+  open OTLP receivers, and keeps LiveKit's and Traefik's log lines (room
+  names, identities, request paths) for people who can open Grafana
+  ([Grafana stack](#grafana-stack-docker-compose)).
+- **Giving a log collector the Docker socket**, even mounted read-only: that
+  is control of the host. Put a proxy in between that allows only the reads
+  it needs, as the Grafana stack does.
 - **Exporting without sampling under high traffic.** Everything is traced by
   default; set `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and
   `OTEL_TRACES_SAMPLER_ARG` (see [Traces](#traces)).
@@ -533,7 +612,18 @@ may rely on:
 
 ## Privacy
 
-Telemetry never carries invitation keys, scheduled links, room names, join or
+Each origin of telemetry has its own boundary:
+
+| Origin | What it may hold | Kept from it |
+| --- | --- | --- |
+| The app's own logs, spans and metrics | route templates, outcomes, fixed words, bounded numbers, trace ids | everything listed below; checked by tests |
+| Browser reports (Diagnostic) | catalog words and bounded numbers, made into the app's telemetry | anything outside the catalog; reports without the participation's capability |
+| LiveKit's webhooks | event name, times, track source, disconnect reason, made into the app's telemetry | names, identities, room names, TURN password (read, never recorded) |
+| LiveKit's and Traefik's own logs (Grafana stack) | what they write: room names, participant identities, request paths, SDP details | IP addresses (masked by Alloy); nothing else is filtered |
+| LiveKit's metrics | per-node aggregates | — |
+| Resource attributes | service name, version, instance (host or container name), environment | — |
+
+The app's telemetry never carries invitation keys, scheduled links, room names, join or
 launch tokens, API keys, display names, participant ids, cookies, query
 strings, paths of unknown routes, visitor addresses, user agents, device
 labels or error messages:
@@ -549,7 +639,12 @@ labels or error messages:
   password) are read for the event, the room name's form, times, the track
   source and the disconnect reason, and never logged; the participant id and
   room name serve only to find the join's trace, in memory;
-- incoming trace context and baggage are ignored.
+- incoming trace context and baggage are ignored; outgoing calls carry the
+  server's own trace context only;
+- exceptions are not recorded on spans, and Meety's log events take no
+  exception messages; a framework warning about an unhandled exception can
+  hold a request path, which is why ASP.NET Core's categories are exported
+  only from Warning up and should stay rare: a recurring one is a bug.
 
 Tests export every browser and integration flow, browser reports and LiveKit
 events to in-memory exporters and fail if any of these values appears, or if
@@ -558,20 +653,23 @@ a log line at Development levels contains one (`TelemetryTests`,
 
 ## Limitations
 
-- **LiveKit has no traces.** The pinned LiveKit server exports no
-  OpenTelemetry traces and does not propagate trace context: inside LiveKit
-  (signalling, SFU forwarding, TURN) there are no spans. What it does is seen
-  through its webhooks (lifecycle events, not timings), its Prometheus
-  metrics (aggregates per node, not per participant) and its console log
-  (plain or JSON text, not linked to traces; `aspire logs livekit`, level
-  `LiveKit:LogLevel` in the AppHost settings).
-- **Webhooks are lifecycle only and best effort.** LiveKit sends them
-  asynchronously and may drop them when Meety does not answer; there is no
-  event for media quality or reconnections (those come from the browser).
-  The room count in participant events lags, so it is not recorded.
-- **Browser reports are samples.** Media statistics every 10 s, from the
-  browser's WebRTC statistics; no per-packet detail by design. A tab that is
-  killed or crashes loses its last 5 s; a tab the browser freezes reports late
+- **No traces from inside LiveKit.** Its trace setting instruments only
+  egress, ingress, SIP and agent RPCs ([LiveKit's view](#livekits-view)), and
+  it does not propagate trace context: signalling, SFU forwarding and TURN
+  have no spans. What it does is seen through its webhooks (lifecycle events,
+  not timings), its Prometheus metrics (aggregates per node, not per
+  participant) and its log (JSON, not linked to traces; `aspire logs
+  livekit`, level `LiveKit:LogLevel` in the AppHost settings).
+- **Webhooks are lifecycle only, at-least-once and to the second.** LiveKit
+  retries a delivery it got no answer for (duplicates are dropped by event
+  id) and gives up after a few tries; there is no event for media quality or
+  reconnections (those come from the browser). Event times are whole
+  seconds. The room count in participant events lags, so it is not recorded.
+- **Browser reports are samples, best effort.** Media statistics every 10 s,
+  from the browser's WebRTC statistics; no per-packet detail by design. Send
+  loss depends on the far end's receiver reports, so it lags by about a
+  second and is absent until the first one. A tab that is killed or crashes
+  loses its last 5 s; a tab the browser freezes reports late
   (events keep their time). Reports start once the join answer arrives:
   pages before the meeting (start page, pre-join) report nothing, and there
   are no browser spans for page loads or API calls (the server's request
@@ -580,13 +678,20 @@ a log line at Development levels contains one (`TelemetryTests`,
   to join trace is per instance, bounded (4096 participants and rooms, 24 h)
   and lost on restart; with several instances, a report or webhook that
   reaches another instance becomes its own trace. Such telemetry is not lost,
-  only not joined.
+  only not joined. Browser report capabilities hold across restarts and
+  instances as long as the key ring does (the name cookie needs the same):
+  with keys that are not shared, a report reaching another instance is
+  refused and that browser stops reporting.
 - **The Aspire stack's LiveKit view needs Docker buildx** (Aspire's container
   tunnel). Without it, use LiveKit's console log, or run LiveKit with the
   webhook and `prometheus_port` settings yourself.
-- **Diagnostic profile in production.** It works, but anyone can send browser
-  reports (bounded and rate-limited, but not authenticated), and Debug logs
-  cost volume: use it for a limited time.
+- **Diagnostic profile in production.** It works, but a participant can still
+  send made-up reports about their own participation (bounded,
+  rate-limited, catalog only), and Debug logs cost volume: use it for a
+  limited time.
+- **Container logs appear within 15 s of a container's (re)start** in the
+  Grafana stack (Alloy's discovery interval); they are then read from the
+  container's start, so nothing is lost.
 
 ## Changing telemetry
 

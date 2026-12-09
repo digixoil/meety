@@ -38,23 +38,31 @@ fi
 # Telemetry off by default: no LiveKit metrics port, no webhooks, Standard profile.
 rendered="$(cd "$compose_dir" && docker compose --env-file "$work/server-edge.env.example" config)"
 if printf '%s' "$rendered" | grep -q 'prometheus_port: 0' && printf '%s' "$rendered" | grep -q 'urls: \[\]' \
-  && printf '%s' "$rendered" | grep -q 'Meety__Observability__Profile: Standard'; then
-  echo "ok    telemetry off by default (Standard profile, no LiveKit metrics or webhooks)"
+  && printf '%s' "$rendered" | grep -q 'Meety__Observability__Profile: Standard' \
+  && ! printf '%s' "$rendered" | grep -q 'docker.sock'; then
+  echo "ok    telemetry off by default (Standard profile, no LiveKit metrics or webhooks, no Docker socket)"
 else
-  echo "FAIL  the rendered stack does not default to Standard without LiveKit metrics and webhooks"
+  echo "FAIL  the rendered stack does not default to Standard without LiveKit metrics, webhooks and Docker socket"
   failed=1
 fi
 
 # The observability preset adds the Grafana stack and turns the app and LiveKit telemetry on.
 rendered="$(cd "$compose_dir" && docker compose --env-file "$work/local-observability.env.example" config)"
 for expected in 'prometheus_port: 6789' 'http://app:8080/system/livekit/webhook' 'Meety__Observability__Profile: Diagnostic' \
-  'OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4317' 'image: grafana/grafana' 'image: grafana/alloy' 'image: grafana/loki' 'image: grafana/tempo' 'image: prom/prometheus'; do
+  'OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4317' 'MEETY_DOCKER_API: tcp://docker-api:2375' \
+  'image: grafana/grafana' 'image: grafana/alloy' 'image: grafana/loki' 'image: grafana/tempo' 'image: prom/prometheus' \
+  'image: wollomatic/socket-proxy' '!PathPrefix(`/system/livekit/`)'; do
   if ! printf '%s' "$rendered" | grep -qF "$expected"; then
     echo "FAIL  local-observability: '$expected' missing from the rendered stack"
     failed=1
   fi
 done
-[ "$failed" = 0 ] && echo "ok    observability stack wired (app, LiveKit, Grafana, Alloy, Loki, Tempo, Prometheus)"
+# Only the proxy holds the Docker socket.
+if [ "$(printf '%s' "$rendered" | grep -c 'docker.sock')" != 2 ]; then
+  echo "FAIL  local-observability: the Docker socket is mounted elsewhere than the proxy"
+  failed=1
+fi
+[ "$failed" = 0 ] && echo "ok    observability stack wired (app, LiveKit, Grafana, Alloy via the Docker API proxy, Loki, Tempo, Prometheus)"
 
 # A missing secret must stop compose with a clear error.
 sed -e 's/^MEETY_LIVEKIT_API_SECRET=.*$/MEETY_LIVEKIT_API_SECRET=/' "$compose_dir/presets/local-full.env.example" > "$work/missing.env"

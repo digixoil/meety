@@ -64,6 +64,7 @@ builder.Services.AddSingleton<ScheduledMeetings>();
 builder.Services.AddSingleton<LaunchLinks>();
 builder.Services.AddSingleton<IntegrationKeys>();
 builder.Services.AddSingleton<SessionCorrelation>();
+builder.Services.AddSingleton<BrowserReportCapability>();
 builder.Services.AddSingleton<LiveKitEvents>();
 builder.Services.AddIntegrationOpenApi();
 builder.Services.AddMeetyRateLimits();

@@ -41,7 +41,18 @@ All notable changes are recorded here. The format follows
   metrics, LiveKit's logs and metrics, and a readiness probe. New optional
   stack settings: `MEETY_OBSERVABILITY_PROFILE`, `MEETY_LIVEKIT_WEBHOOKS`,
   `MEETY_LIVEKIT_WEBHOOK_URLS`, `MEETY_LIVEKIT_PROMETHEUS_PORT` (all off by
-  default).
+  default). Alloy reads container logs through a Docker API proxy that allows
+  only the reads it needs (never the socket itself) and masks IP addresses in
+  LiveKit's and Traefik's logs; `ci/observability-check.sh` checks the stack
+  end to end.
+- Diagnostics you can trust: a browser report needs the capability its join
+  answer gave (`diagnostics`, `null` in Standard), so reports describe only
+  participations the server issued; media statistics are taken per path
+  (sending and receiving connections apart) with loss per stream; report
+  delivery keeps lifecycle events over routine samples, retries within a
+  bound and stops when refused. LiveKit webhooks need an expiry, retries are
+  recorded once, events are placed at LiveKit's time and an unknown duration
+  stays unknown. Traefik does not route LiveKit's webhook path.
 - A development stack with one command (`dotnet run --project src/Meety.AppHost`,
   Aspire): LiveKit, server and web client with matching settings, a dashboard,
   profiles for the integration API and for limits, launch configurations for

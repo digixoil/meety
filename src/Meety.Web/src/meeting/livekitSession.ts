@@ -19,7 +19,7 @@ import {
   noDiagnostics,
 } from './diagnostics';
 import { connectFailure, disconnectReason } from './endReasons';
-import { type PacketCounters, summarizeStats } from './mediaStats';
+import { type MediaPath, type StreamCounters, summarizeStats } from './mediaStats';
 import { hasLiveTrack, keepUnchanged, toParticipantView } from './participantProjection';
 import {
   cameraSwitchMode,
@@ -91,7 +91,10 @@ export class LiveKitMeetingSession implements MeetingSession {
   /** Since when, and how far, the connection is being restored (null: it is not). */
   private reconnecting: { since: number; scope: 'signal' | 'full' } | null = null;
   private statsTimer: ReturnType<typeof setInterval> | undefined;
-  private statsCounters: PacketCounters | null = null;
+  /** Each path's counters at its last sample (see mediaStats.ts). */
+  private statsCounters = new Map<MediaPath, StreamCounters>();
+  /** A sample still waiting for the browser's statistics: the next one is skipped, not stacked. */
+  private sampling = false;
   private endReported = false;
 
   constructor(
@@ -102,7 +105,7 @@ export class LiveKitMeetingSession implements MeetingSession {
     this.join = join;
     this.devicesOnJoin = devicesOnJoin;
     this.diagnostics =
-      diagnostics ?? (join.diagnostics ? createDiagnostics(join.participantId) : noDiagnostics);
+      diagnostics ?? (join.diagnostics ? createDiagnostics(join.diagnostics) : noDiagnostics);
     const update = () => this.refreshSnapshot();
     this.room
       .on(RoomEvent.ConnectionStateChanged, update)
@@ -635,6 +638,8 @@ export class LiveKitMeetingSession implements MeetingSession {
   /** The SDK first restores the signal connection; when media fails too, it restores it all. */
   private noteReconnecting(scope: 'signal' | 'full') {
     this.reconnecting = { since: this.reconnecting?.since ?? performance.now(), scope };
+    // A full reconnection makes new connections, with new statistics.
+    if (scope === 'full') this.statsCounters.clear();
     this.report({ name: 'session.reconnecting', attributes: { scope } });
   }
 
@@ -654,26 +659,54 @@ export class LiveKitMeetingSession implements MeetingSession {
     this.statsTimer = setInterval(() => void this.sampleStats(), statsIntervalMs);
   }
 
+  /** One sample per path: local tracks report the publishing connection's statistics, remote
+   * tracks the subscribing one's. Never throws: statistics never disturb the meeting. */
   private async sampleStats() {
-    if (this.closed || this.room.state !== ConnectionState.Connected) return;
-    const tracks = [
-      ...this.room.localParticipant.trackPublications.values(),
-      ...[...this.room.remoteParticipants.values()].flatMap((remote) => [
-        ...remote.trackPublications.values(),
-      ]),
-    ].flatMap((publication) => (publication.track ? [publication.track] : []));
-    const reports = await Promise.all(
-      tracks.map((track) => track.getRTCStatsReport().catch(() => undefined)),
-    );
-    const present = reports.flatMap((report) => (report ? [report.values()] : []));
-    if (present.length === 0 || this.closed) return;
-    const { sample, counters } = summarizeStats(present, this.statsCounters);
-    this.statsCounters = counters;
-    const attributes: Record<string, string | number> = {};
-    for (const [key, value] of Object.entries(sample)) {
-      if (value !== undefined) attributes[key] = value;
+    if (this.sampling || this.closed || this.room.state !== ConnectionState.Connected) return;
+    this.sampling = true;
+    try {
+      const tracksOf = (
+        publications: Iterable<{
+          track?: { getRTCStatsReport(): Promise<RTCStatsReport | undefined> };
+        }>,
+      ) =>
+        [...publications].flatMap((publication) => (publication.track ? [publication.track] : []));
+      const paths: [MediaPath, ReturnType<typeof tracksOf>][] = [
+        ['publish', tracksOf(this.room.localParticipant.trackPublications.values())],
+        [
+          'subscribe',
+          [...this.room.remoteParticipants.values()].flatMap((remote) =>
+            tracksOf(remote.trackPublications.values()),
+          ),
+        ],
+      ];
+      for (const [path, tracks] of paths) {
+        const reports = await Promise.all(
+          tracks.map((track) => track.getRTCStatsReport().catch(() => undefined)),
+        );
+        const present = reports.flatMap((report) => (report ? [report.values()] : []));
+        if (this.closed) return;
+        if (present.length === 0) {
+          this.statsCounters.delete(path);
+          continue;
+        }
+        const { sample, counters } = summarizeStats(
+          path,
+          present,
+          this.statsCounters.get(path) ?? null,
+        );
+        this.statsCounters.set(path, counters);
+        const attributes: Record<string, string | number> = { path };
+        for (const [key, value] of Object.entries(sample)) {
+          if (value !== undefined) attributes[key] = value;
+        }
+        this.report({ name: 'media.stats', attributes });
+      }
+    } catch {
+      // A statistics call that fails is skipped; the next sample tries again.
+    } finally {
+      this.sampling = false;
     }
-    this.report({ name: 'media.stats', attributes });
   }
 
   private localTrackFor(source: Track.Source): LocalTrack | undefined {

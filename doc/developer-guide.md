@@ -81,7 +81,7 @@ Optional:
 | --- | --- |
 | Aspire CLI (`dotnet tool install --global aspire.cli`) | `aspire run/start/stop/ps/logs` from the repository root; without it, `dotnet dnx aspire.cli@17.0.1 -- <command>` runs the same once |
 | Playwright Chromium (`cd src/Meety.E2E && npx playwright install --with-deps chromium`) | end-to-end tests with a browser on your own machine (`ci/e2e.sh` brings its own in a container) |
-| Python 3 | `deploy/compose/verify.sh`, `set-turn-scope.sh`, `ci/turn-check.sh`, release scripts |
+| Python 3 | `deploy/compose/verify.sh`, `set-turn-scope.sh`, `ci/turn-check.sh`, `ci/observability-check.sh`, release scripts |
 | `curl`, `openssl` | `verify.sh`, `ci/e2e.sh`, `ci/apphost-check.sh`, API calls by hand |
 | `kubectl` and `kubeconform` (or the `alpine/k8s` image) | `ci/kubernetes-check.sh` |
 | ShellCheck | `ci/turn-check.sh` checks its scripts with it when present |
@@ -404,6 +404,7 @@ you type; get the key with `aspire secret list`
 | `deploy/compose/` | `sh ci/compose-check.sh`; for media or TURN also `ci/turn-check.sh` |
 | `deploy/kubernetes/` | `sh ci/kubernetes-check.sh` |
 | `src/Meety.AppHost/` | `ci/apphost-check.sh` |
+| Telemetry, or the Grafana stack (`compose.observability.yaml`, `deploy/compose/observability/`) | `ci/observability-check.sh` |
 | Before a release | everything above, then [manual-testing.md](manual-testing.md) |
 
 `ci/gates.sh` with no argument runs all gates as CI does. What each layer

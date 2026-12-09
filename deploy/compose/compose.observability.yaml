@@ -9,11 +9,18 @@
 #
 #   app     --OTLP (logs, traces, metrics)--> Alloy --> Loki, Tempo, Prometheus
 #   LiveKit --webhooks--> app (inside the deployment)     Alloy --scrape :6789--> LiveKit metrics
-#   LiveKit, Traefik --JSON stdout--> Docker --> Alloy --> Loki
+#   LiveKit, Traefik --JSON stdout--> Docker --socket proxy (GET, listed paths)--> Alloy --> Loki
 #   Tempo --span metrics, service graph--> Prometheus;    Grafana queries all three
 #
-# Every port binds to loopback (MEETY_OBSERVABILITY_BIND). Data lives in named volumes:
-# `docker compose down` keeps it, `down -v` removes it (and the app's key ring).
+# Trust: for one developer's machine or a test server whose operators may see everything the
+# deployment holds. Alloy reads container logs and metadata through docker-api, a proxy that
+# passes only the read calls it needs (no create, exec, archive or export), but container metadata
+# includes LiveKit's environment, its API secret too. Grafana's default login is admin/admin, the
+# OTLP receivers take telemetry from anyone who reaches them, and the data includes participation
+# timing: every port binds to loopback (MEETY_OBSERVABILITY_BIND); never publish them openly.
+#
+# Data lives in named volumes: `docker compose down` keeps it, `down -v` removes it (and the app's
+# key ring).
 # See doc/observability.md#grafana-stack-docker-compose.
 
 x-logging: &logging
@@ -47,10 +54,10 @@ services:
       # Container logs are collected from this Compose project only.
       MEETY_COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-meety}
       MEETY_ENVIRONMENT: ${MEETY_OBSERVABILITY_ENVIRONMENT:-development}
+      # Container discovery and logs through the proxy below, never the Docker socket itself.
+      MEETY_DOCKER_API: tcp://docker-api:2375
     volumes:
       - ./observability/alloy/config.alloy:/etc/alloy/config.alloy:ro
-      # Read-only Docker API access to find this project's containers and read their logs.
-      - /var/run/docker.sock:/var/run/docker.sock:ro
       - alloy-data:/var/lib/alloy/data
     ports:
       # Alloy's UI (pipeline health) and OTLP for a server started from an IDE.
@@ -58,10 +65,33 @@ services:
       - "${MEETY_OBSERVABILITY_BIND:-127.0.0.1}:${MEETY_OTLP_GRPC_PORT:-4317}:4317"
       - "${MEETY_OBSERVABILITY_BIND:-127.0.0.1}:${MEETY_OTLP_HTTP_PORT:-4318}:4318"
     networks:
-      # internal: LiveKit's metrics port; observability: the backends.
+      # internal: LiveKit's metrics port; observability: the backends; docker-api: the proxy.
       - internal
       - observability
-    depends_on: [loki, tempo, prometheus]
+      - docker-api
+    depends_on: [docker-api, loki, tempo, prometheus]
+    logging: *logging
+
+  # The Docker socket gives full control of the host (a `:ro` mount does not limit the API). This
+  # proxy holds it and answers Alloy alone, only GET, only listing and inspecting containers and
+  # networks and reading container logs; anything else is refused (403).
+  docker-api:
+    image: ${MEETY_SOCKET_PROXY_IMAGE:-wollomatic/socket-proxy:1.14.0}
+    restart: unless-stopped
+    command:
+      - -listenip=0.0.0.0
+      - -allowfrom=alloy
+      - -loglevel=WARN
+      - -allowGET=^(/v[0-9.]+)?/(_ping|version|containers/json|containers/[a-zA-Z0-9_.-]+/(json|logs)|networks)$$
+      - -allowHEAD=^(/v[0-9.]+)?/_ping$$
+      - -shutdowngracetime=2
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [docker-api]
     logging: *logging
 
   loki:
@@ -133,6 +163,9 @@ services:
 networks:
   # The telemetry backends and the app. Not internal: published ports need a routable network.
   observability:
+  # Alloy and the Docker API proxy only.
+  docker-api:
+    internal: true
 
 volumes:
   alloy-data:

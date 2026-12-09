@@ -5,6 +5,9 @@ fix, evidence. Read it before debugging something similar.
 
 ## Contents
 
+- [2026-12-09 — LiveKit's trace setting sent nothing](#2026-12-09--livekits-trace-setting-sent-nothing)
+- [2026-12-09 — Media statistics mixed LiveKit's two connections](#2026-12-09--media-statistics-mixed-livekits-two-connections)
+- [2026-12-09 — LiveKit's room_started missing from the creation's trace](#2026-12-09--livekits-room_started-missing-from-the-creations-trace)
 - [2026-12-08 — Grafana charts empty while Prometheus had the metrics](#2026-12-08--grafana-charts-empty-while-prometheus-had-the-metrics)
 - [2026-12-08 — Readiness gauge missing in the Compose stack](#2026-12-08--readiness-gauge-missing-in-the-compose-stack)
 - [2026-12-08 — LiveKit could not start when it referred to the server](#2026-12-08--livekit-could-not-start-when-it-referred-to-the-server)
@@ -36,6 +39,48 @@ fix, evidence. Read it before debugging something similar.
 - [2026-12-01 — Traefik router names stayed literal](#2026-12-01--traefik-router-names-stayed-literal)
 - [2026-12-01 — Docker build failed on `RUN --mount`](#2026-12-01--docker-build-failed-on-run---mount)
 - [2026-12-01 — `COMPOSE_FILE` with two files failed on Windows](#2026-12-01--compose_file-with-two-files-failed-on-windows)
+
+## 2026-12-09 — LiveKit's trace setting sent nothing
+
+- **Symptom:** with `trace.jaeger_url` pointing at Alloy, Tempo had no
+  `livekit` spans after starting rooms and a two-person meeting; Alloy's
+  OTLP/HTTP receiver counted no request, and LiveKit logged no export error.
+- **Cause:** LiveKit v1.13.11 creates spans only in the psrpc middleware of
+  its egress, ingress, SIP, agent dispatch and keepalive clients. The room
+  manager client (room creation) is built without it, and room, participant,
+  signalling and media code has no spans. Meety uses none of the instrumented
+  services.
+- **Fix:** the setting is not wired; LiveKit's view stays webhooks, metrics
+  and logs ([observability.md](observability.md#livekits-view)).
+- **Evidence:** a packet capture on port 4318 in LiveKit's network namespace
+  while a room was created: no traffic; the v1.13.11 sources
+  (`cmd/server/main.go`, `pkg/routing/roommanager.go`, `pkg/service/wire_gen.go`).
+
+## 2026-12-09 — Media statistics mixed LiveKit's two connections
+
+- **Symptom:** none visible; found by review. Loss and round trip in
+  `media.stats` could describe the wrong connection.
+- **Cause:** LiveKit uses one peer connection to send and one to receive.
+  Chrome names their statistics alike (`T1`, `CP1`, ...), and the browser
+  merged all tracks' reports by id, so one connection's entries replaced the
+  other's; loss was computed from the totals of whatever remained.
+- **Fix:** one sample per path from that path's tracks, loss per stream
+  since the previous sample (new or restarted streams from zero, departed
+  ones forgotten), values left out when the statistics do not give them.
+- **Evidence:** `mediaStats.test.ts` (colliding ids, restarts, negative
+  loss), `livekitSession.test.ts`; a two-browser meeting reported both paths.
+
+## 2026-12-09 — LiveKit's room_started missing from the creation's trace
+
+- **Symptom:** `livekit room_started` appeared as a trace of its own instead
+  of in the trace that started the meeting.
+- **Cause:** the server remembered the creation's trace after LiveKit's
+  answer; LiveKit sends `room_started` as soon as it creates the room, which
+  can arrive first.
+- **Fix:** the trace is remembered right before the creation call.
+- **Evidence:** in the Grafana stack `room_started` now carries
+  `meety.correlated=true` in the creation's trace; `ci/observability-check.sh`
+  checks it.
 
 ## 2026-12-08 — Grafana charts empty while Prometheus had the metrics
 

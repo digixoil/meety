@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Meety.Server.Diagnostics;
@@ -160,6 +161,60 @@ public sealed class TelemetryTests
         {
             Assert.False(all.Contains(value, StringComparison.Ordinal), $"a log record contains the {what}");
         }
+    }
+
+    /// <summary>Ignoring a visitor's trace context must not stop Meety's own: the calls to LiveKit
+    /// (real client, real sockets) carry Meety's trace, never the visitor's, and no baggage.</summary>
+    [Fact]
+    public async Task OutgoingCalls_CarryMeetysTrace_NotTheVisitors()
+    {
+        List<Activity> spans = [];
+        using TcpListener livekit = new(IPAddress.Loopback, 0);
+        livekit.Start();
+        Task<string> received = ReadOneRequestAsync(livekit);
+        using MeetyFactory factory = new() { RealRoomClient = true };
+        factory.Overrides["Meety:LiveKit:ApiUrl"] = $"http://127.0.0.1:{((IPEndPoint)livekit.LocalEndpoint).Port}";
+        factory.Overrides["Meety:Abuse:MaxActiveRooms"] = "0";
+        factory.Overrides["OTEL_EXPORTER_OTLP_ENDPOINT"] = UnreachableEndpoint;
+        factory.ExtraServices = services => services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddInMemoryExporter(spans));
+        using HttpClient browser = factory.CreateBrowserClient();
+        (await browser.PutAsJsonAsync(new Uri("/api/identity", UriKind.Relative), new { displayName = "Alice" }, Ct)).EnsureSuccessStatusCode();
+
+        using HttpRequestMessage create = new(HttpMethod.Post, "/api/conferences");
+        create.Headers.Add("traceparent", $"00-{Sensitive.ForeignTraceId}-0123456789abcdef-01");
+        create.Headers.Add("baggage", $"visitor={Sensitive.ForeignBaggage}");
+        (await browser.SendAsync(create, Ct)).Dispose();
+        string request = await received.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await factory.DisposeAsync();
+
+        string traceparent = request.Split("\r\n").Single(line => line.StartsWith("traceparent:", StringComparison.OrdinalIgnoreCase))["traceparent:".Length..].Trim();
+        string traceId = traceparent.Split('-')[1];
+        Assert.NotEqual(Sensitive.ForeignTraceId, traceId);
+        Assert.Contains(spans, span => span.OperationName == "meety.room.create" && span.TraceId.ToHexString() == traceId);
+        Assert.DoesNotContain(Sensitive.ForeignBaggage, request, StringComparison.Ordinal);
+        Assert.DoesNotContain("baggage:", request, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The headers of the first request, answered with an empty JSON object.</summary>
+    private static async Task<string> ReadOneRequestAsync(TcpListener listener)
+    {
+        using TcpClient client = await listener.AcceptTcpClientAsync(Ct);
+        NetworkStream stream = client.GetStream();
+        byte[] buffer = new byte[16384];
+        StringBuilder text = new();
+        while (!text.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+        {
+            int read = await stream.ReadAsync(buffer, Ct);
+            if (read == 0)
+            {
+                break;
+            }
+
+            text.Append(Encoding.ASCII.GetString(buffer, 0, read));
+        }
+
+        await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"u8.ToArray(), Ct);
+        return text.ToString();
     }
 
     private static bool HasTag(MetricSnapshot metric, string key, object value)

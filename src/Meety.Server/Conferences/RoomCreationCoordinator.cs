@@ -114,11 +114,6 @@ public sealed class RoomCreationCoordinator(
             RoomCreation outcome = await CreateInTurnAsync(room, onlyIfMissing, stillAllowed, activity, cancellationToken).ConfigureAwait(false);
             metrics.RoomCreation(outcome);
             activity?.SetTag("meety.outcome", MeetyMetrics.OutcomeName(outcome));
-            if (outcome == RoomCreation.Created)
-            {
-                correlation?.RememberRoom(room, activity);
-            }
-
             return outcome;
         }
         catch (LiveKitUnavailableException)
@@ -184,6 +179,9 @@ public sealed class RoomCreationCoordinator(
                 return RoomCreation.NotAllowed;
             }
 
+            // Before the call: LiveKit sends room_started as soon as it creates the room, possibly
+            // before its answer here. A creation that then fails leaves an entry nothing refers to.
+            correlation?.RememberRoom(room, activity);
             try
             {
                 await rooms.CreateRoomAsync(room, cancellationToken).ConfigureAwait(false);
