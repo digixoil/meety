@@ -5,6 +5,7 @@ fix, evidence. Read it before debugging something similar.
 
 ## Contents
 
+- [2026-12-09 — A default for BUILDPLATFORM would have built ARM images under emulation](#2026-12-09--a-default-for-buildplatform-would-have-built-arm-images-under-emulation)
 - [2026-12-09 — LiveKit's metrics listed as a second livekit in the Aspire dashboard](#2026-12-09--livekits-metrics-listed-as-a-second-livekit-in-the-aspire-dashboard)
 - [2026-12-09 — LiveKit's trace setting sent nothing](#2026-12-09--livekits-trace-setting-sent-nothing)
 - [2026-12-09 — Media statistics mixed LiveKit's two connections](#2026-12-09--media-statistics-mixed-livekits-two-connections)
@@ -40,6 +41,26 @@ fix, evidence. Read it before debugging something similar.
 - [2026-12-01 — Traefik router names stayed literal](#2026-12-01--traefik-router-names-stayed-literal)
 - [2026-12-01 — Docker build failed on `RUN --mount`](#2026-12-01--docker-build-failed-on-run---mount)
 - [2026-12-01 — `COMPOSE_FILE` with two files failed on Windows](#2026-12-01--compose_file-with-two-files-failed-on-windows)
+
+## 2026-12-09 — A default for BUILDPLATFORM would have built ARM images under emulation
+
+- **Symptom:** with the build stages on `--platform=$BUILDPLATFORM`, the
+  legacy builder (`DOCKER_BUILDKIT=0`, used by local checks here) failed:
+  `failed to parse platform : "" is an invalid OS component`. The usual fix,
+  `ARG BUILDPLATFORM=linux/amd64` in the Dockerfile, looked harmless.
+- **Cause:** the legacy builder does not set the automatic platform
+  arguments. BuildKit does, but a default declared with `ARG` replaces its
+  value: a test with `ARG BUILDPLATFORM=linux/s390x` built for `linux/arm64`
+  ran its build stage as s390x (`exec format error` on a host without
+  emulation). On an ARM build machine the amd64 default would have run the
+  whole web and .NET build under emulation, or failed.
+- **Fix:** no `ARG` default; the stages use `--platform=${BUILDPLATFORM:-linux}`.
+  BuildKit's value wins, and for the legacy builder `linux` alone means this
+  machine's architecture.
+- **Evidence:** BuildKit build for `linux/amd64,linux/arm64` on a host
+  without QEMU: web and server stages ran once on amd64, the arm64 image
+  only copied; the application layers of both images have the same digests.
+  Legacy build passes; the same test with `linux` alone ran natively.
 
 ## 2026-12-09 — LiveKit's metrics listed as a second livekit in the Aspire dashboard
 

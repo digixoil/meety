@@ -6,6 +6,14 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Release images for 64-bit ARM (`linux/arm64`) next to `linux/amd64`, under
+  the same tags; Docker picks the one for the host. The ARM image contains
+  the same application files as the tested x86-64 image, on .NET's ARM base
+  image, but has not been run on ARM hardware yet: reports are welcome.
+  Development and branch images stay `linux/amd64` only.
+
 ## [0.3.0] - 2026-12-09
 
 Optional observability for operators and developers: OpenTelemetry export,

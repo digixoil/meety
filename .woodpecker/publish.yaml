@@ -3,6 +3,8 @@
 #   push to feature/NAME -> feature-NAME (moving tag per branch; project registry only)
 #   push to fix/NAME     -> fix-NAME (the same)
 #   tag vX.Y.Z    -> X.Y.Z, X.Y, X, latest (tag must equal the MSBuild version; pre-releases: exact only)
+#                    for linux/amd64 and linux/arm64 (branch images: linux/amd64 only). arm64 needs no
+#                    emulation: only the runtime stage is built per platform, and it only copies.
 #                    then the same image (same digest, no rebuild) to Docker Hub russlank/meety with
 #                    the same tags, and its overview from deploy/dockerhub/README.md. Docker Hub never
 #                    gets dev, feature-*, fix-* or pre-releases.
@@ -40,10 +42,11 @@ steps:
       # The checked-out commit, never an annotated tag object (read by the Dockerfile).
       - git -c safe.directory="*" rev-parse --verify "HEAD^{commit}" > src/Meety.Server/.source-revision
 
+  # Branch images: linux/amd64 only.
   publish:
     image: woodpeckerci/plugin-docker-buildx:6.1.2
     when:
-      - event: [push, tag]
+      - event: push
     settings:
       registry: registry.digixoil.se
       repo: registry.digixoil.se/meety
@@ -51,6 +54,27 @@ steps:
       dockerfile: Dockerfile
       context: .
       platforms: linux/amd64
+      username:
+        from_secret: digixoil_registry_username
+      password:
+        from_secret: digixoil_registry_password
+      build_args:
+        SOURCE_REVISION_ID: ${CI_COMMIT_SHA}
+        SOURCE_BRANCH: ${CI_COMMIT_REF}
+        REPOSITORY_URL: ${CI_REPO_URL}
+
+  # Releases: linux/amd64 and linux/arm64 (arm64 not tested on ARM hardware; see doc/deployment.md).
+  publish-release:
+    image: woodpeckerci/plugin-docker-buildx:6.1.2
+    when:
+      - event: tag
+    settings:
+      registry: registry.digixoil.se
+      repo: registry.digixoil.se/meety
+      tags_file: .tags
+      dockerfile: Dockerfile
+      context: .
+      platforms: linux/amd64,linux/arm64
       username:
         from_secret: digixoil_registry_username
       password:

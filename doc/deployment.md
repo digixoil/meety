@@ -59,7 +59,7 @@ flowchart TD
 
 | Item | Requirement |
 | --- | --- |
-| Operating system | Linux on x86-64 (`linux/amd64` images). Docker Desktop on Windows (WSL 2) or macOS works for local scenarios. |
+| Operating system | Linux on x86-64 (`linux/amd64`). Release images also exist for 64-bit ARM (`linux/arm64`), built from the same code but not yet tested on ARM hardware: reports are welcome. Docker Desktop on Windows (WSL 2) or macOS works for local scenarios. |
 | Docker | Docker Engine 24 or later with Compose v2 (`docker compose`, not `docker-compose`). |
 | CPU, memory | 2 vCPU and 2 GB RAM for a few small meetings (estimate). Idle, the app uses about 30 MB and LiveKit about 20 MB; LiveKit forwards media without transcoding, so meetings cost bandwidth more than CPU. |
 | Disk | About 0.6 GB for images (app 0.2 GB, LiveKit 0.1 GB, Traefik 0.25 GB); logs are capped at 3 x 10 MB per container. Nothing else grows. |
@@ -394,7 +394,7 @@ covered by [manual-testing.md](manual-testing.md).
 
 | Task | Steps |
 | --- | --- |
-| Image tags | `X.Y.Z` (pin this in production), `X.Y`, `X`, `latest` (newest stable release) and `dev` (newest `main`, for test servers); `feature-<name>` and `fix-<name>` (newest commit of branch `feature/<name>` or `fix/<name>`, for trying a branch on a test server; project registry only). |
+| Image tags | `X.Y.Z` (pin this in production), `X.Y`, `X`, `latest` (newest stable release) and `dev` (newest `main`, for test servers); `feature-<name>` and `fix-<name>` (newest commit of branch `feature/<name>` or `fix/<name>`, for trying a branch on a test server; project registry only). Releases are built for `linux/amd64` and `linux/arm64` (Docker picks the one for the host); `dev` and branch images for `linux/amd64` only. |
 | Upgrade | Set the new `MEETY_VERSION` (and LiveKit/Traefik images when changed), `docker compose pull`, `docker compose up -d --wait`, `./verify.sh`. A LiveKit restart ends active meetings; an app-only restart does not. |
 | Roll back | Set the previous `MEETY_VERSION`, `docker compose up -d --wait`. |
 | Back up | The volumes `<project>_app-keys` (cookie key ring) and `<project>_traefik-data` (certificates), and `.env`. Losing the key ring only resets saved display names. |
