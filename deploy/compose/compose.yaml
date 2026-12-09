@@ -17,7 +17,7 @@ x-logging: &logging
 
 services:
   app:
-    image: ${MEETY_IMAGE:-docker.io/russlank/meety}:${MEETY_VERSION:?set MEETY_VERSION (image tag, for example 0.3.0)}
+    image: ${MEETY_IMAGE:-docker.io/russlank/meety}:${MEETY_VERSION:?set MEETY_VERSION (image tag, for example 0.3.1)}
     restart: unless-stopped
     depends_on:
       livekit:

@@ -13,7 +13,7 @@
   <!-- Product version (SemVer). Suffix empty for releases, for example "alpha.1" before. -->
   <PropertyGroup>
     <VersionPrefix>0.3.1</VersionPrefix>
-    <VersionSuffix>dev</VersionSuffix>
+    <VersionSuffix></VersionSuffix>
     <AssemblyVersion>$(VersionPrefix)</AssemblyVersion>
     <FileVersion>$(VersionPrefix)</FileVersion>
     <Product>Meety</Product>

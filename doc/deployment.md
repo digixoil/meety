@@ -357,7 +357,7 @@ docker compose up -d --wait             # applies it (recreates LiveKit; ends ac
   needs the code; joining with a link does not. Without it, anyone who finds
   the address can start meetings
   ([security.md](security.md#abuse-controls)).
-- Pin a release in `MEETY_VERSION` (for example `0.3.0`); it comes from
+- Pin a release in `MEETY_VERSION` (for example `0.3.1`); it comes from
   Docker Hub (`MEETY_IMAGE`, default `docker.io/russlank/meety`). `dev` (newest `main`)
   and branch images are only in the project's build registry.
 - Run the real-device checks in [manual-testing.md](manual-testing.md) once.
