@@ -6,6 +6,22 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
+Optional observability for operators and developers: OpenTelemetry export,
+a request log with an outcome per request, a Diagnostic profile with reports
+from the browsers in a meeting and LiveKit's webhooks, a Grafana stack for
+Docker Compose, and a development stack with one command (Aspire).
+
+Upgrading: set `MEETY_VERSION=0.3.0` (Kubernetes: `newTag` in the overlay);
+also on Docker Hub as `docker.io/russlank/meety:0.3.0`. Nothing changes until
+you opt in: every new setting is off by default (`MEETY_OTLP_ENDPOINT`,
+`MEETY_OBSERVABILITY_PROFILE`, `MEETY_LIVEKIT_WEBHOOKS`,
+`MEETY_LIVEKIT_WEBHOOK_URLS`, `MEETY_LIVEKIT_PROMETHEUS_PORT`). Log changes
+that may affect alerts and filters are listed under Changed. The Grafana
+stack is an extra overlay (`compose.observability.yaml`); existing Compose
+files keep working without it.
+
 ### Added
 
 - Observability ([observability.md](doc/observability.md)): optional
@@ -80,6 +96,52 @@ All notable changes are recorded here. The format follows
 - `ci/gates.sh` checks that every LiveKit image pin names the same version.
 - The Vite dev server also forwards `/integration`, so the integration API and
   its reference page work on `http://127.0.0.1:5173` in development.
+
+### Known limitations
+
+- Anyone with a link can join while the meeting exists: no host, waiting room
+  or removal of participants. A planned link cannot be withdrawn on its own
+  (only all of them, by changing the signing secret); the test meeting's link
+  does not expire while it is set.
+- Integration API keys give full access to both operations; there are no
+  per-application rights. Requests are not deduplicated: a repeated instant
+  request may start a second meeting (it ends unused after the empty
+  timeout).
+- Launch options switch devices on without a click in Meety, after the
+  calling application's own choice; the browser still asks for permission.
+  Not yet tested on real phones beyond Android Chrome.
+- No end-to-end encryption: the media server can read the media it forwards.
+- One app instance per deployment: rate limits, the bound on requests in
+  progress and the meeting cap are exact only within one instance.
+- Readiness proves that LiveKit's room API accepts the credentials, not that
+  media or TURN reach visitors; `verify.sh` and real calls check those.
+- A meeting whose creation answer was lost and that LiveKit creates later
+  stays empty and counts against the meeting cap until LiveKit removes it
+  (empty timeout, 5 minutes by default).
+- Standard TURN (the default) lets anyone in a meeting relay UDP from the
+  server to any public address; hardened TURN needs the server's address
+  (renewed by a schedule when it changes) and has no automation on Kubernetes
+  ([security.md](doc/security.md#turn)). TURN is verified in isolated tests
+  and on one real server, not yet across NAT types, mobile networks, Firefox
+  and Safari.
+- Floating view: the window with the participants needs Chrome or Edge on a
+  computer; elsewhere the browser's video player shows the number of people
+  and the state, no videos. The new look is checked in Chromium only, not yet
+  on Android Chrome or Safari.
+- Not yet checked on real devices: a device that stops by itself and the
+  pre-join prompts on Safari and Firefox ([manual-testing.md](doc/manual-testing.md),
+  M7, M9). Not yet tested: iOS Safari in the release checklist, and a network
+  that blocks UDP.
+- Observability ([observability.md](doc/observability.md#limitations)): no
+  traces from inside LiveKit (its webhooks, metrics and log are what is
+  seen); webhooks are lifecycle events to the second; browser reports are
+  samples, best effort, and start only once a participant has joined. The map
+  from participant to join trace lives in one instance's memory, so with
+  several instances some telemetry is not joined to its trace. In the
+  Diagnostic profile a participant can still send made-up reports about their
+  own participation (bounded and rate-limited): use it for a limited time.
+- The Aspire development stack's LiveKit view (webhooks, metrics) needs Docker
+  buildx.
 
 ## [0.2.1] - 2026-12-08
 
@@ -844,7 +906,8 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/russlank/meety/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/russlank/meety/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/russlank/meety/compare/v0.1.7...v0.2.0
 [0.1.7]: https://github.com/russlank/meety/compare/v0.1.6...v0.1.7

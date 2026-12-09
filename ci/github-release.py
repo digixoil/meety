@@ -5,7 +5,7 @@ The changelog is the only copy of the notes: edit it, never the release on GitHu
 script overwrites. Safe to run again (an existing release is updated) and for older tags (only
 the highest released version in the changelog is marked "latest").
 
-Usage: ci/github-release.py [--dry-run] <git-tag>...      for example v0.2.1, or several tags
+Usage: ci/github-release.py [--dry-run] <git-tag>...      for example v0.3.0, or several tags
 Environment: GITHUB_TOKEN (fine-grained token for the repository, "Contents: read and write"),
 GITHUB_REPOSITORY (default russlank/meety), DOCKERHUB_REPOSITORY (default russlank/meety).
 Only the Python standard library; no third-party packages.
