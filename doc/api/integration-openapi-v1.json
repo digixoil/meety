@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Meety integration API",
-    "description": "Served by **<build identity>**.\n\nMeeting links for other applications: a scheduled meeting's link (nothing is created until someone joins within its period), or an ordinary meeting started now. Every request needs one of the server's keys as `Authorization: Bearer <key>`. Requests are not deduplicated: retry only on 503 or a network error. Guide: doc/integration-api.md in the Meety repository.",
+    "description": "Served by **<build identity>**.\n\nMeeting links for other applications: a scheduled meeting's link (nothing is created until someone joins within its period), an ordinary meeting started now, and whether a meeting is running. Every request needs one of the server's keys as `Authorization: Bearer <key>`. Starting and planning are not deduplicated: retry only on 503 or a network error. Guide: doc/integration-api.md in the Meety repository.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -44,26 +44,6 @@
               }
             }
           },
-          "413": {
-            "description": "Payload Too Large",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported Media Type",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "429": {
             "description": "Too Many Requests",
             "headers": {
@@ -89,6 +69,26 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConferenceResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -150,26 +150,6 @@
               }
             }
           },
-          "413": {
-            "description": "Payload Too Large",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "415": {
-            "description": "Unsupported Media Type",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "429": {
             "description": "Too Many Requests",
             "headers": {
@@ -199,8 +179,122 @@
               }
             }
           },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; sent with urn:meety:server-busy only.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
+    "/integration/v1/meetings/{key}": {
+      "get": {
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Ask whether a meeting is running",
+        "description": "For the key of an ordinary or a scheduled meeting. Asking creates nothing, changes nothing and does not keep the meeting alive. running is false when there is no such meeting now; Meety stores no meetings, so it cannot tell an ended one from one that never existed. 503 means that the state is not known now, never that the meeting has ended. 404 with the type urn:meety:conference-not-found means that the key is not a meeting key of this server. Ask about a meeting every 30 seconds at most.",
+        "operationId": "GetMeetingStatus",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until wrong keys from this address are counted again.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationMeetingStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -304,6 +398,36 @@
           }
         },
         "description": "Optional body of an instant-meeting request: how the link opens for everyone who\n    follows it. All default to false; without any of them the link is the plain meeting link."
+      },
+      "IntegrationMeetingStatus": {
+        "required": [
+          "key",
+          "running",
+          "schedule"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The key that was asked about."
+          },
+          "running": {
+            "type": "boolean",
+            "description": "True while the meeting exists, also while nobody is in it yet. False: there is no such meeting now."
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Scheduled meetings only: the planned times and where the meeting stands now. Null for an ordinary meeting.",
+                "$ref": "#/components/schemas/ScheduleInfo"
+              }
+            ]
+          }
+        },
+        "description": "Whether a meeting is running now."
       },
       "IntegrationScheduleRequest": {
         "required": [

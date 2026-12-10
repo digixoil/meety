@@ -66,6 +66,10 @@ public sealed class LogSafetyTests
         using HttpResponseMessage instant = await caller.PostAsync(new Uri("/integration/v1/meetings", UriKind.Relative), null, Ct);
         string instantKey = JsonDocument.Parse(await instant.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("key").GetString()!;
         (await browser.PostAsync(new Uri($"/api/conferences/{apiToken}/join", UriKind.Relative), null, Ct)).Dispose(); // refused: not open
+        foreach (string asked in (string[])[instantKey, apiToken, token[..20]])
+        {
+            (await caller.GetAsync(new Uri($"/integration/v1/meetings/{asked}", UriKind.Relative), Ct)).Dispose();
+        }
         using HttpResponseMessage launched = await caller.PostAsJsonAsync(new Uri("/integration/v1/meetings", UriKind.Relative), new { camera = true, joinDirectly = true }, Ct);
         Uri launchUrl = new(JsonDocument.Parse(await launched.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("url").GetString()!);
         string launch = Uri.UnescapeDataString(launchUrl.Query["?launch=".Length..]);

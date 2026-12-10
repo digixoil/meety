@@ -273,6 +273,10 @@ public sealed class TelemetryTests
         }, Ct);
         string scheduledKey = (await JsonAsync(scheduled)).GetProperty("key").GetString()!;
         (await browser.GetAsync(new Uri($"/api/conferences/{scheduledKey}", UriKind.Relative), Ct)).Dispose();
+        foreach (string asked in (string[])[startedKey, scheduledKey, scheduledKey[..40]])
+        {
+            (await caller.GetAsync(new Uri($"/integration/v1/meetings/{asked}", UriKind.Relative), Ct)).Dispose();
+        }
 
         using HttpClient wrongKey = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         wrongKey.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "Wrong" + IntegrationApiTests.Key);

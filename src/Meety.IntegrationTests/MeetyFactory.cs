@@ -37,6 +37,9 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
     /// Null: the test server leaves it unset.</summary>
     public string? PeerAddress { get; set; }
 
+    /// <summary>Status questions allowed at the same time (the server's bound by default).</summary>
+    public int StatusPermits { get; set; } = Meety.Server.Api.StatusAdmission.DefaultPermits;
+
     /// <summary>Conference requests allowed at the same time (the server's bound by default).</summary>
     public int UpstreamPermits { get; set; } = Meety.Server.Api.UpstreamAdmission.DefaultPermits;
 
@@ -95,6 +98,7 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
 
             services.AddSingleton<TimeProvider>(Time);
             services.AddSingleton(_ => new Meety.Server.Api.UpstreamAdmission(UpstreamPermits, OperationBudget));
+            services.AddSingleton(_ => new Meety.Server.Api.StatusAdmission(StatusPermits, OperationBudget));
             services.AddSingleton(_ => new Meety.Server.Conferences.RoomCreationGate(maxWaiting: CreationWaiters));
             services.AddSingleton<IStartupFilter>(new PeerAddressFilter(() => PeerAddress));
             ExtraServices?.Invoke(services);

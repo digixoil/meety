@@ -195,8 +195,8 @@ public static partial class IntegrationApiReference
                 Version = ComponentIdentity.Current.Version,
                 Description = $"Served by **{ComponentIdentity.Current}**.\n\n"
                     + "Meeting links for other applications: a scheduled meeting's link (nothing is created until "
-                    + "someone joins within its period), or an ordinary meeting started now. Every request needs one of the "
-                    + "server's keys as `Authorization: Bearer <key>`. Requests are not deduplicated: retry only on 503 or a "
+                    + "someone joins within its period), an ordinary meeting started now, and whether a meeting is running. Every request needs one of the "
+                    + "server's keys as `Authorization: Bearer <key>`. Starting and planning are not deduplicated: retry only on 503 or a "
                     + "network error. Guide: doc/integration-api.md in the Meety repository.",
                 License = new OpenApiLicense { Name = "MIT", Identifier = "MIT" },
             };

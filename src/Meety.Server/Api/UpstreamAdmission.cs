@@ -8,7 +8,7 @@ namespace Meety.Server.Api;
 /// visitors: the per-address rate limits keep one visitor fair but do not bound the total. A request
 /// beyond the bound is refused at once (no queue) as busy. Health, identity and static files are
 /// not counted. Each admitted request also gets <see cref="OperationBudget"/> for all its work.</summary>
-public sealed class UpstreamAdmission(int permits = UpstreamAdmission.DefaultPermits, TimeSpan? operationBudget = null) : IDisposable
+public class UpstreamAdmission(int permits = UpstreamAdmission.DefaultPermits, TimeSpan? operationBudget = null) : IDisposable
 {
     /// <summary>The whole server-side budget of one conference request: its LiveKit calls (5 s each
     /// at most) and its wait for a creation turn (10 s at most) together. Shorter than the web app's
@@ -33,11 +33,33 @@ public sealed class UpstreamAdmission(int permits = UpstreamAdmission.DefaultPer
     /// <summary>Requests holding a lease now (for the metrics).</summary>
     public long ActiveRequests => permits - (_limiter.GetStatistics()?.CurrentAvailablePermits ?? permits);
 
-    public void Dispose() => _limiter.Dispose();
+    public void Dispose()
+    {
+        Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _limiter.Dispose();
+        }
+    }
+}
+
+/// <summary>The bound for status questions of other applications, apart from
+/// <see cref="UpstreamAdmission"/>: they never take a place that starting or joining a meeting
+/// needs, and few of them reach LiveKit at once. A question is one quick call, so its time is
+/// short too: the caller asks again anyway.</summary>
+public sealed class StatusAdmission(int permits = StatusAdmission.DefaultPermits, TimeSpan? operationBudget = null)
+    : UpstreamAdmission(permits, operationBudget ?? TimeSpan.FromSeconds(5))
+{
+    public new const int DefaultPermits = 8;
 }
 
 /// <summary>Endpoint filter applying <see cref="UpstreamAdmission"/>.</summary>
-public sealed class UpstreamAdmissionFilter(UpstreamAdmission admission, MeetyMetrics metrics, ILogger<UpstreamAdmissionFilter> logger) : IEndpointFilter
+public class UpstreamAdmissionFilter(UpstreamAdmission admission, MeetyMetrics metrics, ILogger<UpstreamAdmissionFilter> logger) : IEndpointFilter
 {
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
@@ -87,6 +109,10 @@ public sealed class UpstreamAdmissionFilter(UpstreamAdmission admission, MeetyMe
         }
     }
 }
+
+/// <summary>Endpoint filter applying <see cref="StatusAdmission"/>.</summary>
+public sealed class StatusAdmissionFilter(StatusAdmission admission, MeetyMetrics metrics, ILogger<UpstreamAdmissionFilter> logger)
+    : UpstreamAdmissionFilter(admission, metrics, logger);
 
 /// <summary>Problems shared by several endpoints.</summary>
 public static class ApiProblems

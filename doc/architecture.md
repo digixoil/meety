@@ -60,7 +60,7 @@ joined) and `departure_timeout` (after the last participant left);
 | `/api/conferences` | `POST` create (name required; `{"creationCode": "..."}` when a code is configured) → 201 with key and invitation URL |
 | `/api/conferences/{key}` | `GET` exists → 200, unknown or ended → 404. A scheduled link (82 characters) → 200 with its `schedule` (times, server `now`, state, running) whenever the link is genuine. `?launch=` (from an instant meeting's link): `launch` with the options when the server signed them for this key (Data Protection, purpose bound to the key), otherwise null; `url` is always the plain link |
 | `/api/conferences/{key}/join` | `POST` (name required) → LiveKit URL, join token, participant id; 409 when the meeting is full. A scheduled link may start its meeting within its period; outside it 409 `meeting-not-open` or `meeting-ended` with the schedule |
-| `/integration/v1/scheduled-meetings`, `/integration/v1/meetings` | Optional API for other applications, by key ([integration-api.md](integration-api.md)); without keys every `/integration` path answers ProblemDetails 404 |
+| `/integration/v1/scheduled-meetings`, `/integration/v1/meetings`, `/integration/v1/meetings/{key}` | Optional API for other applications, by key ([integration-api.md](integration-api.md)); without keys every `/integration` path answers ProblemDetails 404 |
 | `/integration/openapi/v1.json`, `/integration/reference/` | `GET` the integration API's OpenAPI 3.1 document (while the API is on) and its reference page (only with `Meety:Integration:ReferencePage`); no key needed. The page's inline start script is allowed by its hash in that answer's policy only |
 | other `/api/*` | ProblemDetails 404, never the client page |
 | `/health/live`, `/health/ready` | Liveness (process) and readiness (LiveKit's room API accepts Meety's credentials within 3 s; result reused for 5 s) |
@@ -230,6 +230,8 @@ flowchart LR
   Starts take turns for counting and creating rooms; a start that waits more
   than 10 s for its turn, or finds 16 starts waiting already, gets the same
   answer. Each request has 15 s in all ([budgets](#livekit-boundary)).
+- Status questions of other applications have a bound of their own (8 at a
+  time, 5 s each): many or slow ones never take a place from a start or join.
 - Errors are ProblemDetails with a stable `type` (the web client chooses its
   message by type):
 

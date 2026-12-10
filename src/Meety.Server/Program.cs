@@ -59,6 +59,7 @@ builder.Services.AddSingleton<CreationCodeGuard>();
 builder.Services.AddSingleton(_ => new RoomCreationGate());
 builder.Services.AddTransient<RoomCreationCoordinator>();
 builder.Services.AddSingleton(_ => new UpstreamAdmission());
+builder.Services.AddSingleton(_ => new StatusAdmission());
 builder.Services.AddSingleton<TestMeeting>();
 builder.Services.AddSingleton<ScheduledMeetings>();
 builder.Services.AddSingleton<LaunchLinks>();

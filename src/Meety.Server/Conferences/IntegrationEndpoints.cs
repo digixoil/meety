@@ -1,6 +1,7 @@
 using Meety.Server.Api;
 using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
+using Meety.Server.Media;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Options;
 
@@ -20,8 +21,14 @@ public sealed record IntegrationScheduleRequest(DateTimeOffset StartsAt, DateTim
 /// <param name="JoinDirectly">Join at once, without the pre-join screen; a visitor without a saved name gives it first.</param>
 public sealed record IntegrationMeetingRequest(bool? Camera = null, bool? Microphone = null, bool? JoinDirectly = null);
 
-/// <summary>The optional API for other applications: a scheduled meeting's link, or an ordinary
-/// meeting started now. Mapped only when at least one key is configured; without keys every
+/// <summary>Whether a meeting is running now.</summary>
+/// <param name="Key">The key that was asked about.</param>
+/// <param name="Running">True while the meeting exists, also while nobody is in it yet. False: there is no such meeting now.</param>
+/// <param name="Schedule">Scheduled meetings only: the planned times and where the meeting stands now. Null for an ordinary meeting.</param>
+public sealed record IntegrationMeetingStatus(string Key, bool Running, ScheduleInfo? Schedule);
+
+/// <summary>The optional API for other applications: a scheduled meeting's link, an ordinary
+/// meeting started now, or whether a meeting is running. Mapped only when at least one key is configured; without keys every
 /// <c>/integration</c> path answers 404. Callers are servers: the API middleware applies its JSON,
 /// size and no-store rules here too, but not the browser same-origin rule.</summary>
 public static class IntegrationEndpoints
@@ -42,8 +49,6 @@ public static class IntegrationEndpoints
             .AddEndpointFilter<RequestOutcomeFilter>()
             .AddEndpointFilter<IntegrationKeyFilter>()
             .ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
-            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
         group.MapPost("/scheduled-meetings", ScheduleAsync)
             .WithName("CreateScheduledMeeting")
@@ -54,6 +59,8 @@ public static class IntegrationEndpoints
                 + "after endsAt; after endsAt a meeting that is not running cannot be started again. One link for everyone; "
                 + "it cannot be withdrawn and cannot be produced again: store it. 404 when the server has no signing secret.")
             .Accepts<IntegrationScheduleRequest>("application/json")
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
         // Starting calls LiveKit: the same bound on requests in progress as the browser's conference requests.
@@ -70,7 +77,21 @@ public static class IntegrationEndpoints
                 + "(default 15): open the link at once.")
             // The optional body is described by the document only: content-type metadata would make
             // routing skip this endpoint for requests without a body.
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+        group.MapGet("/meetings/{key}", StatusAsync)
+            .AddEndpointFilter<StatusAdmissionFilter>()
+            .WithName("GetMeetingStatus")
+            .WithSummary("Ask whether a meeting is running")
+            .WithDescription(
+                "For the key of an ordinary or a scheduled meeting. Asking creates nothing, changes nothing and does not keep the "
+                + "meeting alive. running is false when there is no such meeting now; Meety stores no meetings, so it cannot tell an "
+                + "ended one from one that never existed. 503 means that the state is not known now, never that the meeting has "
+                + "ended. 404 with the type urn:meety:conference-not-found means that the key is not a meeting key of this server. "
+                + "Ask about a meeting every 30 seconds at most.")
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         return app;
     }
@@ -122,5 +143,33 @@ public static class IntegrationEndpoints
         LaunchOptions launch = new(request?.Camera == true, request?.Microphone == true, request?.JoinDirectly == true);
         (string url, LaunchOptions? signed) = launchLinks.Sign(ConferenceOperations.InvitationUrl(options.Value, key!), key!, launch);
         return TypedResults.Created($"/api/conferences/{key}", new ConferenceResponse(key!, url, Launch: signed));
+    }
+
+    // One room lookup. The test meeting is not special here: its key says whether it runs now.
+    internal static async Task<Results<Ok<IntegrationMeetingStatus>, ProblemHttpResult>> StatusAsync(
+        string key, HttpContext context, ILiveKitRooms rooms, ScheduledMeetings scheduled, TimeProvider time, CancellationToken cancellationToken)
+    {
+        ScheduledMeeting? meeting = null;
+        if (!InvitationKey.IsCanonical(key))
+        {
+            if (!scheduled.TryVerify(key, out ScheduledMeeting verified))
+            {
+                return ConferenceProblems.NotFound();
+            }
+
+            meeting = verified;
+        }
+
+        RequestOutcome.SetMeetingKind(context, meeting is null ? MeetingKind.Instant : MeetingKind.Scheduled);
+        try
+        {
+            bool running = await rooms.RoomExistsAsync(meeting?.RoomName ?? RoomName.For(key), cancellationToken).ConfigureAwait(false);
+            return TypedResults.Ok(new IntegrationMeetingStatus(
+                key, running, meeting is null ? null : ScheduleInfo.For(meeting, time.GetUtcNow(), running)));
+        }
+        catch (LiveKitUnavailableException)
+        {
+            return ConferenceProblems.MediaUnavailable();
+        }
     }
 }

@@ -1,7 +1,7 @@
 # Integration API
 
 Other applications (a booking system, a calling app) can get Meety meeting
-links from a server they trust. Meety does not know why a meeting is
+links from a server they trust, and ask whether a meeting is running. Meety does not know why a meeting is
 wanted: scheduling, calendars, contacts, ringing and sending the link stay
 in the calling application.
 
@@ -16,6 +16,7 @@ answers 404.
 - [Access](#access)
 - [Scheduled meeting](#scheduled-meeting)
 - [Instant meeting](#instant-meeting)
+- [Meeting status](#meeting-status)
 - [Answer fields](#answer-fields)
 - [Errors and retries](#errors-and-retries)
 - [Compatibility](#compatibility)
@@ -38,6 +39,7 @@ with the server's, so it changes only with the contract.
 | --- | --- |
 | `POST /integration/v1/scheduled-meetings` | [Scheduled meeting](#scheduled-meeting): a link for a planned time |
 | `POST /integration/v1/meetings` | [Instant meeting](#instant-meeting): a meeting started now |
+| `GET /integration/v1/meetings/{key}` | [Meeting status](#meeting-status): is this meeting running? |
 
 ## Access
 
@@ -47,7 +49,7 @@ Send a configured key on every request:
 Authorization: Bearer <key>
 ```
 
-Every key gives full access to both operations; there are no per-application
+Every key gives full access to all operations; there are no per-application
 rights. Keep keys on servers, never in browsers or mobile apps. Call the API
 from your server to Meety's public address (`Meety:PublicBaseUrl`); the
 operator may limit `/integration` to your addresses at their proxy.
@@ -165,11 +167,49 @@ empty timeout (5 minutes in the Compose example), it ends and the link
 shows "not available". Send the link at once; do not request instant
 meetings in advance (use a scheduled meeting for that).
 
+## Meeting status
+
+Is a meeting running? Ask with its `key`, for instant and scheduled meetings:
+
+```sh
+curl -sS https://meet.example.com/integration/v1/meetings/Xq… \
+  -H "Authorization: Bearer $MEETY_API_KEY"
+```
+
+```http
+HTTP/1.1 200 OK
+
+{ "key": "Xq…", "running": true, "schedule": null }
+```
+
+| Answer | Means |
+| --- | --- |
+| `200` with `running: true` | The meeting exists. People may be in it, or nobody has come yet |
+| `200` with `running: false` | There is no such meeting now. A meeting started with `POST /meetings` has ended for good. A scheduled one may still start: see `schedule.state` |
+| `404` with `type` `urn:meety:conference-not-found` | Not a meeting key of this server |
+| `404` without that `type` | This server does not offer the operation: the API is off, or the release is older |
+| `503` | **Not known.** Never read it as "ended"; ask again later |
+
+`schedule` is the object described below for scheduled meetings, and `null`
+otherwise.
+
+- Meety stores no meetings. It cannot tell a meeting that has ended from one
+  that never existed, and it does not say how many people are in it.
+- Asking does not start a meeting, change it or keep it alive.
+- The end shows with a delay: an empty meeting stays until the server's
+  timeouts have passed (in the Compose example 5 minutes if nobody came, and
+  1 minute after the last person has left).
+- Ask every 30 seconds at most per meeting, and only while you need to know.
+  Few questions are answered at the same time; more get `503`
+  `urn:meety:server-busy`, so that they never hold up people who want to join.
+- The key is part of the address. Meety does not log it, but a proxy in
+  between might: it opens the meeting, so treat such logs as confidential.
+
 ## Answer fields
 
-Both operations answer `201 Created` with the same object. Times are
-ISO 8601 with an offset; treat unknown fields as possible later additions
-and ignore them.
+The two operations that make a meeting answer `201 Created` with the same
+object. Times are ISO 8601 with an offset; treat unknown fields as possible
+later additions and ignore them.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -201,13 +241,14 @@ and ignore them.
 | --- | --- | --- |
 | 400 | `urn:meety:invalid-schedule` (with `field`) | Fix the request; do not retry |
 | 401 | `urn:meety:api-key-invalid` | Check the key |
-| 404 | — | The API or scheduled meetings are off on this server |
+| 404 | — | The API or scheduled meetings are off on this server, or it does not have this operation |
+| 404 | `urn:meety:conference-not-found` | [Status](#meeting-status): not a meeting key of this server |
 | 413, 415 | — | Body too large, or not JSON; nothing is created |
 | 429 | `urn:meety:rate-limited` | Too many wrong keys from your address; wait for `Retry-After` |
 | 503 | `urn:meety:server-busy` | Retry after `Retry-After` (2 s) |
 | 503 | `urn:meety:capacity-reached`, `urn:meety:media-unavailable` | Retry later, or tell the user. `media-unavailable` also means LiveKit did not answer within the server's 15 s: an instant meeting may have been started anyway (an empty one ends by itself) |
 
-Requests are not deduplicated. A repeated scheduled request returns a
+Starting and planning are not deduplicated. A repeated scheduled request returns a
 second, equally valid link (use the one you stored). A repeated instant
 request may start a second meeting, which ends unused after the empty
 timeout. Retry only on 503 or a network error, a few times with a pause.
