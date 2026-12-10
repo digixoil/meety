@@ -10,6 +10,7 @@ read the [developer guide](developer-guide.md).
 - [Everyday commands](#everyday-commands)
 - [Conventions](#conventions)
 - [Releasing](#releasing)
+- [Integration branches](#integration-branches)
 - [CI](#ci)
 
 ## Everyday commands
@@ -109,6 +110,29 @@ read the [developer guide](developer-guide.md).
    and the release checklist in [manual-testing.md](manual-testing.md).
 7. Set `VersionSuffix` back to `dev` (and bump `VersionPrefix`) for the next cycle.
 
+## Integration branches
+
+A feature starts from `main` on its own branch and goes back to `main` from
+there. To try several unfinished features together with another application,
+use a branch `integration/<name>`:
+
+- It only receives merges, from `main` and from feature branches, and is
+  never merged into `main`.
+- A fix found there is made on the feature's own branch and merged again.
+- It can be deleted and built again at any time. Delete it, and its image
+  tag, when no feature needs it any more.
+- Its image has the one moving tag `integration-<name>`. To repeat a test of
+  an older state, build the image from that commit; the running commit is at
+  `/system/component-identity`.
+
+This command lists commits that exist only on the integration branch. The
+list must be empty:
+
+```sh
+git log --oneline --no-merges integration/<name> --not main \
+  $(git for-each-ref --format='%(refname)' refs/heads/feature refs/heads/fix)
+```
+
 ## CI
 
 Woodpecker runs `.woodpecker/ci.yaml` (gates for .NET and web, Compose and
@@ -117,7 +141,9 @@ Kubernetes validation, the hardened TURN generator tests, image dry-run build) o
 branches (tag `feature-<name>`: the branch name after `feature/`, lowercased,
 other characters than letters, digits, `.`, `_` and `-` replaced by `-`; for
 example `feature/pip` publishes `feature-pip`), on `fix/*` branches the same
-way (`fix/turn-relay-scope` publishes `fix-turn-relay-scope`) and on `v*` tags (release
+way (`fix/turn-relay-scope` publishes `fix-turn-relay-scope`), on
+`integration/*` branches too (`integration/<name>` publishes
+`integration-<name>`, see [Integration branches](#integration-branches)) and on `v*` tags (release
 tags). Branch images go to the project registry only, never to Docker Hub;
 each push moves its branch's tag. Delete a branch's tag from the registry
 when the branch is merged or dropped. Other branches get the gates but no

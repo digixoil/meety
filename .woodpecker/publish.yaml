@@ -2,12 +2,13 @@
 #   push to main  -> dev
 #   push to feature/NAME -> feature-NAME (moving tag per branch; project registry only)
 #   push to fix/NAME     -> fix-NAME (the same)
+#   push to integration/NAME -> integration-NAME (the same)
 #   tag vX.Y.Z    -> X.Y.Z, X.Y, X, latest (tag must equal the MSBuild version; pre-releases: exact only)
 #                    for linux/amd64 and linux/arm64 (branch images: linux/amd64 only). arm64 needs no
 #                    emulation: only the runtime stage is built per platform, and it only copies.
 #                    then the same image (same digest, no rebuild) to Docker Hub russlank/meety with
 #                    the same tags, and its overview from deploy/dockerhub/README.md. Docker Hub never
-#                    gets dev, feature-*, fix-* or pre-releases.
+#                    gets dev, feature-*, fix-*, integration-* or pre-releases.
 #                    Then the GitHub release of the tag, with its changelog section as notes.
 #   manual run    -> only the Docker Hub overview, from the commit it runs on (no image)
 # No commit-SHA tags, so the registry does not accumulate one image per commit.
@@ -16,7 +17,7 @@
 #   meety_github_release_token (fine-grained token for russlank/meety, "Contents: read and write").
 when:
   - event: push
-    branch: [main, feature/**, fix/**]
+    branch: [main, feature/**, fix/**, integration/**]
   - event: tag
     ref: refs/tags/v*
   - event: manual

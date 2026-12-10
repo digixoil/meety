@@ -6,9 +6,10 @@
 #   branch feature/NAME -> feature-NAME (moving tag per feature branch, for testing the branch on a
 #                          test server; NAME lowercased, characters a tag cannot hold become '-')
 #   branch fix/NAME     -> fix-NAME (the same for fix branches)
+#   branch integration/NAME -> integration-NAME (the same; a branch that only tries others together)
 # No commit-SHA tags: every published tag is either a release or a moving tag, so the registry
 # does not accumulate one image per commit. Production deployments pin X.Y.Z (or a digest).
-# The feature- and fix- prefixes keep branch tags apart from dev, latest and versions; delete a branch's tag
+# The feature-, fix- and integration- prefixes keep branch tags apart from dev, latest and versions; delete a branch's tag
 # from the registry when the branch is merged or dropped.
 #
 # Usage: ci/image-tags.sh [git-tag] [branch]
@@ -31,7 +32,7 @@ if [ -n "$tag" ]; then
   fi
 elif [ "$branch" = "main" ]; then
   tags+=("dev")
-elif [[ "$branch" == feature/* || "$branch" == fix/* ]]; then
+elif [[ "$branch" == feature/* || "$branch" == fix/* || "$branch" == integration/* ]]; then
   kind="${branch%%/*}"
   # A tag holds [A-Za-z0-9_.-], 128 characters at most, and cannot start with '.' or '-'.
   name="$(printf '%s' "${branch#*/}" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9._-' '-' \
@@ -42,7 +43,7 @@ elif [[ "$branch" == feature/* || "$branch" == fix/* ]]; then
   fi
   tags+=("$kind-$name")
 else
-  echo "no image tags for branch '${branch:-<none>}': images are published from main, feature/*, fix/* and v* tags only" >&2
+  echo "no image tags for branch '${branch:-<none>}': images are published from main, feature/*, fix/*, integration/* and v* tags only" >&2
   exit 1
 fi
 

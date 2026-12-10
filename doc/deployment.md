@@ -394,7 +394,7 @@ covered by [manual-testing.md](manual-testing.md).
 
 | Task | Steps |
 | --- | --- |
-| Image tags | `X.Y.Z` (pin this in production), `X.Y`, `X`, `latest` (newest stable release) and `dev` (newest `main`, for test servers); `feature-<name>` and `fix-<name>` (newest commit of branch `feature/<name>` or `fix/<name>`, for trying a branch on a test server; project registry only). Releases are built for `linux/amd64` and `linux/arm64` (Docker picks the one for the host); `dev` and branch images for `linux/amd64` only. |
+| Image tags | `X.Y.Z` (pin this in production), `X.Y`, `X`, `latest` (newest stable release) and `dev` (newest `main`, for test servers); `feature-<name>` and `fix-<name>` (newest commit of branch `feature/<name>` or `fix/<name>`, for trying a branch on a test server; project registry only), `integration-<name>` the same for several features together. Releases are built for `linux/amd64` and `linux/arm64` (Docker picks the one for the host); `dev` and branch images for `linux/amd64` only. |
 | Upgrade | Set the new `MEETY_VERSION` (and LiveKit/Traefik images when changed), `docker compose pull`, `docker compose up -d --wait`, `./verify.sh`. A LiveKit restart ends active meetings; an app-only restart does not. |
 | Roll back | Set the previous `MEETY_VERSION`, `docker compose up -d --wait`. |
 | Back up | The volumes `<project>_app-keys` (cookie key ring) and `<project>_traefik-data` (certificates), and `.env`. Losing the key ring only resets saved display names. |
