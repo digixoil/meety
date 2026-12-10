@@ -18,6 +18,7 @@ answers 404.
 - [Instant meeting](#instant-meeting)
 - [Answer fields](#answer-fields)
 - [Errors and retries](#errors-and-retries)
+- [Compatibility](#compatibility)
 - [What the participants see](#what-the-participants-see)
 
 ## Reference
@@ -210,6 +211,37 @@ Requests are not deduplicated. A repeated scheduled request returns a
 second, equally valid link (use the one you stored). A repeated instant
 request may start a second meeting, which ends unused after the empty
 timeout. Retry only on 503 or a network error, a few times with a pause.
+
+## Compatibility
+
+An application written for one release of Meety keeps working with later
+releases, as long as it uses `/integration/v1`. The API's version is the one
+in the path; it does not follow Meety's release version.
+
+| May change in `v1` at any time | Needs a new version (`v2`) |
+| --- | --- |
+| New operations | Removing or renaming an operation or a field |
+| New optional fields and parameters in requests | A new required field or parameter |
+| New fields in answers | Another type or meaning of a field; an answer field that may now be `null` or missing |
+| New error `type` values, with a fitting status | Another status for the same situation; a new value in a fixed list, such as `state` |
+| Higher limits | Lower fixed limits |
+
+What this asks of your application:
+
+- Ignore fields you do not know.
+- Treat an error `type` you do not know by its status.
+- Expect limits that the operator sets, such as the longest planned meeting,
+  to differ between servers.
+
+When a new version of the API is released as stable, the old one is deprecated
+in the [changelog](../CHANGELOG.md) and stays until **both** six months and two
+minor releases have passed. The changelog names the release that removes it.
+
+A security problem may force an incompatible change without this delay. The
+changelog then says so at the top of the release.
+
+The promise covers releases. Images built from branches (`dev`, `feature-…`)
+can change on any day.
 
 ## What the participants see
 

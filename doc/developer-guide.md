@@ -429,6 +429,8 @@ dotnet test --project Meety.IntegrationTests --filter-method "*Telemetry*"
 - The OpenAPI contract snapshot: after an intended change,
   `MEETY_UPDATE_SNAPSHOTS=1 dotnet test --project Meety.IntegrationTests --filter-class "*IntegrationReferenceTests"`,
   then review the diff of `doc/api/integration-openapi-v1.json`.
+  `ApiCompatibilityTests` compares it with the last release and fails on a
+  change that the [guide](integration-api.md#compatibility) rules out.
 - Formatting: `dotnet format Meety.slnx` fixes, `--verify-no-changes` checks.
 
 ### Web client tests

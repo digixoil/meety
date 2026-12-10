@@ -181,16 +181,17 @@ public sealed partial class IntegrationReferenceTests
         Assert.Equal((await File.ReadAllTextAsync(file, Ct)).ReplaceLineEndings("\n"), actual);
     }
 
-    /// <summary>In the repository's doc/api folder, found from the test binary through the test
-    /// project's source folder (build paths are deterministic, so the compiler's source paths are
-    /// not real).</summary>
-    private static string SnapshotPath()
+    private static string SnapshotPath() => Path.Combine(RepositoryRoot(), "doc", "api", "integration-openapi-v1.json");
+
+    /// <summary>Found from the test binary through the test project's source folder (build paths are
+    /// deterministic, so the compiler's source paths are not real).</summary>
+    internal static string RepositoryRoot()
     {
         for (DirectoryInfo? folder = new(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
         {
             if (File.Exists(Path.Combine(folder.FullName, "Meety.IntegrationTests.csproj")))
             {
-                return Path.GetFullPath(Path.Combine(folder.FullName, "..", "..", "doc", "api", "integration-openapi-v1.json"));
+                return Path.GetFullPath(Path.Combine(folder.FullName, "..", ".."));
             }
         }
 
