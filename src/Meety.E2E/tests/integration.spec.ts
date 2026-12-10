@@ -64,7 +64,7 @@ test('Integration reference: works under the CSP, requests go to this server onl
   await page.getByPlaceholder('Token').first().fill(apiKey);
   // Operations further down are drawn when reached: open it from the sidebar.
   await page.getByRole('link', { name: 'Start an ordinary meeting now' }).first().click();
-  await page.getByRole('button', { name: /Test Request.*\/integration\/v1\/meetings/u }).click();
+  await page.getByRole('button', { name: /Test Request.*post \/integration\/v1\/meetings\b/u }).click();
   const answered = page.waitForResponse((response) => response.url() === `${origin}/integration/v1/meetings`);
   await page.getByRole('dialog').getByRole('button', { name: /Send post request to/u }).click();
   const response = await answered;
@@ -82,4 +82,21 @@ test('Integration reference: works under the CSP, requests go to this server onl
   expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
   expect(elsewhere).toEqual([]);
   await context.close();
+});
+
+test('Integration API: the status follows a meeting from its start to its end, and asking does not prolong it', async ({ request }) => {
+  test.skip(!apiKey, 'needs the integration key of ci/e2e.sh');
+  const headers = { Authorization: `Bearer ${apiKey}` };
+  const { key } = (await (await request.post('/integration/v1/meetings', { headers })).json()) as { key: string };
+  const ask = async () => {
+    const response = await request.get(`/integration/v1/meetings/${key}`, { headers });
+    expect(response.status()).toBe(200);
+    return (await response.json()) as { key: string; running: boolean; schedule: unknown };
+  };
+
+  expect(await ask()).toEqual({ key, running: true, schedule: null });
+
+  // Nobody joins: the meeting ends although it is asked about every second.
+  const emptyTimeout = Number(process.env.MEETY_E2E_EMPTY_TIMEOUT ?? 10);
+  await expect.poll(async () => (await ask()).running, { intervals: [1_000], timeout: (emptyTimeout + 20) * 1000 }).toBe(false);
 });
