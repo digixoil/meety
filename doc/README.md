@@ -21,7 +21,7 @@ contents list.
 | join or start a meeting | [User guide](user-guide.md) |
 | host Meety on my server or computer | [Deployment: choose a scenario](deployment.md#choose-a-scenario) |
 | change a setting | [Configuration](configuration.md) |
-| let another application create meetings | [Integration API](integration-api.md) |
+| let another application create meetings, and know when they end | [Integration API](integration-api.md) |
 | run Meety from source and work on it | [Developer guide](developer-guide.md) |
 | understand how it works | [Architecture](architecture.md) |
 | see what the server is doing | [Observability](observability.md) |
@@ -48,7 +48,7 @@ contents list.
 
 | Document | Contents |
 | --- | --- |
-| [integration-api.md](integration-api.md) | The integration API: access keys, scheduled and instant meetings, answer fields, errors and retries, what participants see |
+| [integration-api.md](integration-api.md) | The integration API: access keys, scheduled and instant meetings, whether a meeting is running, answer fields, errors and retries, what participants see |
 | [api/integration-openapi-v1.json](api/integration-openapi-v1.json) | The exact contract (OpenAPI), for generated clients and tools |
 
 ## Developing

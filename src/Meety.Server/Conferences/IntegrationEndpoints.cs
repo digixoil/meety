@@ -28,8 +28,8 @@ public sealed record IntegrationMeetingRequest(bool? Camera = null, bool? Microp
 public sealed record IntegrationMeetingStatus(string Key, bool Running, ScheduleInfo? Schedule);
 
 /// <summary>The optional API for other applications: a scheduled meeting's link, an ordinary
-/// meeting started now, or whether a meeting is running. Mapped only when at least one key is configured; without keys every
-/// <c>/integration</c> path answers 404. Callers are servers: the API middleware applies its JSON,
+/// meeting started now, or whether a meeting is running. Mapped only when at least one key is
+/// configured; without keys every <c>/integration</c> path answers 404. Callers are servers: the API middleware applies its JSON,
 /// size and no-store rules here too, but not the browser same-origin rule.</summary>
 public static class IntegrationEndpoints
 {
@@ -51,7 +51,7 @@ public static class IntegrationEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
         group.MapPost("/scheduled-meetings", ScheduleAsync)
-            .WithName("CreateScheduledMeeting")
+            .WithName(IntegrationApiReference.ScheduleMeetingOperation)
             .WithSummary("Get a scheduled meeting's link")
             .WithDescription(
                 "Signs a link for a meeting at a planned time; nothing is created and nothing is stored. The link starts the "
@@ -83,7 +83,7 @@ public static class IntegrationEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         group.MapGet("/meetings/{key}", StatusAsync)
             .AddEndpointFilter<StatusAdmissionFilter>()
-            .WithName("GetMeetingStatus")
+            .WithName(IntegrationApiReference.MeetingStatusOperation)
             .WithSummary("Ask whether a meeting is running")
             .WithDescription(
                 "For the key of an ordinary or a scheduled meeting. Asking creates nothing, changes nothing and does not keep the "

@@ -12,6 +12,14 @@ All notable changes are recorded here. The format follows
   [whether a meeting is running](doc/integration-api.md#meeting-status).
 - The integration API has a [compatibility promise](doc/integration-api.md#compatibility):
   what may change within `/integration/v1`, and how long an old version stays.
+- The description of the integration API names the problem types of every answer,
+  and the guide shows [how the API is used](doc/integration-api.md#how-it-is-used).
+
+### Fixed
+
+- Compose: with several stacks in the proxy's network, for example two Meety
+  installations, the app could reach the LiveKit of another stack. The
+  containers now call each other by names that begin with the project's name.
 
 ## [0.3.1] - 2026-12-09
 

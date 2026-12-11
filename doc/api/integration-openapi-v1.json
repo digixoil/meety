@@ -35,7 +35,7 @@
         },
         "responses": {
           "401": {
-            "description": "Unauthorized",
+            "description": "urn:meety:api-key-invalid: no key, or not one of this server's.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -45,7 +45,7 @@
             }
           },
           "429": {
-            "description": "Too Many Requests",
+            "description": "urn:meety:rate-limited: too many wrong keys from this address.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until wrong keys from this address are counted again.",
@@ -64,7 +64,7 @@
             }
           },
           "201": {
-            "description": "Created",
+            "description": "The link. Store it: it cannot be produced again.",
             "content": {
               "application/json": {
                 "schema": {
@@ -74,7 +74,7 @@
             }
           },
           "413": {
-            "description": "Payload Too Large",
+            "description": "The body is too large; nothing was created.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -84,7 +84,7 @@
             }
           },
           "415": {
-            "description": "Unsupported Media Type",
+            "description": "The body is not JSON; nothing was created.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -94,7 +94,7 @@
             }
           },
           "400": {
-            "description": "Bad Request",
+            "description": "urn:meety:invalid-schedule, with the field that is wrong; without a type: the body is not valid JSON.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -104,7 +104,7 @@
             }
           },
           "404": {
-            "description": "Not Found",
+            "description": "Scheduled meetings are off on this server.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -141,7 +141,7 @@
         },
         "responses": {
           "401": {
-            "description": "Unauthorized",
+            "description": "urn:meety:api-key-invalid: no key, or not one of this server's.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -151,7 +151,7 @@
             }
           },
           "429": {
-            "description": "Too Many Requests",
+            "description": "urn:meety:rate-limited: too many wrong keys from this address.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until wrong keys from this address are counted again.",
@@ -170,7 +170,7 @@
             }
           },
           "201": {
-            "description": "Created",
+            "description": "The meeting has started; this is its link.",
             "content": {
               "application/json": {
                 "schema": {
@@ -180,7 +180,7 @@
             }
           },
           "413": {
-            "description": "Payload Too Large",
+            "description": "The body is too large; nothing was created.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -190,7 +190,7 @@
             }
           },
           "415": {
-            "description": "Unsupported Media Type",
+            "description": "The body is not JSON; nothing was created.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -200,7 +200,7 @@
             }
           },
           "400": {
-            "description": "Bad Request",
+            "description": "The body is not valid; nothing was started.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -210,7 +210,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable",
+            "description": "urn:meety:server-busy: try again after Retry-After. urn:meety:capacity-reached: too many meetings are running. urn:meety:media-unavailable: LiveKit did not answer, or not in time; the meeting may have started all the same and then ends by itself.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait; sent with urn:meety:server-busy only.",
@@ -255,7 +255,7 @@
         ],
         "responses": {
           "401": {
-            "description": "Unauthorized",
+            "description": "urn:meety:api-key-invalid: no key, or not one of this server's.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -265,7 +265,7 @@
             }
           },
           "429": {
-            "description": "Too Many Requests",
+            "description": "urn:meety:rate-limited: too many wrong keys from this address.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds until wrong keys from this address are counted again.",
@@ -284,7 +284,7 @@
             }
           },
           "200": {
-            "description": "OK",
+            "description": "Whether the meeting is running now.",
             "content": {
               "application/json": {
                 "schema": {
@@ -294,7 +294,7 @@
             }
           },
           "404": {
-            "description": "Not Found",
+            "description": "urn:meety:conference-not-found: not a meeting key of this server.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -304,7 +304,7 @@
             }
           },
           "503": {
-            "description": "Service Unavailable",
+            "description": "Not known now, which never means ended. urn:meety:server-busy: ask again after Retry-After. urn:meety:media-unavailable: LiveKit did not answer, or not in time.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait; sent with urn:meety:server-busy only.",

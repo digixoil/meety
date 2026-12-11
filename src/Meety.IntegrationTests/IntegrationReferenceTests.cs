@@ -163,6 +163,29 @@ public sealed partial class IntegrationReferenceTests
             schemas["ScheduleInfo"]!["properties"]!["state"]!["enum"]!.AsArray().Select(node => node!.GetValue<string>()));
     }
 
+    /// <summary>A caller decides by status and problem type, so the description and the guide name the same
+    /// ones. That the server sends them is tested with each operation.</summary>
+    [Fact]
+    public void GuideAndDescription_NameTheSameProblemTypes()
+    {
+        JsonNode document = JsonNode.Parse(File.ReadAllText(SnapshotPath()))!;
+        IEnumerable<string> described = document["paths"]!.AsObject()
+            .SelectMany(path => path.Value!.AsObject())
+            .SelectMany(operation => operation.Value!["responses"]!.AsObject())
+            .SelectMany(answer => ApiCompatibility.ProblemTypes(answer.Value!).Select(type => $"{answer.Key} {type}"));
+
+        // Rows such as "| 503 | `urn:meety:a`, `urn:meety:b` | What to do |".
+        IEnumerable<string> explained = File.ReadLines(Path.Combine(RepositoryRoot(), "doc", "integration-api.md"))
+            .Select(line => line.Split('|', StringSplitOptions.TrimEntries))
+            .Where(cells => cells.Length > 3 && int.TryParse(cells[1].Split(',')[0], out _))
+            .SelectMany(cells => GuideProblemType().Matches(cells[2]).Select(type => $"{cells[1]} {type.Value}"));
+
+        Assert.Equal(described.Distinct().Order(StringComparer.Ordinal), explained.Distinct().Order(StringComparer.Ordinal));
+    }
+
+    [GeneratedRegex("urn:meety:[a-z-]+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex GuideProblemType();
+
     /// <summary>The published contract changes only on purpose. The snapshot is also the copy
     /// published with the documentation (doc/api). After an intended change, run the tests once
     /// with MEETY_UPDATE_SNAPSHOTS=1 and review the snapshot's diff.</summary>

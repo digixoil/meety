@@ -27,9 +27,33 @@ public static partial class IntegrationApiReference
     public const string ReferencePath = IntegrationEndpoints.Prefix + "/reference";
     public const string SecuritySchemeName = "ApiKey";
     public const string StartMeetingOperation = "StartMeeting";
+    public const string ScheduleMeetingOperation = "CreateScheduledMeeting";
+    public const string MeetingStatusOperation = "GetMeetingStatus";
 
     private static readonly string[] ScheduleStateValues =
         [ScheduleStates.NotYetOpen, ScheduleStates.Early, ScheduleStates.Open, ScheduleStates.Overtime, ScheduleStates.Ended];
+
+    /// <summary>What each answer means, with the problem types it can carry: a caller tells them apart by
+    /// <c>type</c>, so they belong to the contract (the compatibility check compares them).</summary>
+    private static string? Meaning(string? operation, string status) => (operation, status) switch
+    {
+        (ScheduleMeetingOperation, "201") => "The link. Store it: it cannot be produced again.",
+        (StartMeetingOperation, "201") => "The meeting has started; this is its link.",
+        (MeetingStatusOperation, "200") => "Whether the meeting is running now.",
+        (ScheduleMeetingOperation, "400") => "urn:meety:invalid-schedule, with the field that is wrong; without a type: the body is not valid JSON.",
+        (StartMeetingOperation, "400") => "The body is not valid; nothing was started.",
+        (_, "401") => "urn:meety:api-key-invalid: no key, or not one of this server's.",
+        (ScheduleMeetingOperation, "404") => "Scheduled meetings are off on this server.",
+        (MeetingStatusOperation, "404") => "urn:meety:conference-not-found: not a meeting key of this server.",
+        (_, "413") => "The body is too large; nothing was created.",
+        (_, "415") => "The body is not JSON; nothing was created.",
+        (_, "429") => "urn:meety:rate-limited: too many wrong keys from this address.",
+        (StartMeetingOperation, "503") => "urn:meety:server-busy: try again after Retry-After. urn:meety:capacity-reached: too many meetings are running. "
+            + "urn:meety:media-unavailable: LiveKit did not answer, or not in time; the meeting may have started all the same and then ends by itself.",
+        (MeetingStatusOperation, "503") => "Not known now, which never means ended. urn:meety:server-busy: ask again after Retry-After. "
+            + "urn:meety:media-unavailable: LiveKit did not answer, or not in time.",
+        _ => null,
+    };
 
     public static IServiceCollection AddIntegrationOpenApi(this IServiceCollection services)
     {
@@ -41,6 +65,12 @@ public static partial class IntegrationApiReference
             options.AddOperationTransformer((operation, context, _) =>
             {
                 operation.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(SecuritySchemeName, context.Document)] = [] }];
+                foreach ((string status, IOpenApiResponse response) in operation.Responses ?? [])
+                {
+                    response.Description = Meaning(operation.OperationId, status)
+                        ?? throw new InvalidOperationException($"Say what {status} of {operation.OperationId} means.");
+                }
+
                 // Retry-After as the server sends it: with every 429, and with the 503 of a busy server.
                 AddRetryAfter(operation, "429", required: true, "Seconds until wrong keys from this address are counted again.");
                 AddRetryAfter(operation, "503", required: false, "Seconds to wait; sent with urn:meety:server-busy only.");

@@ -1,9 +1,9 @@
 # Integration API
 
 Other applications (a booking system, a calling app) can get Meety meeting
-links from a server they trust, and ask whether a meeting is running. Meety does not know why a meeting is
-wanted: scheduling, calendars, contacts, ringing and sending the link stay
-in the calling application.
+links from a server they trust, and ask whether a meeting is running. Meety
+does not know why a meeting is wanted: scheduling, calendars, contacts,
+ringing and sending the link stay in the calling application.
 
 The API is optional and off until the operator sets at least one key
 ([configuration.md](configuration.md#server-settings),
@@ -12,6 +12,7 @@ answers 404.
 
 ## Contents
 
+- [How it is used](#how-it-is-used)
 - [Reference](#reference)
 - [Access](#access)
 - [Scheduled meeting](#scheduled-meeting)
@@ -21,6 +22,47 @@ answers 404.
 - [Errors and retries](#errors-and-retries)
 - [Compatibility](#compatibility)
 - [What the participants see](#what-the-participants-see)
+
+## How it is used
+
+A calling application starts a meeting when somebody answers, gives the link
+to both people, and asks from time to time whether the meeting still runs:
+
+```mermaid
+sequenceDiagram
+    participant P as People
+    participant A as Your application
+    participant M as Meety
+    A->>M: POST /integration/v1/meetings
+    M-->>A: 201 with key and url
+    A->>P: url
+    P->>M: open the link and join
+    loop every 30 seconds at most, while you need to know
+        A->>M: GET /integration/v1/meetings/{key}
+        M-->>A: running: true
+    end
+    P->>M: the last person leaves
+    Note over M: the meeting ends after a short time
+    A->>M: GET /integration/v1/meetings/{key}
+    M-->>A: running: false
+    Note over A: the call is over
+```
+
+A booking system asks for a link to a planned time, stores it and sends it.
+Nothing exists in Meety until somebody joins:
+
+```mermaid
+sequenceDiagram
+    participant P as People
+    participant A as Your application
+    participant M as Meety
+    A->>M: POST /integration/v1/scheduled-meetings with the times
+    M-->>A: 201 with key and url
+    Note over A: store the url, Meety cannot produce it again
+    A->>P: url, for example in an invitation
+    P->>M: open the link and join, from opensAt on
+    Note over M: the first person starts the meeting
+```
 
 ## Reference
 
@@ -190,8 +232,34 @@ HTTP/1.1 200 OK
 | `404` without that `type` | This server does not offer the operation: the API is off, or the release is older |
 | `503` | **Not known.** Never read it as "ended"; ask again later |
 
-`schedule` is the object described below for scheduled meetings, and `null`
-otherwise.
+`schedule` is the object described [below](#answer-fields) for scheduled
+meetings, and `null` otherwise. Its `state` moves on with the time:
+
+```mermaid
+stateDiagram-v2
+    [*] --> notYetOpen
+    notYetOpen --> early: opensAt
+    early --> open: startsAt
+    open --> overtime: endsAt, meeting runs
+    open --> ended: endsAt, meeting does not run
+    overtime --> ended: the meeting ends
+    ended --> [*]
+```
+
+From `early` on people can join. `running` is separate from it: in `early` and
+`open` a meeting can run, not have begun yet, or be empty again and be started
+once more.
+
+How to decide, for an instant meeting:
+
+| You get | Do |
+| --- | --- |
+| `200`, `running: true` | Nothing; ask again later |
+| `200`, `running: false` | The meeting is over |
+| `503`, or no answer | Keep what you know; ask again later, after `Retry-After` if it is there |
+| `404` without `type` | This Meety does not tell you: work without the status |
+| `401` | Check the key; the meeting is not affected |
+
 
 - Meety stores no meetings. It cannot tell a meeting that has ended from one
   that never existed, and it does not say how many people are in it.

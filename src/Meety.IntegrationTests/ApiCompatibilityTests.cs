@@ -43,6 +43,7 @@ public sealed class ApiCompatibilityTests
         { "body.opensAt: now required", document => Schemas(document)["IntegrationScheduleRequest"]!["required"]!.AsArray().Add("opensAt") },
         { "body.camera: removed", document => Fields(document, "IntegrationMeetingRequest").Remove("camera") },
         { "body.camera: type boolean or null became boolean", document => Fields(document, "IntegrationMeetingRequest")["camera"]!["type"] = "boolean" },
+        { "503: urn:meety:capacity-reached is no longer named", document => Responses(document, Start)["503"]!["description"] = "Try again later." },
         { "'maxLength' is not supported by this check", document => Fields(document, "ConferenceResponse")["url"]!["maxLength"] = 10 },
     };
 
@@ -66,6 +67,7 @@ public sealed class ApiCompatibilityTests
         { "request field that may now be left out", document => Schemas(document)["IntegrationScheduleRequest"]!["required"] = new JsonArray("startsAt") },
         { "request field that may now be null", document => Fields(document, "IntegrationScheduleRequest")["endsAt"]!["type"] = new JsonArray("null", "string") },
         { "other words", document => document["paths"]![Schedule]!["post"]!["description"] = "Plans a meeting." },
+        { "new problem type", document => Responses(document, Start)["503"]!["description"] += " urn:meety:paused: the server is being updated." },
     };
 
     [Theory]

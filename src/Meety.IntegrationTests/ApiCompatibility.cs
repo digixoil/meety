@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Meety.IntegrationTests;
 
@@ -8,7 +9,7 @@ namespace Meety.IntegrationTests;
 /// new field in an answer, is fine; an answer field that may now be null is not.
 /// <para>It knows the parts of OpenAPI that the description uses. Anything else fails as
 /// "not supported by this check", so that a new kind of rule is never passed over in silence.</para></summary>
-internal static class ApiCompatibility
+internal static partial class ApiCompatibility
 {
     private enum Direction
     {
@@ -75,6 +76,7 @@ internal static class ApiCompatibility
                 }
 
                 CompareContent($"{name} {status}", answerBefore!, answerNow, Direction.Answer);
+                found.AddRange(ProblemTypes(answerBefore!).Except(ProblemTypes(answerNow)).Select(type => $"{name} {status}: {type} is no longer named"));
                 foreach ((string header, JsonNode? headerBefore) in Properties(answerBefore!["headers"]))
                 {
                     JsonNode? headerNow = answerNow["headers"]?[header];
@@ -188,6 +190,13 @@ internal static class ApiCompatibility
             }
         }
     }
+
+    /// <summary>The problem types that the text of an answer names. Callers decide by them.</summary>
+    public static IEnumerable<string> ProblemTypes(JsonNode answer) =>
+        ProblemType().Matches(Text(answer["description"]) ?? string.Empty).Select(match => match.Value).Distinct(StringComparer.Ordinal);
+
+    [GeneratedRegex("urn:meety:[a-z-]+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ProblemType();
 
     private static string Describe(IEnumerable<string> types) => string.Join(" or ", types.Order(StringComparer.Ordinal));
 
