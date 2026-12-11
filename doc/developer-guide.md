@@ -430,7 +430,9 @@ dotnet test --project Meety.IntegrationTests --filter-method "*Telemetry*"
   `MEETY_UPDATE_SNAPSHOTS=1 dotnet test --project Meety.IntegrationTests --filter-class "*IntegrationReferenceTests"`,
   then review the diff of `doc/api/integration-openapi-v1.json`.
   `ApiCompatibilityTests` compares it with the last release and fails on a
-  change that the [guide](integration-api.md#compatibility) rules out.
+  change that could break an application. Before 1.0.0 such a change is allowed
+  if it is wanted: name it in the `Announced` list of this test and at the top
+  of the release in the changelog.
 - Formatting: `dotnet format Meety.slnx` fixes, `--verify-no-changes` checks.
 
 ### Web client tests

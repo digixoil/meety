@@ -2,7 +2,8 @@ using System.Text.Json.Nodes;
 
 namespace Meety.IntegrationTests;
 
-/// <summary>Within <c>/integration/v1</c>, a caller written for the last release keeps working.
+/// <summary>Within <c>/integration/v1</c>, a caller written for the last release keeps working, unless
+/// a change is announced. From Meety 1.0.0 on nothing may be announced here any more.
 /// <c>Released/integration-openapi-v1.json</c> is the description of that release; the release
 /// steps in doc/development.md replace it. The other tests show that the comparison finds what the
 /// guide forbids and accepts what it allows.</summary>
@@ -16,10 +17,14 @@ public sealed class ApiCompatibilityTests
     private static JsonNode Read(params string[] path) =>
         JsonNode.Parse(File.ReadAllText(Path.Combine([IntegrationReferenceTests.RepositoryRoot(), .. path])))!;
 
+    /// <summary>Breaking changes since the last release that are wanted and at the top of the changelog,
+    /// as the comparison words them. Empty again after each release.</summary>
+    private static readonly string[] Announced = [];
+
     /// <summary>The snapshot equals what the server serves (<see cref="IntegrationReferenceTests"/>).</summary>
     [Fact]
-    public void CurrentDescription_KeepsWhatTheLastReleasePromised() =>
-        Assert.Empty(ApiCompatibility.BreakingChanges(Released(), Read("doc", "api", "integration-openapi-v1.json")));
+    public void CurrentDescription_BreaksOnlyWhatIsAnnounced() =>
+        Assert.Equal(Announced, ApiCompatibility.BreakingChanges(Released(), Read("doc", "api", "integration-openapi-v1.json")));
 
     private static JsonObject Schemas(JsonNode document) => document["components"]!["schemas"]!.AsObject();
 

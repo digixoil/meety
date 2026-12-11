@@ -323,9 +323,15 @@ timeout. Retry only on 503 or a network error, a few times with a pause.
 
 ## Compatibility
 
-An application written for one release of Meety keeps working with later
-releases, as long as it uses `/integration/v1`. The API's version is the one
-in the path; it does not follow Meety's release version.
+**Before Meety 1.0.0 there is no promise.** A release may change the API so
+that an application has to be changed too. The [changelog](../CHANGELOG.md)
+then says so at the top of the release. Therefore run a fixed version of Meety,
+such as `0.3.2` and not `latest`, and read the changelog before updating it.
+
+**From Meety 1.0.0 on,** an application written for one release keeps working
+with later releases, as long as it uses `/integration/v1`. The API's version is
+the one in the path; it does not follow Meety's release version. The rest of
+this section describes this promise.
 
 | May change in `v1` at any time | Needs a new version (`v2`) |
 | --- | --- |
@@ -335,7 +341,7 @@ in the path; it does not follow Meety's release version.
 | New error `type` values, with a fitting status | Another status for the same situation; a new value in a fixed list, such as `state` |
 | Higher limits | Lower fixed limits |
 
-What this asks of your application:
+What this asks of your application, already today:
 
 - Ignore fields you do not know.
 - Treat an error `type` you do not know by its status.

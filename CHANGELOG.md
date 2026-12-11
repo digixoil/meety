@@ -6,6 +6,13 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The [compatibility promise](doc/integration-api.md#compatibility) of the
+  integration API, made in 0.3.2, is on hold and begins with Meety 1.0.0. Until
+  then a release may change the API incompatibly and says so here. Nothing has
+  changed in the API itself.
+
 ## [0.3.2] - 2026-12-11
 
 Other applications can follow a meeting, and the integration API promises to
