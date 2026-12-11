@@ -467,7 +467,7 @@ an abandoned one after the departure timeout). In Docker Compose, set in
 
 ```bash
 MEETY_LIVEKIT_WEBHOOKS=true
-MEETY_LIVEKIT_WEBHOOK_URLS=["http://app:8080/system/livekit/webhook"]
+MEETY_LIVEKIT_WEBHOOK_URLS=["http://${COMPOSE_PROJECT_NAME}-app:8080/system/livekit/webhook"]
 ```
 
 Elsewhere, add to LiveKit's configuration (the LiveKit config map in

@@ -5,6 +5,9 @@
 # adds the bundled Traefik, MEETY_TRAEFIK_ENABLE / MEETY_EDGE_NETWORK* attach to an existing Traefik.
 # See doc/deployment.md for the scenarios and doc/configuration.md for every variable.
 #
+# Inside the stack the containers call each other by names that begin with the project's name. The plain
+# service names are not unique when several stacks share the proxy's network.
+#
 # Required variables use ${NAME:?message}: compose stops with a clear error when one is missing.
 
 name: ${COMPOSE_PROJECT_NAME:-meety}
@@ -26,7 +29,7 @@ services:
       ASPNETCORE_ENVIRONMENT: ${MEETY_ASPNETCORE_ENVIRONMENT:-Production}
       Meety__PublicBaseUrl: ${MEETY_PUBLIC_BASE_URL:?set MEETY_PUBLIC_BASE_URL (for example https://meet.example.com)}
       Meety__LiveKit__PublicUrl: ${MEETY_LIVEKIT_PUBLIC_URL:?set MEETY_LIVEKIT_PUBLIC_URL (for example wss://rtc.example.com)}
-      Meety__LiveKit__ApiUrl: http://livekit:7880
+      Meety__LiveKit__ApiUrl: http://${COMPOSE_PROJECT_NAME:-meety}-livekit:7880
       Meety__LiveKit__ApiKey: ${MEETY_LIVEKIT_API_KEY:?set MEETY_LIVEKIT_API_KEY}
       Meety__LiveKit__ApiSecret: ${MEETY_LIVEKIT_API_SECRET:?set MEETY_LIVEKIT_API_SECRET (at least 32 characters)}
       # Set it to the proxy network's subnet (verify.sh prints it); the default trusts every Docker network.
@@ -63,8 +66,9 @@ services:
       # Loopback by default: direct access for local use and diagnostics; public traffic goes through Traefik.
       - "${MEETY_APP_BIND:-127.0.0.1}:${MEETY_APP_PORT:-8080}:8080"
     networks:
-      - internal
-      - edge
+      internal:
+        aliases: ["${COMPOSE_PROJECT_NAME:-meety}-app"]
+      edge:
     read_only: true
     tmpfs:
       - /tmp
@@ -122,7 +126,7 @@ services:
           allow_restricted_peer_cidrs: ${MEETY_TURN_ALLOW_PEER_CIDRS:-[]}
         # Telemetry, off by default: Prometheus metrics on this port inside the container networks
         # (0 = off; never publish it) and webhook receivers inside the deployment (for example
-        # ["http://app:8080/system/livekit/webhook"] with MEETY_LIVEKIT_WEBHOOKS=true).
+        # ["http://<project>-app:8080/system/livekit/webhook"] with MEETY_LIVEKIT_WEBHOOKS=true).
         prometheus_port: ${MEETY_LIVEKIT_PROMETHEUS_PORT:-0}
         webhook:
           api_key: "${MEETY_LIVEKIT_API_KEY:?set MEETY_LIVEKIT_API_KEY}"
@@ -136,8 +140,9 @@ services:
       - "${MEETY_RTC_BIND:-127.0.0.1}:${MEETY_RTC_UDP_PORT:-7882}:${MEETY_RTC_UDP_PORT:-7882}/udp"
       - "${MEETY_RTC_BIND:-127.0.0.1}:${MEETY_TURN_UDP_PORT:-3478}:${MEETY_TURN_UDP_PORT:-3478}/udp"
     networks:
-      - internal
-      - edge
+      internal:
+        aliases: ["${COMPOSE_PROJECT_NAME:-meety}-livekit"]
+      edge:
     read_only: true
     security_opt:
       - no-new-privileges:true

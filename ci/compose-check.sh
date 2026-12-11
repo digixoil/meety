@@ -46,9 +46,20 @@ else
   failed=1
 fi
 
+# Names between the containers belong to this project alone: "app" and "livekit" can be in other stacks of
+# the proxy's network too, and Docker would mix their addresses.
+rendered="$(cd "$compose_dir" && COMPOSE_PROJECT_NAME=second docker compose --env-file "$work/server-edge.env.example" config)"
+for expected in 'Meety__LiveKit__ApiUrl: http://second-livekit:7880' '- second-livekit' '- second-app'; do
+  if ! printf '%s' "$rendered" | grep -qF -- "$expected"; then
+    echo "FAIL  '$expected' missing: containers must call each other by names of their own project"
+    failed=1
+  fi
+done
+[ "$failed" = 0 ] && echo "ok    containers call each other by names of their own project"
+
 # The observability preset adds the Grafana stack and turns the app and LiveKit telemetry on.
 rendered="$(cd "$compose_dir" && docker compose --env-file "$work/local-observability.env.example" config)"
-for expected in 'prometheus_port: 6789' 'http://app:8080/system/livekit/webhook' 'Meety__Observability__Profile: Diagnostic' \
+for expected in 'prometheus_port: 6789' 'http://meety-observe-app:8080/system/livekit/webhook' 'Meety__Observability__Profile: Diagnostic' \
   'OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4317' 'MEETY_DOCKER_API: tcp://docker-api:2375' \
   'image: grafana/grafana' 'image: grafana/alloy' 'image: grafana/loki' 'image: grafana/tempo' 'image: prom/prometheus' \
   'image: wollomatic/socket-proxy' '!PathPrefix(`/system/livekit/`)'; do

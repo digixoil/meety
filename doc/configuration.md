@@ -146,7 +146,7 @@ What turns what on:
 | `COMPOSE_FILE` | `compose.yaml` (pull image) or `compose.yaml:compose.build.yaml` (build from checkout); add `:compose.observability.yaml` for the Grafana stack ([observability.md](observability.md#grafana-stack-docker-compose)) |
 | `COMPOSE_PATH_SEPARATOR` | `:` so `COMPOSE_FILE` works on every OS |
 | `COMPOSE_PROFILES` | `traefik` to run the bundled Traefik; empty otherwise |
-| `COMPOSE_PROJECT_NAME` | Prefix for containers, volumes and Traefik router names; unique per host |
+| `COMPOSE_PROJECT_NAME` | Prefix for containers, volumes and Traefik router names, and for the names by which the containers call each other (`<project>-app`, `<project>-livekit`); unique per host |
 | `MEETY_IMAGE`, `MEETY_VERSION` | Application image and tag (required): a release such as `0.3.1` in production, `dev` for test servers (or `feature-<name>` / `fix-<name>` to try a branch). `MEETY_IMAGE` defaults to Docker Hub, `docker.io/russlank/meety` (releases only; `dev` and branch tags are in the project's build registry, so test servers set `MEETY_IMAGE` to it) |
 | `MEETY_LIVEKIT_IMAGE`, `MEETY_TRAEFIK_IMAGE` | Pinned LiveKit and bundled Traefik images (defaults `livekit/livekit-server:v1.13.11`, `traefik:v3.7.20`); change together with the stack after testing |
 | `MEETY_MEET_HOST`, `MEETY_RTC_HOST`, `MEETY_TURN_HOST` | Public host names routed by Traefik |
@@ -176,7 +176,7 @@ What turns what on:
 | `MEETY_ACME_EMAIL`, `MEETY_ACME_CA_SERVER` | Bundled Traefik only: Let's Encrypt account and directory |
 | `MEETY_OTLP_ENDPOINT`, `MEETY_OTLP_PROTOCOL`, `MEETY_OTLP_HEADERS`, `MEETY_OTLP_SERVICE_NAME` | Telemetry export ([Telemetry](#telemetry)); empty endpoint = off |
 | `MEETY_OBSERVABILITY_PROFILE` | `Meety:Observability:Profile` (default `Standard`; `Diagnostic` for development and test servers only) |
-| `MEETY_LIVEKIT_WEBHOOKS`, `MEETY_LIVEKIT_WEBHOOK_URLS` | LiveKit's events to the app: `true` and `["http://app:8080/system/livekit/webhook"]` (defaults `false`, `[]`) |
+| `MEETY_LIVEKIT_WEBHOOKS`, `MEETY_LIVEKIT_WEBHOOK_URLS` | LiveKit's events to the app: `true` and `["http://${COMPOSE_PROJECT_NAME}-app:8080/system/livekit/webhook"]` (defaults `false`, `[]`) |
 | `MEETY_LIVEKIT_PROMETHEUS_PORT` | LiveKit's Prometheus metrics port inside the container networks (default `0`, off; never publish it) |
 | `MEETY_OBSERVABILITY_BIND`, `MEETY_GRAFANA_PORT`, `MEETY_PROMETHEUS_PORT`, `MEETY_LOKI_PORT`, `MEETY_TEMPO_PORT`, `MEETY_ALLOY_PORT`, `MEETY_OTLP_GRPC_PORT`, `MEETY_OTLP_HTTP_PORT` | Grafana stack only: host interface (default `127.0.0.1`) and ports (defaults 3000, 9090, 3100, 3200, 12345, 4317, 4318) |
 | `MEETY_GRAFANA_ADMIN_USER`, `MEETY_GRAFANA_ADMIN_PASSWORD`, `MEETY_GRAFANA_ROOT_URL` | Grafana stack only: Grafana's administrator (default `admin` / `admin`: change it anywhere but your own computer) and its address |
