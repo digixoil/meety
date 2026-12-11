@@ -131,9 +131,10 @@ All documents by reader and task: [doc/README.md](doc/README.md).
 
 ## Status
 
-Version 0.3.1 is the current release: meetings for small groups on one server
+Version 0.3.2 is the current release: meetings for small groups on one server
 (Docker Compose, or the Kubernetes example), planned meetings, and an
-optional integration API for other applications.
+optional integration API with which other applications start and plan meetings
+and ask whether one is running.
 Changes are listed in [CHANGELOG.md](CHANGELOG.md), with known limitations.
 Release images are on Docker Hub as
 [`russlank/meety`](https://hub.docker.com/r/russlank/meety).
