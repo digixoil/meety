@@ -137,6 +137,70 @@ describe('ConferencePage with launch options', () => {
     expect(screen.queryByText(/^You joined with/u)).not.toBeInTheDocument();
   });
 
+  it('closes the page on leaving when asked, and says so where the browser keeps it open', async () => {
+    const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
+    try {
+      const { sessions } = openLink({
+        camera: false,
+        microphone: false,
+        joinDirectly: true,
+        closeOnLeave: true,
+      });
+      await screen.findByRole('toolbar', { name: 'Meeting controls' });
+      expect(close).not.toHaveBeenCalled();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
+
+      expect(await screen.findByText('You can close this tab.')).toBeInTheDocument();
+      expect(sessions[0]?.calls).toContain('leave');
+      expect(close).toHaveBeenCalled();
+      expect(screen.queryByRole('link', { name: 'Back to start' })).not.toBeInTheDocument();
+
+      // Rejoining keeps the visit's choice: leaving again closes again.
+      close.mockClear();
+      await userEvent.click(screen.getByRole('button', { name: 'Rejoin' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Join meeting' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Leave' }));
+      expect(await screen.findByText('You can close this tab.')).toBeInTheDocument();
+      expect(close).toHaveBeenCalled();
+    } finally {
+      close.mockRestore();
+    }
+  });
+
+  it('keeps the page and its ways on after leaving without the option', async () => {
+    const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
+    try {
+      openLink({ camera: false, microphone: false, joinDirectly: true });
+      await userEvent.click(await screen.findByRole('button', { name: 'Leave' }));
+
+      expect(await screen.findByRole('link', { name: 'Back to start' })).toBeInTheDocument();
+      expect(screen.queryByText('You can close this tab.')).not.toBeInTheDocument();
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      close.mockRestore();
+    }
+  });
+
+  it('does not close when the meeting ends for another reason', async () => {
+    const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
+    try {
+      const { sessions } = openLink({
+        camera: false,
+        microphone: false,
+        joinDirectly: true,
+        closeOnLeave: true,
+      });
+      await screen.findByRole('toolbar', { name: 'Meeting controls' });
+      act(() => sessions[0]?.emit({ status: 'disconnected', endReason: 'connection-lost' }));
+
+      expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      close.mockRestore();
+    }
+  });
+
   it('shows no such notice after an ordinary join', async () => {
     const { sessions } = openLink({ camera: true, microphone: false, joinDirectly: false });
     await userEvent.click(await screen.findByRole('button', { name: 'Join meeting' }));

@@ -20,7 +20,8 @@ public sealed record IntegrationScheduleRequest(DateTimeOffset StartsAt, DateTim
 /// <param name="Camera">The camera is on when the visitor joins (the browser asks for permission as usual).</param>
 /// <param name="Microphone">The microphone is on when the visitor joins.</param>
 /// <param name="JoinDirectly">Join at once, without the pre-join screen; a visitor without a saved name gives it first.</param>
-public sealed record IntegrationMeetingRequest(bool? Camera = null, bool? Microphone = null, bool? JoinDirectly = null);
+/// <param name="CloseOnLeave">After leaving, the meeting's tab closes; where the browser keeps it, a page says it can be closed.</param>
+public sealed record IntegrationMeetingRequest(bool? Camera = null, bool? Microphone = null, bool? JoinDirectly = null, bool? CloseOnLeave = null);
 
 /// <summary>Whether a meeting is running now.</summary>
 /// <param name="Key">The key that was asked about.</param>
@@ -85,7 +86,7 @@ public static class IntegrationEndpoints
                 "Starts an ordinary meeting and returns its link, for example after a call is answered. The meeting exists "
                 + "from this answer; if nobody joins within the server's empty timeout (5 minutes in the Compose example) it "
                 + "ends. Send the link at once. A repeated request starts another meeting. The optional body says how the "
-                + "link opens (camera, microphone, joining without the pre-join screen); the options are signed into the "
+                + "link opens (camera, microphone, joining without the pre-join screen, closing after leaving); the options are signed into the "
                 + "link's launch parameter, so they cannot be added to other links, and expire after the server's LaunchMinutes "
                 + "(default 15): open the link at once.")
             // The optional body is described by the document only: content-type metadata would make
@@ -169,7 +170,7 @@ public static class IntegrationEndpoints
         }
 
         loggers.CreateLogger(typeof(IntegrationEndpoints)).ConferenceCreated();
-        LaunchOptions launch = new(request?.Camera == true, request?.Microphone == true, request?.JoinDirectly == true);
+        LaunchOptions launch = new(request?.Camera == true, request?.Microphone == true, request?.JoinDirectly == true, request?.CloseOnLeave == true);
         (string url, LaunchOptions? signed) = launchLinks.Sign(ConferenceOperations.InvitationUrl(options.Value, key!), key!, launch);
         return TypedResults.Created($"/api/conferences/{key}", new ConferenceResponse(key!, url, Launch: signed));
     }

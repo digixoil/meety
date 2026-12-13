@@ -21,6 +21,8 @@ test('Integration API: a launch link joins at once with camera and microphone; a
   // A visitor with a saved name: no pre-join screen, both devices on, a clean address.
   await page.goto('/');
   await setName(page, 'Dana');
+  // Saved before the link opens.
+  await expect(page.getByRole('button', { name: 'Start a meeting' })).toBeVisible();
   await page.goto(link.pathname + link.search);
   await expect(page.getByRole('button', { name: 'Microphone: on' })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Camera: on' })).toBeEnabled();
@@ -40,6 +42,49 @@ test('Integration API: a launch link joins at once with camera and microphone; a
   await expect(other.page.getByRole('switch', { name: 'Microphone' })).toHaveAttribute('aria-checked', 'false');
   expect((await media(other.page)).calls).toEqual([]);
   await other.context.close();
+});
+
+test('Integration API: closeOnLeave closes a tab opened for the meeting, and otherwise says it can be closed', async ({ browser }) => {
+  test.skip(!apiKey, 'needs the integration key of ci/e2e.sh');
+  const startLink = async (page: Page) => {
+    const started = await page.request.post('/integration/v1/meetings', {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      data: { joinDirectly: true, closeOnLeave: true },
+    });
+    expect(started.status()).toBe(201);
+    const url = new URL(((await started.json()) as { url: string }).url);
+    return url.pathname + url.search;
+  };
+  const leave = async (page: Page) => {
+    const controls = page.getByRole('toolbar', { name: 'Meeting controls' });
+    await expect(page.getByRole('button', { name: 'Microphone: off' })).toBeEnabled();
+    await controls.hover();
+    await page.getByRole('button', { name: 'Leave' }).click();
+  };
+
+  // As from another application: a tab opened by a script, without a way back to its opener.
+  const { context, page } = await newVisitor(browser);
+  await page.goto('/');
+  await setName(page, 'Dana');
+  await expect(page.getByRole('button', { name: 'Start a meeting' })).toBeVisible();
+  const link = await startLink(page);
+  const [opened] = await Promise.all([
+    context.waitForEvent('page'),
+    page.evaluate((target) => void window.open(target, '_blank', 'noopener'), link),
+  ]);
+  const closed = opened.waitForEvent('close');
+  await leave(opened);
+  await closed;
+
+  // A tab with a history of its own stays open: the exit page, with camera and microphone released.
+  const kept = await context.newPage();
+  await kept.goto('/');
+  await kept.goto(await startLink(kept));
+  await leave(kept);
+  await expect(kept.getByText('You can close this tab.')).toBeVisible();
+  await expect(kept.getByRole('button', { name: 'Rejoin' })).toBeVisible();
+  expect((await media(kept)).liveTracks).toEqual([]);
+  await context.close();
 });
 
 test('Integration reference: works under the CSP, requests go to this server only, the key is not kept', async ({ browser, baseURL }) => {

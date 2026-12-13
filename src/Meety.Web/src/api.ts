@@ -25,11 +25,14 @@ export interface ConferenceInfo {
   launch?: LaunchOptions | null;
 }
 
-/** How a link made by the integration API opens: devices switched on, joining at once. */
+/** How a link made by the integration API opens: devices switched on, joining at once, closing
+ * the page after leaving. */
 export interface LaunchOptions {
   camera: boolean;
   microphone: boolean;
   joinDirectly: boolean;
+  /** Absent from servers before it existed. */
+  closeOnLeave?: boolean;
 }
 
 function isLaunch(value: unknown): value is LaunchOptions {
@@ -37,7 +40,8 @@ function isLaunch(value: unknown): value is LaunchOptions {
     isObject(value) &&
     typeof value.camera === 'boolean' &&
     typeof value.microphone === 'boolean' &&
-    typeof value.joinDirectly === 'boolean'
+    typeof value.joinDirectly === 'boolean' &&
+    (value.closeOnLeave === undefined || typeof value.closeOnLeave === 'boolean')
   );
 }
 

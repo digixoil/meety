@@ -164,7 +164,7 @@ public sealed partial class IntegrationReferenceTests
         Assert.Equal(["serverUrl", "accessToken", "expiresInSeconds"], schemas["IntegrationMediaCredentials"]!["required"]!.AsArray().Select(node => node!.GetValue<string>()));
         Assert.Equal(["key", "running", "schedule"], schemas["IntegrationMeetingStatus"]!["required"]!.AsArray().Select(node => node!.GetValue<string>()));
         Assert.Equal(["startsAt", "endsAt"], schemas["IntegrationScheduleRequest"]!["required"]!.AsArray().Select(node => node!.GetValue<string>()));
-        Assert.Equal(["camera", "microphone", "joinDirectly"], schemas["IntegrationMeetingRequest"]!["properties"]!.AsObject().Select(property => property.Key));
+        Assert.Equal(["camera", "microphone", "joinDirectly", "closeOnLeave"], schemas["IntegrationMeetingRequest"]!["properties"]!.AsObject().Select(property => property.Key));
         Assert.Equal(
             [ScheduleStates.NotYetOpen, ScheduleStates.Early, ScheduleStates.Open, ScheduleStates.Overtime, ScheduleStates.Ended],
             schemas["ScheduleInfo"]!["properties"]!["state"]!["enum"]!.AsArray().Select(node => node!.GetValue<string>()));

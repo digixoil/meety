@@ -77,6 +77,8 @@ export function ConferencePage({
   const [launchToken] = useState(readLaunchToken);
   const launchHandled = useRef(launchToken === null);
   const directJoinPending = useRef(false);
+  // For the whole visit, also after a rejoin: the page was opened by an application for this meeting.
+  const [closeOnLeave, setCloseOnLeave] = useState(false);
   useEffect(() => {
     if (launchToken !== null) removeLaunchToken();
   }, [launchToken]);
@@ -103,6 +105,7 @@ export function ConferencePage({
               microphone: conference.launch.microphone,
             });
             directJoinPending.current = conference.launch.joinDirectly;
+            setCloseOnLeave(conference.launch.closeOnLeave === true);
           }
         }
         setLookup({ status: 'found', conference });
@@ -188,6 +191,7 @@ export function ConferencePage({
         testMeeting={joined.testMeeting === true}
         microphoneOnJoin={meeting.devices.microphone}
         joinedDirectly={meeting.direct}
+        closeOnLeave={closeOnLeave}
         onRejoin={() => {
           setDevices(noDevices);
           setMeeting(null);

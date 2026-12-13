@@ -6,6 +6,14 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Integration API: `closeOnLeave` in the optional body of an instant meeting.
+  Leaving then closes the meeting's tab; where the browser does not allow
+  that, the tab says it can be closed. Signed into the link like the other
+  launch options; without it Meety behaves as before. Older callers are
+  unaffected, and older Meety servers ignore the field.
+
 ## [0.4.1] - 2026-12-13
 
 The screen stays on while a meeting runs.

@@ -203,6 +203,7 @@ curl -sS -X POST https://meet.example.com/integration/v1/meetings \
 | `camera` | `false` | Camera on when the visitor joins |
 | `microphone` | `false` | Microphone on when the visitor joins |
 | `joinDirectly` | `false` | Join at once, without the **Ready to join?** screen |
+| `closeOnLeave` | `false` | Close the meeting's tab after the visitor leaves |
 
 With any of them true, `url` carries a `launch` parameter
 (`…/conference/Xq…?launch=…`) and `launch` repeats the options with
@@ -218,6 +219,12 @@ and the link opens as usual.
   first-time visitor types a name first, then joins. If joining fails (for
   example the meeting is full), the **Ready to join?** screen shows why.
   In the meeting a short notice says which devices are on.
+- With `closeOnLeave`, **Leave** ends the visitor's part (camera, microphone
+  and connection are released), then closes the tab. Browsers allow that
+  only for a tab opened by a script or one that shows the link as its only
+  page, as when an application opens it in the system browser. Otherwise the
+  tab says it can be closed and still offers **Rejoin**. It applies to
+  leaving only, not to a meeting that ends or a lost connection.
 - The browser still asks for camera and microphone permission unless it was
   given before. If the visitor refuses, they join with that device off.
 - The options apply to the first opening only: Meety removes `launch` from
@@ -394,7 +401,7 @@ later additions and ignore them.
 
 | Field | Meaning |
 | --- | --- |
-| `camera`, `microphone`, `joinDirectly` | The options the link applies |
+| `camera`, `microphone`, `joinDirectly`, `closeOnLeave` | The options the link applies |
 | `expiresAt` | Until when the link applies them; later it opens as usual |
 
 ## Errors and retries

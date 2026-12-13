@@ -42,6 +42,8 @@ interface MeetingViewProps {
   joinedDirectly?: boolean;
   /** The meeting no longer exists. */
   onGone: () => void;
+  /** Opened by an application: leaving closes the page where the browser allows it. */
+  closeOnLeave?: boolean;
 }
 
 export function MeetingView({
@@ -52,6 +54,7 @@ export function MeetingView({
   onGone,
   microphoneOnJoin = false,
   joinedDirectly = false,
+  closeOnLeave = false,
 }: MeetingViewProps) {
   const meeting = useMeeting(session);
   const directJoin = useDirectJoinNotice(meeting, joinedDirectly);
@@ -111,7 +114,14 @@ export function MeetingView({
   }, [focused, fullView, session]);
 
   if (meeting.status === 'disconnected' && meeting.endReason) {
-    return <MeetingEnded reason={meeting.endReason} onRejoin={onRejoin} onGone={onGone} />;
+    return (
+      <MeetingEnded
+        reason={meeting.endReason}
+        onRejoin={onRejoin}
+        onGone={onGone}
+        closeOnLeave={closeOnLeave}
+      />
+    );
   }
 
   const remoteAudio = meeting.participants.flatMap((participant) => participant.audio);

@@ -291,7 +291,8 @@ public sealed class IntegrationApiTests
         Assert.True(confirmed.GetProperty("camera").GetBoolean());
         Assert.False(confirmed.GetProperty("microphone").GetBoolean());
         Assert.True(confirmed.GetProperty("joinDirectly").GetBoolean());
-        string[] fields = ["camera", "microphone", "joinDirectly", "expiresAt"];
+        Assert.False(confirmed.GetProperty("closeOnLeave").GetBoolean());
+        string[] fields = ["camera", "microphone", "joinDirectly", "closeOnLeave", "expiresAt"];
         Assert.Equal(fields, body.GetProperty("launch").EnumerateObject().Select(p => p.Name));
         Assert.Equal(fields, confirmed.EnumerateObject().Select(p => p.Name));
 
@@ -306,8 +307,25 @@ public sealed class IntegrationApiTests
         }
     }
 
+    [Fact]
+    public async Task InstantMeeting_CloseOnLeaveAlone_IsSignedAndConfirmed()
+    {
+        using MeetyFactory factory = Factory(true, Key);
+        using HttpClient client = Caller(factory);
+
+        using HttpResponseMessage response = await StartWithAsync(client, """{"closeOnLeave":true}""");
+        JsonElement body = await BodyAsync(response);
+        string key = body.GetProperty("key").GetString()!;
+        JsonElement confirmed = (await LookupAsync(factory, key, LaunchOf(body.GetProperty("url").GetString()!))).GetProperty("launch");
+
+        Assert.True(confirmed.GetProperty("closeOnLeave").GetBoolean());
+        Assert.False(confirmed.GetProperty("camera").GetBoolean());
+        Assert.False(confirmed.GetProperty("microphone").GetBoolean());
+        Assert.False(confirmed.GetProperty("joinDirectly").GetBoolean());
+    }
+
     [Theory]
-    [InlineData("""{"camera":false,"microphone":false,"joinDirectly":false}""")]
+    [InlineData("""{"camera":false,"microphone":false,"joinDirectly":false,"closeOnLeave":false}""")]
     [InlineData("null")]
     [InlineData("{}")]
     [InlineData("""{"unknown":true}""")]
@@ -327,6 +345,7 @@ public sealed class IntegrationApiTests
     [Theory]
     [InlineData("""{"camera":"yes"}""")]
     [InlineData("""{"joinDirectly":1}""")]
+    [InlineData("""{"closeOnLeave":"true"}""")]
     [InlineData("[]")]
     [InlineData("{")]
     public async Task InstantMeeting_InvalidOptions_Are400_AndCreateNothing(string json)

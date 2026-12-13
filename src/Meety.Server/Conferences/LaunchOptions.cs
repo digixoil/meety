@@ -8,12 +8,13 @@ using Microsoft.Extensions.Options;
 namespace Meety.Server.Conferences;
 
 /// <summary>How a meeting link opens for whoever follows it: camera and microphone switched on in
-/// advance, and joining without the pre-join screen. Only an integration caller can ask for them.
-/// <c>ExpiresAt</c>: until when the link applies them (later it opens as any other link).</summary>
-public sealed record LaunchOptions(bool Camera, bool Microphone, bool JoinDirectly, DateTimeOffset? ExpiresAt = null)
+/// advance, joining without the pre-join screen, and closing the page after leaving. Only an
+/// integration caller can ask for them. <c>ExpiresAt</c>: until when the link applies them (later it
+/// opens as any other link).</summary>
+public sealed record LaunchOptions(bool Camera, bool Microphone, bool JoinDirectly, bool CloseOnLeave = false, DateTimeOffset? ExpiresAt = null)
 {
     /// <summary>Whether any option is set (a method, so it is not part of the JSON answer).</summary>
-    public bool AnySet() => Camera || Microphone || JoinDirectly;
+    public bool AnySet() => Camera || Microphone || JoinDirectly || CloseOnLeave;
 }
 
 /// <summary>Signs launch options into a link's <c>launch</c> parameter and reads them back.
@@ -32,7 +33,8 @@ public sealed class LaunchLinks(IDataProtectionProvider protectionProvider, Time
     /// <summary>Longer values are not looked at (a real one has about 110 characters).</summary>
     public const int MaxTokenLength = 256;
 
-    private const byte CameraBit = 1, MicrophoneBit = 2, JoinDirectlyBit = 4;
+    private const byte CameraBit = 1, MicrophoneBit = 2, JoinDirectlyBit = 4, CloseOnLeaveBit = 8;
+    private const byte AllBits = CameraBit | MicrophoneBit | JoinDirectlyBit | CloseOnLeaveBit;
 
     private readonly IDataProtector _protector = protectionProvider.CreateProtector("Meety.Launch.v1");
 
@@ -49,7 +51,8 @@ public sealed class LaunchLinks(IDataProtectionProvider protectionProvider, Time
         DateTimeOffset expiresAt = DateTimeOffset.FromUnixTimeSeconds(
             time.GetUtcNow().AddMinutes(options.Value.Integration.LaunchMinutes).ToUnixTimeSeconds());
         byte[] payload = new byte[5];
-        payload[0] = (byte)((requested.Camera ? CameraBit : 0) | (requested.Microphone ? MicrophoneBit : 0) | (requested.JoinDirectly ? JoinDirectlyBit : 0));
+        payload[0] = (byte)((requested.Camera ? CameraBit : 0) | (requested.Microphone ? MicrophoneBit : 0)
+            | (requested.JoinDirectly ? JoinDirectlyBit : 0) | (requested.CloseOnLeave ? CloseOnLeaveBit : 0));
         BinaryPrimitives.WriteUInt32BigEndian(payload.AsSpan(1), (uint)expiresAt.ToUnixTimeSeconds());
         string token = Base64Url.EncodeToString(_protector.CreateProtector(key).Protect(payload));
         return ($"{invitationUrl}?{Parameter}={token}", requested with { ExpiresAt = expiresAt });
@@ -67,7 +70,7 @@ public sealed class LaunchLinks(IDataProtectionProvider protectionProvider, Time
         try
         {
             byte[] payload = _protector.CreateProtector(key).Unprotect(Base64Url.DecodeFromChars(token));
-            if (payload.Length != 5 || payload[0] is 0 or > (CameraBit | MicrophoneBit | JoinDirectlyBit))
+            if (payload.Length != 5 || payload[0] is 0 or > AllBits)
             {
                 return null;
             }
@@ -75,7 +78,8 @@ public sealed class LaunchLinks(IDataProtectionProvider protectionProvider, Time
             byte flags = payload[0];
             DateTimeOffset expiresAt = DateTimeOffset.FromUnixTimeSeconds(BinaryPrimitives.ReadUInt32BigEndian(payload.AsSpan(1)));
             return time.GetUtcNow() < expiresAt
-                ? new LaunchOptions((flags & CameraBit) != 0, (flags & MicrophoneBit) != 0, (flags & JoinDirectlyBit) != 0, expiresAt)
+                ? new LaunchOptions(
+                    (flags & CameraBit) != 0, (flags & MicrophoneBit) != 0, (flags & JoinDirectlyBit) != 0, (flags & CloseOnLeaveBit) != 0, expiresAt)
                 : null;
         }
         catch (Exception exception) when (exception is FormatException or CryptographicException)
