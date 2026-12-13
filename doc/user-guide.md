@@ -121,6 +121,12 @@ If a camera or microphone stops by itself (unplugged, or its permission
 withdrawn), Meety turns it off and says so; it never moves to another device
 on its own. Turn it on again when it is available.
 
+While a meeting runs (also while it reconnects), the screen stays on: it does
+not dim, lock or start a screen saver; it follows the device's settings again
+as soon as the meeting ends. This needs a browser that supports it (current Chrome,
+Edge, Safari and Firefox do) and may be refused in power saving mode. In
+another app or tab, the screen follows the device's settings again.
+
 Outside full view, on a phone, the tiles stack and the controls stay at the
 bottom:
 

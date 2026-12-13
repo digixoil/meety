@@ -20,6 +20,7 @@ import { meetingEvents } from './meetingEvents';
 import type { MeetingSession, MeetingSnapshot } from './session';
 import { playCue } from './sounds';
 import { useAutoHide } from './useAutoHide';
+import { useWakeLock } from './useWakeLock';
 import { useWindowSize } from './useWindowSize';
 import { useMeeting } from './useMeeting';
 import { FloatingMeeting } from './floating/FloatingMeeting';
@@ -72,6 +73,9 @@ export function MeetingView({
   const controlsRef = useRef<HTMLDivElement>(null);
   const inMeeting = !(meeting.status === 'disconnected' && meeting.endReason);
   const controlsVisible = useAutoHide(fullView && inMeeting, controlsRef);
+  // The screen stays on only while the meeting runs (also while it reconnects), most of all on
+  // phones; not while connecting, and never after it ended.
+  useWakeLock(meeting.status === 'connected' || meeting.status === 'reconnecting');
   const windowSize = useWindowSize();
   // Starting a device needs a live connection and no other device operation in flight; stopping
   // one is always possible, also while reconnecting, so capture never depends on the network.

@@ -6,6 +6,12 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The screen stays on while a meeting runs: no dimming, screen lock or screen
+  saver, most of all on phones (where the browser supports a screen wake lock).
+  It is released when the meeting ends.
+
 ## [0.4.0] - 2026-12-11
 
 People can take part in a meeting with a client of their own, such as an app,

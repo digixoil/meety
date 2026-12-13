@@ -847,3 +847,41 @@ describe('MeetingView copy link', () => {
     }
   });
 });
+
+describe('screen wake lock', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'wakeLock');
+  });
+
+  it('is held only while the meeting runs, and let go when it ends', async () => {
+    const locks: { released: boolean }[] = [];
+    const request = vi.fn(async () => {
+      const lock = Object.assign(new EventTarget(), {
+        released: false,
+        async release() {
+          lock.released = true;
+        },
+      });
+      locks.push(lock);
+      return lock;
+    });
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request } });
+    const held = () => locks.filter((lock) => !lock.released).length;
+    const { session } = renderMeeting();
+
+    await act(async () => {}); // connecting: not yet
+    expect(request).not.toHaveBeenCalled();
+
+    await act(async () => session.emit(connected));
+    expect(held()).toBe(1);
+
+    await act(async () => session.emit({ status: 'reconnecting' }));
+    expect(held()).toBe(1); // still the same meeting
+    await act(async () => session.emit({ status: 'connected' }));
+    expect(held()).toBe(1);
+    expect(request).toHaveBeenCalledTimes(1);
+
+    await act(async () => session.emit({ status: 'disconnected', endReason: 'left' }));
+    expect(held()).toBe(0);
+  });
+});

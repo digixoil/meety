@@ -456,6 +456,11 @@ tokens itself (HS256); there is no LiveKit SDK dependency.
   `closed`, because a window replaced by another floating window closes
   without a `pagehide` event. No header changes were needed (the
   Permissions-Policy does not restrict `picture-in-picture`).
+- Screen wake lock: the meeting view holds a `screen` wake lock only while the
+  meeting runs, that is connected or reconnecting (`useWakeLock`); not while
+  connecting, and it is released when the meeting ends or the view closes. The browser releases it when the page
+  is hidden; the view asks again when the page is visible. A refused or missing
+  wake lock changes nothing else.
 - Phones in the background: the SDK disables the own camera's picture
   (`enabled = false`) after 5 s hidden, so the others would see black, and for
   tracks the application captured itself it never resumes it. The session

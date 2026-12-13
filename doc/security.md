@@ -115,8 +115,8 @@ Accepted risks (documented, not mitigated in this version):
 - Response headers: strict Content-Security-Policy (only this origin plus the
   LiveKit signaling origin), `Referrer-Policy: no-referrer`,
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-  `Permissions-Policy` limiting camera, microphone and display capture to this
-  origin.
+  `Permissions-Policy` limiting camera, microphone, display capture and the
+  screen wake lock to this origin.
 - Unknown server paths return ProblemDetails without exception details.
 - State-changing API requests need the application's own `Origin` and a JSON
   body; `/api` responses are never cached.

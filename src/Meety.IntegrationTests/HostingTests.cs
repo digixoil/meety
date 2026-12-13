@@ -142,7 +142,9 @@ public sealed class HostingTests
         Assert.Equal("nosniff", Assert.Single(response.Headers.GetValues("X-Content-Type-Options")));
         string csp = Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
         Assert.Contains("wss://rtc.example.test", csp, StringComparison.Ordinal);
-        Assert.Contains("camera=(self)", Assert.Single(response.Headers.GetValues("Permissions-Policy")), StringComparison.Ordinal);
+        string permissions = Assert.Single(response.Headers.GetValues("Permissions-Policy"));
+        Assert.Contains("camera=(self)", permissions, StringComparison.Ordinal);
+        Assert.Contains("screen-wake-lock=(self)", permissions, StringComparison.Ordinal);
     }
 
     [Fact]
