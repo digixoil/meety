@@ -422,7 +422,7 @@ timeout. Asking for a status or for media credentials can always be repeated. Ot
 **Before Meety 1.0.0 there is no promise.** A release may change the API so
 that an application has to be changed too. The [changelog](../CHANGELOG.md)
 then says so at the top of the release. Therefore run a fixed version of Meety,
-such as `0.4.0` and not `latest`, and read the changelog before updating it.
+such as `0.4.1` and not `latest`, and read the changelog before updating it.
 
 **From Meety 1.0.0 on,** an application written for one release keeps working
 with later releases, as long as it uses `/integration/v1`. The API's version is

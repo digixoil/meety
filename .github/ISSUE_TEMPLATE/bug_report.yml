@@ -29,7 +29,7 @@ body:
     id: version
     attributes:
       label: Meety version
-      description: Shown at the bottom of every Meety page, for example v0.4.0.
+      description: Shown at the bottom of every Meety page, for example v0.4.1.
     validations:
       required: true
   - type: input

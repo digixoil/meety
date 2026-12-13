@@ -131,7 +131,7 @@ All documents by reader and task: [doc/README.md](doc/README.md).
 
 ## Status
 
-Version 0.4.0 is the current release: meetings for small groups on one server
+Version 0.4.1 is the current release: meetings for small groups on one server
 (Docker Compose, or the Kubernetes example), planned meetings, and an
 optional integration API with which other applications start and plan meetings,
 ask whether one is running, and let people take part with a client of their own.

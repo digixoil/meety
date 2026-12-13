@@ -6,6 +6,14 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-13
+
+The screen stays on while a meeting runs.
+
+Upgrading: set `MEETY_VERSION=0.4.1` (Kubernetes: `newTag` in the overlay);
+also on Docker Hub as `docker.io/russlank/meety:0.4.1`. No new settings, and
+no other file changes. The integration API is unchanged.
+
 ### Added
 
 - The screen stays on while a meeting runs: no dimming, screen lock or screen
@@ -1131,7 +1139,8 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/russlank/meety/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/russlank/meety/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/russlank/meety/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/russlank/meety/compare/v0.3.0...v0.3.1
