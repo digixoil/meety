@@ -127,7 +127,7 @@
           "Meetings"
         ],
         "summary": "Start an ordinary meeting now",
-        "description": "Starts an ordinary meeting and returns its link, for example after a call is answered. The meeting exists from this answer; if nobody joins within the server's empty timeout (5 minutes in the Compose example) it ends. Send the link at once. A repeated request starts another meeting. The optional body says how the link opens (camera, microphone, joining without the pre-join screen); the options are signed into the link's launch parameter, so they cannot be added to other links, and expire after the server's LaunchMinutes (default 15): open the link at once.",
+        "description": "Starts an ordinary meeting and returns its link, for example after a call is answered. The meeting exists from this answer; if nobody joins within the server's empty timeout (5 minutes in the Compose example) it ends. Send the link at once. A repeated request starts another meeting. The optional body says how the link opens (camera, microphone, joining without the pre-join screen, closing after leaving); the options are signed into the link's launch parameter, so they cannot be added to other links, and expire after the server's LaunchMinutes (default 15): open the link at once.",
         "operationId": "StartMeeting",
         "requestBody": {
           "description": "Optional: how the link opens. Without a body (or with all false) the link is the plain meeting link.",
@@ -587,6 +587,13 @@
               "boolean"
             ],
             "description": "Join at once, without the pre-join screen; a visitor without a saved name gives it first."
+          },
+          "closeOnLeave": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "After leaving, the meeting's tab closes; where the browser keeps it, a page says it can be closed."
           }
         },
         "description": "Optional body of an instant-meeting request: how the link opens for everyone who\n    follows it. All default to false; without any of them the link is the plain meeting link."
@@ -666,6 +673,10 @@
           "joinDirectly": {
             "type": "boolean"
           },
+          "closeOnLeave": {
+            "type": "boolean",
+            "default": false
+          },
           "expiresAt": {
             "type": [
               "null",
@@ -674,7 +685,7 @@
             "format": "date-time"
           }
         },
-        "description": "How a meeting link opens for whoever follows it: camera and microphone switched on in\n    advance, and joining without the pre-join screen. Only an integration caller can ask for them.\n    `ExpiresAt`: until when the link applies them (later it opens as any other link)."
+        "description": "How a meeting link opens for whoever follows it: camera and microphone switched on in\n    advance, joining without the pre-join screen, and closing the page after leaving. Only an\n    integration caller can ask for them. `ExpiresAt`: until when the link applies them (later it\n    opens as any other link)."
       },
       "ProblemDetails": {
         "type": "object",

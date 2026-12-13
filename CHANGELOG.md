@@ -6,6 +6,15 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-13
+
+A meeting opened by another application can close its tab after leaving.
+
+Upgrading: set `MEETY_VERSION=0.4.2` (Kubernetes: `newTag` in the overlay);
+also on Docker Hub as `docker.io/russlank/meety:0.4.2`. No new settings, and
+no other file changes. The integration API gains one optional field; nothing
+that worked before changes.
+
 ### Added
 
 - Integration API: `closeOnLeave` in the optional body of an instant meeting.
@@ -1147,7 +1156,8 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/russlank/meety/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/russlank/meety/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/russlank/meety/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/russlank/meety/compare/v0.3.1...v0.3.2
