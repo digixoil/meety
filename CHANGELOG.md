@@ -6,6 +6,14 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-16
+
+"Try again" no longer forgets what a link asked for.
+
+Upgrading: set `MEETY_VERSION=0.4.3` (Kubernetes: `newTag` in the overlay);
+also on Docker Hub as `docker.io/russlank/meety:0.4.3`. No new settings, and
+no other file changes. The integration API is unchanged.
+
 ### Fixed
 
 - "Try again" on "Meeting not reachable right now" keeps what the link asked for, such as joining at
@@ -1161,7 +1169,8 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/russlank/meety/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/russlank/meety/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/russlank/meety/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/russlank/meety/compare/v0.3.2...v0.4.0
