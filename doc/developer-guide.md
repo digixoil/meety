@@ -65,6 +65,10 @@ Four ways to run it, from the lightest:
 
 ## 2. Required tools
 
+Linux and WSL 2 are the supported development environments: the pipelines
+run there, and the tests are checked there. Windows without WSL and macOS
+mostly work, with the notes below, but are not checked.
+
 ### Every environment
 
 | Tool | Version | Needed for |

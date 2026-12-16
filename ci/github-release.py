@@ -28,20 +28,22 @@ def version_key(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in version.split("-")[0].split("."))
 
 
-def on_docker_hub(image: str, version: str) -> bool:
-    """Whether Docker Hub serves this version (releases before 0.1.2 were never copied there)."""
+def docker_hub_digest(image: str, version: str) -> str | None:
+    """The digest of this version on Docker Hub; None if it is not there, as before 0.1.2."""
     url = f"https://hub.docker.com/v2/repositories/{image}/tags/{version}"
     request = urllib.request.Request(url, headers={"User-Agent": "meety-release-script"})
     try:
-        with urllib.request.urlopen(request, timeout=30):
-            return True
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)["digest"]
     except urllib.error.HTTPError as error:
         if error.code == 404:
-            return False
+            return None
         sys.exit(f"GET {url}: HTTP {error.code}")
 
 
-def notes_for(version: str, tag: str, text: str, repository: str, image: str | None) -> str:
+def notes_for(
+    version: str, tag: str, text: str, repository: str, image: str, digest: str | None
+) -> str:
     """The version's changelog section, with links that work outside the repository."""
     headings = list(HEADING.finditer(text))
     start = next((h for h in headings if h.group(1) == version), None)
@@ -63,8 +65,9 @@ def notes_for(version: str, tag: str, text: str, repository: str, image: str | N
     )
     compare = re.search(rf"^\[{re.escape(version)}\]: (\S+)$", text, re.MULTILINE)
     pull = (
-        f"Image: `docker pull {image}:{version}` ([Docker Hub](https://hub.docker.com/r/{image}/tags)). "
-        if image
+        f"Image: `docker pull {image}:{version}` ([Docker Hub](https://hub.docker.com/r/{image}/tags)), "
+        f"digest `{digest}`. "
+        if digest
         else ""
     )
     footer = [
@@ -125,7 +128,7 @@ def main() -> None:
             "tag_name": tag,
             "name": f"Meety {version}",
             "body": notes_for(
-                version, tag, text, repository, image if on_docker_hub(image, version) else None
+                version, tag, text, repository, image, docker_hub_digest(image, version)
             ),
             "prerelease": prerelease,
             "make_latest": "true" if version == newest else "false",
