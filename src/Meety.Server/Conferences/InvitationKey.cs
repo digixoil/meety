@@ -4,7 +4,8 @@ using Meety.Server.Media;
 namespace Meety.Server.Conferences;
 
 /// <summary>Conference invitation key: 16 cryptographically random bytes as unpadded base64url
-/// (22 characters). It is also the LiveKit room name. Clients never choose it.</summary>
+/// (22 characters). Whoever has it can join, so LiveKit sees only its hash (<see cref="RoomName"/>).
+/// Clients never choose it.</summary>
 public static class InvitationKey
 {
     public const int ByteLength = 16;

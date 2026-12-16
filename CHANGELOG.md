@@ -6,6 +6,11 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- "Try again" on "Meeting not reachable right now" keeps what the link asked for, such as joining at
+  once and closing the tab after leaving.
+
 ## [0.4.2] - 2026-12-13
 
 A meeting opened by another application can close its tab after leaving.

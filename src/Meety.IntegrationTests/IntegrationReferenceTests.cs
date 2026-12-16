@@ -204,7 +204,7 @@ public sealed partial class IntegrationReferenceTests
         JsonNode info = document["info"]!;
         info["version"] = VersionPlaceholder;
         info["description"] = info["description"]!.GetValue<string>().Replace(ComponentIdentity.Current.ToString(), IdentityPlaceholder, StringComparison.Ordinal);
-        string actual = document.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + "\n";
+        string actual = document.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping, NewLine = "\n" }) + "\n";
 
         string file = SnapshotPath();
         if (Environment.GetEnvironmentVariable("MEETY_UPDATE_SNAPSHOTS") == "1")

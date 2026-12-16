@@ -453,6 +453,9 @@ How it differs from Compose:
   value renames the Secret, which restarts the pods that use it. With a
   secrets tool instead (External Secrets, Sealed Secrets, SOPS) restart
   them yourself after a change.
+- Run one replica of the app for each LiveKit, and no other application on that
+  LiveKit: the limit of active meetings and the rate limits are counted in one
+  process, and every room of the LiveKit counts.
 - The cluster must provide a few things the overlay cannot: `hostPort`
   support, admission for it, NetworkPolicy, a visitor address that survives
   the ingress controller, and raised UDP buffers on the media node. The

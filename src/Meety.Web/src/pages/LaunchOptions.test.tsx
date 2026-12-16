@@ -67,6 +67,37 @@ describe('ConferencePage with launch options', () => {
     expect(screen.getByLabelText('Invitation link')).toHaveValue(url);
   });
 
+  it.each(['the lookup', 'the name'])(
+    'keeps the options when %s fails first: trying again joins at once',
+    async (failing) => {
+      window.history.replaceState(null, '', `/conference/${key}?launch=${token}`);
+      let failed = false;
+      const failsOnce = (what: string, answer: () => Response) => () => {
+        if (what !== failing || failed) return answer();
+        failed = true;
+        return problem(503, 'urn:meety:server-busy', 'Busy.');
+      };
+      const { calls } = mockApi({
+        'GET /api/identity': failsOnce('the name', () => json({ displayName: 'Alice' })),
+        [`GET ${lookupPath}`]: failsOnce('the lookup', () =>
+          json({ key, url, launch: { camera: false, microphone: true, joinDirectly: true } }),
+        ),
+        [`POST /api/conferences/${key}/join`]: joinInfo,
+      });
+      const createSession = vi.fn(() => new FakeSession());
+      render(<ConferencePage conferenceKey={key} createSession={createSession} />);
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+      expect(await screen.findByRole('toolbar', { name: 'Meeting controls' })).toBeInTheDocument();
+      expect(createSession).toHaveBeenCalledWith(expect.anything(), {
+        camera: false,
+        microphone: true,
+      });
+      expect(calls.filter((call) => call.path.endsWith('/join'))).toHaveLength(1);
+    },
+  );
+
   it('ignores a launch value the server does not confirm: plain page, devices off', async () => {
     const { joins } = openLink(null);
 

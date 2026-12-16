@@ -48,7 +48,7 @@ export function ConferencePage({
   conferenceKey: string;
   createSession?: SessionFactory;
 }) {
-  const { state: identity, setDisplayName } = useIdentity();
+  const { state: identity, setDisplayName, reload: reloadIdentity } = useIdentity();
   const [lookup, setLookup] = useState<Lookup>({ status: 'loading' });
   const [editingName, setEditingName] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -85,6 +85,14 @@ export function ConferencePage({
   // Asking the server again (a scheduled meeting's boundary passed, or its room closed).
   const [lookupRound, setLookupRound] = useState(0);
   const recheck = useCallback(() => setLookupRound((round) => round + 1), []);
+  // Asks again for what failed, within the page: a reload would lose the link's launch options.
+  const retry = () => {
+    if (identity.status === 'error') reloadIdentity();
+    if (lookup.status === 'unavailable') {
+      setLookup({ status: 'loading' });
+      recheck();
+    }
+  };
   // When the shown schedule arrived, to tell after a suspension whether a check fell due.
   const receivedAt = useRef(0);
 
@@ -221,6 +229,7 @@ export function ConferencePage({
     return (
       <NotReachable
         message={lookup.status === 'unavailable' ? lookup.message : 'The server cannot be reached.'}
+        onRetry={retry}
       />
     );
   }

@@ -8,8 +8,8 @@ import { useTimeZone } from '../timeZone';
 // What the conference page shows in each state. No state of its own beyond the visitor's time
 // zone: the page (ConferencePage) decides which part to show.
 
-/** The meeting could not be checked (server or network); reloading asks again. */
-export function NotReachable({ message }: { message: string }) {
+/** The meeting could not be checked (server or network). */
+export function NotReachable({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <section className="stack" aria-labelledby="temporary-title">
       <div id="temporary-title">
@@ -17,7 +17,7 @@ export function NotReachable({ message }: { message: string }) {
       </div>
       <p role="alert">{message}</p>
       <div className="actions">
-        <button type="button" onClick={() => window.location.reload()}>
+        <button type="button" onClick={onRetry}>
           Try again
         </button>
         <a href="/">Back to start</a>
