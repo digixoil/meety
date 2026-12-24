@@ -30,6 +30,13 @@ All notable changes are recorded here. The format follows
   most 15 minutes, only for this occurrence), media credentials, or both.
   `DELETE /integration/v1/meetings/{id}/connections/{connection}` disconnects
   one. An open meeting's answer carries a common `link`.
+- Meety's page at `/join` enters with such a link: the devices it asks for,
+  at once or after the pre-join screen, sound off until turned on, and
+  closing the tab or returning to the application on leaving. A removed
+  person is not offered to rejoin.
+- The integration guide starts with five minutes of curl, follows the life
+  of a meeting and ends with a checklist; `doc/api/meeting-states.json`
+  says what each request answers in each state, checked against the server.
 - Signed notifications (`connection.joined`, `connection.left`,
   `meeting.ended`) to an application's address, built from LiveKit's webhooks
   (`MEETY_INTEGRATION_NOTIFICATION_URL`, `_SECRET`, `_KEY_ID`; needs
@@ -46,7 +53,9 @@ All notable changes are recorded here. The format follows
 
 - The status by meeting key (`GET /integration/v1/meetings/{key}`) and
   `POST /integration/v1/meetings/{key}/media-credentials` (credentials are now
-  an admission's delivery).
+  an admission's delivery). Launch links are gone with the instant meetings,
+  and so are `launch` in the scheduled meeting's answer and
+  `MEETY_INTEGRATION_LAUNCH_MINUTES`.
 
 ## [0.4.3] - 2026-12-16
 
@@ -108,13 +117,13 @@ no other file changes.
 ### Added
 
 - Integration API: `POST /integration/v1/meetings/{key}/media-credentials` gives
-  [what a client of your own needs](doc/integration-api.md#media-credentials)
+  [what a client of your own needs](doc/integration-api.md#admissions)
   to take part in a running meeting with one of LiveKit's SDKs, without Meety's
   page. No new settings. An [example](doc/api/example-media-client.py) shows it.
 
 ### Changed
 
-- The [compatibility promise](doc/integration-api.md#compatibility) of the
+- The [compatibility promise](doc/integration-api.md#what-may-change) of the
   integration API, made in 0.3.2, is on hold and begins with Meety 1.0.0. Until
   then a release may change the API incompatibly and says so here. This release
   does not: what 0.3.2 offers works as before.
@@ -187,10 +196,10 @@ such a network change it to `http://${COMPOSE_PROJECT_NAME}-app:8080`.
 
 - Integration API: `GET /integration/v1/meetings/{key}` says
   [whether a meeting is running](doc/integration-api.md#meeting-status).
-- The integration API has a [compatibility promise](doc/integration-api.md#compatibility):
+- The integration API has a [compatibility promise](doc/integration-api.md#what-may-change):
   what may change within `/integration/v1`, and how long an old version stays.
 - The description of the integration API names the problem types of every answer,
-  and the guide shows [how the API is used](doc/integration-api.md#how-it-is-used).
+  and the guide shows [how the API is used](doc/integration-api.md#the-life-of-a-meeting).
 
 ### Fixed
 

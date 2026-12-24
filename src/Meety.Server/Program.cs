@@ -64,7 +64,6 @@ builder.Services.AddSingleton(_ => new StatusAdmission());
 builder.Services.AddSingleton<TestMeeting>();
 builder.Services.AddSingleton<ScheduledMeetings>();
 builder.Services.AddTransient<ParticipantAdmission>(); // like the room client it asks
-builder.Services.AddSingleton<LaunchLinks>();
 builder.Services.AddSingleton<IntegrationKeys>();
 builder.Services.AddSingleton<MeetingNames>();
 builder.Services.AddSingleton<MeetingSeal>();

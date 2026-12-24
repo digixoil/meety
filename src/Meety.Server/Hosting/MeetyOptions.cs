@@ -96,10 +96,6 @@ public sealed class IntegrationOptions
     /// LiveKit secret.</summary>
     public IList<string> RoomSecrets { get; } = [];
 
-    /// <summary>How long an instant meeting's launch options (devices on, join at once) apply after
-    /// the link is made; later the link opens the ordinary pre-join screen.</summary>
-    public int LaunchMinutes { get; set; } = 15;
-
     /// <summary>A key travels in the Authorization header: visible ASCII only, no spaces.</summary>
     public static bool IsKeyText(string key) => key.All(c => c is > ' ' and <= '~');
 

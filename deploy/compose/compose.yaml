@@ -61,7 +61,6 @@ services:
       Meety__Integration__MaxConnections: ${MEETY_INTEGRATION_MAX_CONNECTIONS:-0}
       Meety__Integration__MaxConnectionsPerParticipant: ${MEETY_INTEGRATION_MAX_CONNECTIONS_PER_PARTICIPANT:-4}
       Meety__Integration__ReferencePage: ${MEETY_INTEGRATION_REFERENCE_PAGE:-false}
-      Meety__Integration__LaunchMinutes: ${MEETY_INTEGRATION_LAUNCH_MINUTES:-15}
       # Telemetry export (OpenTelemetry, OTLP): off while the endpoint is empty.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${MEETY_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_PROTOCOL: ${MEETY_OTLP_PROTOCOL:-grpc}

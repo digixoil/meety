@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { fetchComponentIdentity, formatVersion, type ComponentIdentity } from './componentIdentity';
 import { useRoute } from './navigation';
+import { AdmissionPage } from './pages/AdmissionPage';
 import { ConferencePage } from './pages/ConferencePage';
 import { FeedbackPage } from './pages/FeedbackPage';
 import { HomePage } from './pages/HomePage';
@@ -33,6 +34,7 @@ export function App() {
         {route.name === 'conference' && (
           <ConferencePage key={route.key} conferenceKey={route.key} />
         )}
+        {route.name === 'admission' && <AdmissionPage />}
         {route.name === 'privacy' && <PrivacyPage />}
         {route.name === 'feedback' && (
           <FeedbackPage version={identity ? formatVersion(identity) : null} />

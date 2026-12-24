@@ -4,9 +4,8 @@ namespace Meety.Server.Conferences;
 // (IntegrationEndpoints). Their JSON names are part of both published contracts.
 
 /// <summary>A meeting's link. <c>TestMeeting</c>: the operator's test meeting, whose link keeps working.
-/// <c>Schedule</c>: only for scheduled meetings. <c>Launch</c>: only when the link carries signed
-/// launch options (see <see cref="LaunchLinks"/>).</summary>
-public sealed record ConferenceResponse(string Key, string Url, bool TestMeeting = false, ScheduleInfo? Schedule = null, LaunchOptions? Launch = null);
+/// <c>Schedule</c>: only for scheduled meetings.</summary>
+public sealed record ConferenceResponse(string Key, string Url, bool TestMeeting = false, ScheduleInfo? Schedule = null);
 
 /// <summary>A scheduled meeting's planned times and where it stands now (server time;
 /// <c>State</c> is one of <see cref="ScheduleStates"/>).</summary>

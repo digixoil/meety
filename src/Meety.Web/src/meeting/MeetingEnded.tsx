@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { PageHeading } from '../components/PageHeading';
+import type { LeaveAction } from '../api';
 import type { EndReason } from './session';
 
 const endMessages: Record<EndReason, string> = {
@@ -14,28 +15,63 @@ const endMessages: Record<EndReason, string> = {
   failed: 'Joining the meeting failed. The meeting may be full; try again in a moment.',
 };
 
-/** After the meeting: why it is over, and the way back in (or out). With `closeOnLeave`, leaving
- * closes the page; the session has already released camera, microphone and connection. Browsers
- * close only pages opened by a script or with one history entry: otherwise this page stays, says
- * it can be closed, and still offers rejoining. */
+/** How long a page that could not close itself waits before it returns instead. */
+const closeOrReturnMilliseconds = 300;
+
+/** After the meeting: why it is over, and the way back in (or out). An application may ask that
+ * leaving closes the page, returns to it, or tries to close and else returns; the session has
+ * already released camera, microphone and connection. Browsers close only pages opened by a script
+ * or with one history entry: otherwise this page stays, says it can be closed, and still offers
+ * rejoining. */
 export function MeetingEnded({
   reason,
   onRejoin,
   onGone,
-  closeOnLeave = false,
+  onLeave = 'stay',
+  returnUrl = null,
+  rejoinAfterRemoval = true,
 }: {
   reason: EndReason;
   /** Back to the pre-join screen. */
   onRejoin: () => void;
   /** The meeting no longer exists. */
   onGone: () => void;
-  /** Opened by an application: leaving closes the page. */
-  closeOnLeave?: boolean;
+  /** Opened by an application: what leaving does. */
+  onLeave?: LeaveAction;
+  returnUrl?: string | null;
+  /** False: no way back in after being removed. */
+  rejoinAfterRemoval?: boolean;
 }) {
-  const closing = closeOnLeave && reason === 'left';
+  const action = reason === 'left' ? onLeave : 'stay';
+  const closing = action === 'close' || (action === 'closeOrReturn' && returnUrl === null);
+  const returning = returnUrl !== null && (action === 'return' || action === 'closeOrReturn');
   useEffect(() => {
-    if (closing) window.close();
-  }, [closing]);
+    if (action === 'close' || action === 'closeOrReturn') window.close();
+    if (!returning || returnUrl === null) return;
+    if (action === 'return') {
+      window.location.assign(returnUrl);
+      return;
+    }
+    // Still here: the browser kept the page open.
+    const timer = window.setTimeout(
+      () => window.location.assign(returnUrl),
+      closeOrReturnMilliseconds,
+    );
+    return () => window.clearTimeout(timer);
+  }, [action, returning, returnUrl]);
+
+  if (returning && returnUrl !== null) {
+    return (
+      <section className="stack" aria-labelledby="ended-title">
+        <div id="ended-title">
+          <PageHeading>You left the meeting</PageHeading>
+        </div>
+        <p>
+          <a href={returnUrl}>Back to the application</a>
+        </p>
+      </section>
+    );
+  }
 
   if (closing) {
     return (
@@ -53,6 +89,7 @@ export function MeetingEnded({
     );
   }
 
+  const removedForGood = reason === 'removed' && !rejoinAfterRemoval;
   return (
     <section className="stack" aria-labelledby="ended-title">
       <div id="ended-title">
@@ -62,7 +99,7 @@ export function MeetingEnded({
       </div>
       <p role={reason === 'left' ? undefined : 'alert'}>{endMessages[reason]}</p>
       <div className="actions">
-        {reason === 'ended' ? (
+        {reason === 'ended' || removedForGood ? (
           <button type="button" onClick={onGone}>
             OK
           </button>

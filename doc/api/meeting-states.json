@@ -1,0 +1,35 @@
+{
+  "about": "What each request of the integration API answers, by the state of the meeting it names, and the state afterwards. absent: no such meeting runs (it ended or never existed; nothing of it remains). running: it exists. running with policies unknown: it exists, but Meety cannot read its settings (after the operator replaced its secrets). Any request may also answer 503 (not known: ask again later). A full meeting or a participant with the most connections answers an admission with 409 conference-full or participant-limit. Checked against the server by its tests.",
+  "states": [
+    { "state": "absent", "policies": null },
+    { "state": "running", "policies": "known" },
+    { "state": "running", "policies": "unknown" }
+  ],
+  "requests": [
+    { "request": "create", "method": "POST /integration/v1/meetings", "about": "with a reference" },
+    { "request": "createOther", "method": "POST /integration/v1/meetings", "about": "the reference of a running meeting with other settings" },
+    { "request": "status", "method": "GET /integration/v1/meetings/{id}" },
+    { "request": "admit", "method": "POST /integration/v1/meetings/{id}/admissions" },
+    { "request": "removeConnection", "method": "DELETE /integration/v1/meetings/{id}/connections/{connection}" },
+    { "request": "end", "method": "DELETE /integration/v1/meetings/{id}" }
+  ],
+  "answers": [
+    { "state": "absent", "policies": null, "request": "create", "status": 201, "type": null, "then": "running" },
+    { "state": "absent", "policies": null, "request": "status", "status": 200, "type": null, "then": "absent" },
+    { "state": "absent", "policies": null, "request": "admit", "status": 404, "type": "urn:meety:conference-not-found", "then": "absent" },
+    { "state": "absent", "policies": null, "request": "removeConnection", "status": 204, "type": null, "then": "absent" },
+    { "state": "absent", "policies": null, "request": "end", "status": 204, "type": null, "then": "absent" },
+    { "state": "running", "policies": "known", "request": "create", "status": 200, "type": null, "then": "running" },
+    { "state": "running", "policies": "known", "request": "createOther", "status": 409, "type": "urn:meety:reference-conflict", "then": "running" },
+    { "state": "running", "policies": "known", "request": "status", "status": 200, "type": null, "then": "running" },
+    { "state": "running", "policies": "known", "request": "admit", "status": 200, "type": null, "then": "running" },
+    { "state": "running", "policies": "known", "request": "removeConnection", "status": 204, "type": null, "then": "running" },
+    { "state": "running", "policies": "known", "request": "end", "status": 204, "type": null, "then": "absent" },
+    { "state": "running", "policies": "unknown", "request": "create", "status": 409, "type": "urn:meety:reference-conflict", "then": "running" },
+    { "state": "running", "policies": "unknown", "request": "createOther", "status": 409, "type": "urn:meety:reference-conflict", "then": "running" },
+    { "state": "running", "policies": "unknown", "request": "status", "status": 200, "type": null, "then": "running" },
+    { "state": "running", "policies": "unknown", "request": "admit", "status": 409, "type": "urn:meety:policies-unknown", "then": "running" },
+    { "state": "running", "policies": "unknown", "request": "removeConnection", "status": 204, "type": null, "then": "running" },
+    { "state": "running", "policies": "unknown", "request": "end", "status": 204, "type": null, "then": "absent" }
+  ]
+}

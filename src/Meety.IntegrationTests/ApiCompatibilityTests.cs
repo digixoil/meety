@@ -21,6 +21,7 @@ public sealed class ApiCompatibilityTests
     /// as the comparison words them. Empty again after each release.</summary>
     private static readonly string[] Announced =
     [
+        "POST /integration/v1/scheduled-meetings 201.launch: removed",
         "POST /integration/v1/meetings: operationId changed (generated clients use it as a name)",
         "POST /integration/v1/meetings body.camera: removed",
         "POST /integration/v1/meetings body.microphone: removed",

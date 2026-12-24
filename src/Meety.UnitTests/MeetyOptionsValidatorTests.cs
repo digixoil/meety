@@ -442,16 +442,6 @@ public sealed class MeetyOptionsValidatorTests
         Assert.True(Validate(options).Failed);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1441)]
-    public void Validate_LaunchMinutesOutOfRange_Fails(int minutes)
-    {
-        MeetyOptions options = Valid();
-        options.Integration.LaunchMinutes = minutes;
-        Assert.True(Validate(options).Failed);
-    }
-
     [Fact]
     public void Validate_LongestApiKey_IsValid()
     {

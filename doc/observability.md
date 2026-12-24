@@ -628,8 +628,8 @@ Each origin of telemetry has its own boundary:
 | LiveKit's metrics | per-node aggregates | — |
 | Resource attributes | service name, version, instance (host or container name), environment | — |
 
-The app's telemetry never carries invitation keys, scheduled links, room names, join or
-launch tokens, API keys, display names, participant ids, cookies, query
+The app's telemetry never carries invitation keys, scheduled links, room names, join
+tokens, admission links, references, API keys, display names, participant ids, cookies, query
 strings, paths of unknown routes, visitor addresses, user agents, device
 labels or error messages:
 

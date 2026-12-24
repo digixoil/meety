@@ -64,12 +64,9 @@ public static class ConferenceEndpoints
     }
 
     internal static async Task<Results<Ok<ConferenceResponse>, ProblemHttpResult>> GetAsync(
-        string key, string? launch, HttpContext context, ILiveKitRooms rooms, TestMeeting testMeeting, ScheduledMeetings scheduled, LaunchLinks launchLinks,
+        string key, HttpContext context, ILiveKitRooms rooms, TestMeeting testMeeting, ScheduledMeetings scheduled,
         TimeProvider time, IOptions<MeetyOptions> options, CancellationToken cancellationToken)
     {
-        // The answer's url is always the plain link (what visitors copy and pass on); genuine launch
-        // options come back separately, an invalid launch value is ignored.
-        LaunchOptions? launchOptions = launchLinks.TryRead(key, launch);
         if (!InvitationKey.IsCanonical(key))
         {
             if (!scheduled.TryVerify(key, out ScheduledMeeting meeting))
@@ -84,7 +81,7 @@ public static class ConferenceEndpoints
             {
                 bool running = await rooms.RoomExistsAsync(meeting.RoomName, cancellationToken).ConfigureAwait(false);
                 return TypedResults.Ok(new ConferenceResponse(
-                    key, ConferenceOperations.InvitationUrl(options.Value, key), Schedule: ScheduleInfo.For(meeting, time.GetUtcNow(), running), Launch: launchOptions));
+                    key, ConferenceOperations.InvitationUrl(options.Value, key), Schedule: ScheduleInfo.For(meeting, time.GetUtcNow(), running)));
             }
             catch (LiveKitUnavailableException)
             {
@@ -97,7 +94,7 @@ public static class ConferenceEndpoints
         if (testMeeting.Is(key))
         {
             RequestOutcome.SetMeetingKind(context, MeetingKind.Test);
-            return TypedResults.Ok(new ConferenceResponse(key, ConferenceOperations.InvitationUrl(options.Value, key), TestMeeting: true, Launch: launchOptions));
+            return TypedResults.Ok(new ConferenceResponse(key, ConferenceOperations.InvitationUrl(options.Value, key), TestMeeting: true));
         }
 
         RequestOutcome.SetMeetingKind(context, MeetingKind.Instant);
@@ -105,7 +102,7 @@ public static class ConferenceEndpoints
         try
         {
             return await rooms.RoomExistsAsync(RoomName.For(key), cancellationToken).ConfigureAwait(false)
-                ? TypedResults.Ok(new ConferenceResponse(key, ConferenceOperations.InvitationUrl(options.Value, key), Launch: launchOptions))
+                ? TypedResults.Ok(new ConferenceResponse(key, ConferenceOperations.InvitationUrl(options.Value, key)))
                 : ConferenceProblems.NotFound();
         }
         catch (LiveKitUnavailableException)

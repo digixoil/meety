@@ -40,7 +40,8 @@ export function MeetingControls({
   /** A device can be started now (connected, no device operation in flight). */
   canStart: boolean;
   mutedHint: boolean;
-  inviteUrl: string;
+  /** Null: no link to pass on (a personal admission). */
+  inviteUrl: string | null;
   fullView: boolean;
   onFullViewChange: (on: boolean) => void;
   floating: FloatingView;
@@ -56,6 +57,7 @@ export function MeetingControls({
   const floatingOpen = floating.phase === 'open';
 
   async function copyLink() {
+    if (inviteUrl === null) return;
     try {
       await navigator.clipboard.writeText(inviteUrl);
       setCopied(true);
@@ -111,15 +113,17 @@ export function MeetingControls({
           if (on) unlockSounds();
         }}
       />
-      <button
-        type="button"
-        className="icon-button"
-        aria-label={copied ? 'Link copied' : 'Copy link'}
-        title={copied ? 'Link copied' : 'Copy link'}
-        onClick={() => void copyLink()}
-      >
-        {copied ? <CheckIcon /> : <LinkIcon />}
-      </button>
+      {inviteUrl !== null && (
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={copied ? 'Link copied' : 'Copy link'}
+          title={copied ? 'Link copied' : 'Copy link'}
+          onClick={() => void copyLink()}
+        >
+          {copied ? <CheckIcon /> : <LinkIcon />}
+        </button>
+      )}
       <button
         type="button"
         className={fullView ? 'icon-button toggle on' : 'icon-button'}

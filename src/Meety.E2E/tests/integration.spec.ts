@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type APIRequestContext } from '@playwright/test';
+import { enterMeeting, expectRemoteAudio, expectVideoPlaying, newVisitor, setName } from './helpers';
 
 // ci/e2e.sh sets an integration key and turns the reference page on for the run.
 const apiKey = process.env.MEETY_E2E_INTEGRATION_KEY ?? '';
@@ -66,4 +67,65 @@ test('Integration API: the status follows a meeting from its creation to its end
   expect((await request.post('/integration/v1/meetings', { headers, data: { reference, startTimeoutSeconds: 10 } })).status()).toBe(200);
   await expect.poll(async () => (await ask()).state, { intervals: [1_000], timeout: 40_000 }).toBe('absent');
   expect((await request.delete(`/integration/v1/meetings/${reference}?occurrence=${occurrence}`, { headers })).status()).toBe(204);
+});
+
+/** Creates an open meeting and returns its id and common link. */
+async function createMeeting(request: APIRequestContext) {
+  const created = await request.post('/integration/v1/meetings', { headers: { Authorization: `Bearer ${apiKey}` }, data: {} });
+  expect(created.status()).toBe(201);
+  return (await created.json()) as { id: string; link: string };
+}
+
+async function admit(request: APIRequestContext, id: string, data: Record<string, unknown>) {
+  const admitted = await request.post(`/integration/v1/meetings/${id}/admissions`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+    data,
+  });
+  expect(admitted.status()).toBe(200);
+  return ((await admitted.json()) as { link: string }).link;
+}
+
+test('Admission links: a personal link joins at once with its devices, the common link after a name, and they see and hear each other', async ({ browser, request }) => {
+  test.skip(!apiKey, 'needs the integration key of ci/e2e.sh');
+  const { id, link } = await createMeeting(request);
+  const personal = await admit(request, id, { displayName: 'Alice', camera: true, microphone: true, joinDirectly: true });
+
+  const alice = await newVisitor(browser);
+  await alice.page.goto(personal);
+  await expect(alice.page.getByRole('button', { name: 'Microphone: on' })).toBeEnabled();
+  await expect(alice.page.getByRole('button', { name: 'Copy link' })).toHaveCount(0);
+
+  const bob = await newVisitor(browser);
+  await bob.page.goto(link);
+  await setName(bob.page, 'Bob');
+  await enterMeeting(bob.page);
+
+  await expectVideoPlaying(bob.page, 'Alice');
+  await expectRemoteAudio(bob.page);
+  await bob.page.getByRole('button', { name: 'Microphone: off' }).click();
+  await expectRemoteAudio(alice.page);
+  await alice.context.close();
+  await bob.context.close();
+});
+
+test('Admission links: forged and expired links are refused, leaving can close the page', async ({ browser, request }) => {
+  test.skip(!apiKey, 'needs the integration key of ci/e2e.sh');
+  const { id } = await createMeeting(request);
+  const { context, page } = await newVisitor(browser);
+
+  const closing = await admit(request, id, { displayName: 'Carol', joinDirectly: true, onLeave: 'close' });
+  await page.goto(`${closing.slice(0, -4)}AAAA`);
+  await expect(page.getByRole('heading', { name: 'This link is not valid.' })).toBeVisible();
+
+  const expiring = await admit(request, id, { displayName: 'Carol', expiresInSeconds: 1 });
+  await page.waitForTimeout(2_000);
+  await page.goto(expiring);
+  await expect(page.getByRole('heading', { name: 'This link has expired.' })).toBeVisible();
+
+  // Opened by a script, as an application does: the browser lets the page close itself.
+  const [opened] = await Promise.all([context.waitForEvent('page'), page.evaluate((url) => window.open(url), closing)]);
+  await expect(opened.getByRole('button', { name: 'Leave' })).toBeEnabled();
+  await opened.getByRole('button', { name: 'Leave' }).click();
+  await opened.waitForEvent('close');
+  await context.close();
 });

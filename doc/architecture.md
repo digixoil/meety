@@ -58,7 +58,7 @@ joined) and `departure_timeout` (after the last participant left);
 | `/api/features` | `GET` what the home page must show (`creationCodeRequired`, `schedulingAvailable`) |
 | `/api/scheduled-meetings` | `POST` plan (`{"startsAt", "endsAt", "opensAt"?, "creationCode"?}`, same code rule as starting) → 201 with a signed scheduled link; nothing created or stored. 404 without a signing secret |
 | `/api/conferences` | `POST` create (name required; `{"creationCode": "..."}` when a code is configured) → 201 with key and invitation URL |
-| `/api/conferences/{key}` | `GET` exists → 200, unknown or ended → 404. A scheduled link (82 characters) → 200 with its `schedule` (times, server `now`, state, running) whenever the link is genuine. `?launch=` (from an instant meeting's link): `launch` with the options when the server signed them for this key (Data Protection, purpose bound to the key), otherwise null; `url` is always the plain link |
+| `/api/conferences/{key}` | `GET` exists → 200, unknown or ended → 404. A scheduled link (82 characters) → 200 with its `schedule` (times, server `now`, state, running) whenever the link is genuine. `url` is always the plain link |
 | `/api/conferences/{key}/join` | `POST` (name required) → LiveKit URL, join token, participant id; 409 when the meeting is full. A scheduled link may start its meeting within its period; outside it 409 `meeting-not-open` or `meeting-ended` with the schedule |
 | `/api/admissions/join` | `POST` with an integration admission link's fragment → LiveKit URL, join token, connection identity, name and how to enter (devices, `joinDirectly`, `onLeave`, `returnUrl`). The common link of an open meeting needs the visitor's name. 400 `admission-invalid`, 410 `admission-expired` or `meeting-ended` (another occurrence), 409 when full or `policies-unknown`. Tokens have the same grants as every other join |
 | `/integration/v1/scheduled-meetings`, `/integration/v1/meetings`, `/integration/v1/meetings/{id}` | Optional API for other applications, each with its own id and keys ([integration-api.md](integration-api.md)); without an integration every `/integration` path answers ProblemDetails 404. Integration meetings are LiveKit rooms named `i_` + an HMAC of the integration and its reference; their settings travel sealed (Data Protection) in the room's metadata, so Meety stores nothing. While the API is on, a sweep at start and every minute deletes `i_` rooms past their `endsBy` (unreadable ones at creation plus the server's maximum) |
@@ -171,8 +171,9 @@ Meety's metrics and spans; [observability.md](observability.md)),
 the bound on conference requests in progress),
 `Identity/` (display-name rules, protected cookie, endpoints),
 `Conferences/` (invitation keys, room names, the test meeting, scheduled
-links, launch options, the room creation coordinator, endpoints) and `Media/`
-(the LiveKit boundary: room client and token issuer). Endpoints only translate
+links, the room creation coordinator, endpoints), `Integrations/` (meetings
+by reference, sealed metadata, admissions, the sweep, notifications) and
+`Media/` (the LiveKit boundary: room client and token issuer). Endpoints only translate
 between HTTP and these parts; room creation for every path goes through the
 coordinator.
 

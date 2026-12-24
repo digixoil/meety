@@ -21,29 +21,12 @@ export interface ConferenceInfo {
   testMeeting?: boolean;
   /** Only for scheduled meetings. */
   schedule?: ScheduleInfo | null;
-  /** Only when the page passed a launch value the server signed for this meeting. */
-  launch?: LaunchOptions | null;
 }
 
-/** How a link made by the integration API opens: devices switched on, joining at once, closing
- * the page after leaving. */
-export interface LaunchOptions {
-  camera: boolean;
-  microphone: boolean;
-  joinDirectly: boolean;
-  /** Absent from servers before it existed. */
-  closeOnLeave?: boolean;
-}
+/** What the page does after the person leaves an integration meeting. */
+export type LeaveAction = 'stay' | 'close' | 'return' | 'closeOrReturn';
 
-function isLaunch(value: unknown): value is LaunchOptions {
-  return (
-    isObject(value) &&
-    typeof value.camera === 'boolean' &&
-    typeof value.microphone === 'boolean' &&
-    typeof value.joinDirectly === 'boolean' &&
-    (value.closeOnLeave === undefined || typeof value.closeOnLeave === 'boolean')
-  );
-}
+const leaveActions: readonly string[] = ['stay', 'close', 'return', 'closeOrReturn'];
 
 export interface FeaturesInfo {
   creationCodeRequired: boolean;
@@ -68,6 +51,19 @@ export interface JoinInfo {
   diagnostics?: string | null;
 }
 
+/** Entering an integration meeting with an admission link: the join, and how the application
+ * asked the page to enter and leave. */
+export interface AdmissionJoinInfo extends JoinInfo {
+  camera: boolean;
+  microphone: boolean;
+  /** False: the others are not heard until the person turns sound on. */
+  sound: boolean;
+  joinDirectly: boolean;
+  onLeave: LeaveAction;
+  /** With return or closeOrReturn: where to go (the server checked it against the integration's origins). */
+  returnUrl?: string | null;
+}
+
 export const ProblemTypes = {
   displayNameRequired: 'urn:meety:display-name-required',
   conferenceNotFound: 'urn:meety:conference-not-found',
@@ -81,6 +77,9 @@ export const ProblemTypes = {
   meetingNotOpen: 'urn:meety:meeting-not-open',
   meetingEnded: 'urn:meety:meeting-ended',
   invalidSchedule: 'urn:meety:invalid-schedule',
+  admissionInvalid: 'urn:meety:admission-invalid',
+  admissionExpired: 'urn:meety:admission-expired',
+  policiesUnknown: 'urn:meety:policies-unknown',
 } as const;
 
 export class ApiError extends Error {
@@ -148,13 +147,12 @@ export function isSchedule(value: unknown): value is ScheduleInfo {
 
 function isConference(value: unknown): value is ConferenceInfo {
   if (!hasStrings(value, 'key', 'url')) return false;
-  const { testMeeting, schedule, launch } = value as Record<string, unknown>;
+  const { testMeeting, schedule } = value as Record<string, unknown>;
   return (
     value.key !== '' &&
     value.url !== '' &&
     (testMeeting === undefined || typeof testMeeting === 'boolean') &&
-    (schedule === undefined || schedule === null || isSchedule(schedule)) &&
-    (launch === undefined || launch === null || isLaunch(launch))
+    (schedule === undefined || schedule === null || isSchedule(schedule))
   );
 }
 
@@ -167,6 +165,23 @@ function isJoin(value: unknown): value is JoinInfo {
     )
   );
 }
+/** A return address is used only with an action that returns, and only as http(s). */
+function isAdmissionJoin(value: unknown): value is AdmissionJoinInfo {
+  if (!isJoin(value)) return false;
+  const fields = value as unknown as Record<string, unknown>;
+  const returnUrl = fields.returnUrl;
+  return (
+    ['camera', 'microphone', 'sound', 'joinDirectly'].every(
+      (name) => typeof fields[name] === 'boolean',
+    ) &&
+    typeof fields.onLeave === 'string' &&
+    leaveActions.includes(fields.onLeave) &&
+    (returnUrl === undefined ||
+      returnUrl === null ||
+      (typeof returnUrl === 'string' && /^https?:\/\//u.test(returnUrl)))
+  );
+}
+
 function isIdentity(value: unknown): value is { displayName: string | null } {
   return isObject(value) && (value.displayName === null || typeof value.displayName === 'string');
 }
@@ -289,20 +304,15 @@ export const api = {
       isConference,
       creationCode === undefined ? undefined : { creationCode },
     ),
-  /** `launch`: the link's launch value, checked by the server for this meeting. */
-  getConference: (key: string, launch?: string | null, signal?: AbortSignal) =>
-    request(
-      'GET',
-      `/api/conferences/${encodeURIComponent(key)}` +
-        (launch ? `?launch=${encodeURIComponent(launch)}` : ''),
-      isConference,
-      undefined,
-      signal,
-    ),
+  getConference: (key: string, signal?: AbortSignal) =>
+    request('GET', `/api/conferences/${encodeURIComponent(key)}`, isConference, undefined, signal),
   joinConference: (key: string) =>
     request('POST', `/api/conferences/${encodeURIComponent(key)}/join`, isJoin),
   planMeeting: (plan: PlanRequest) =>
     request('POST', '/api/scheduled-meetings', isConference, plan),
+  /** `admission`: the link's fragment. It travels in the body only, never in an address. */
+  joinAdmission: (admission: string) =>
+    request('POST', '/api/admissions/join', isAdmissionJoin, { admission }),
 };
 
 /** Turns an error into a sentence for the user; never shows raw server internals. */

@@ -144,10 +144,6 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
             failures.Add("Meety:Observability:Profile must be Standard or Diagnostic.");
         }
 
-        if (options.Integration.LaunchMinutes is < 1 or > 1440)
-        {
-            failures.Add("Meety:Integration:LaunchMinutes must be between 1 and 1440.");
-        }
 
         string liveKitSecret = options.LiveKit.ApiSecret ?? string.Empty;
         ValidateIntegrations(options, signingSecret, liveKitSecret, failures);

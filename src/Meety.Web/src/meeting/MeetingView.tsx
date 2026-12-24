@@ -17,6 +17,7 @@ import { MeetingControls } from './MeetingControls';
 import { MeetingEnded } from './MeetingEnded';
 import { Tile } from './MeetingParts';
 import { meetingEvents } from './meetingEvents';
+import type { LeaveAction } from '../api';
 import type { MeetingSession, MeetingSnapshot } from './session';
 import { playCue } from './sounds';
 import { useAutoHide } from './useAutoHide';
@@ -31,19 +32,25 @@ import { useFloatingView } from './floating/useFloatingView';
 
 interface MeetingViewProps {
   session: MeetingSession;
-  inviteUrl: string;
+  /** Null: no link to pass on (a personal admission). */
+  inviteUrl: string | null;
   /** The server's test meeting (fixed link): marked in a corner as a reminder. */
   testMeeting?: boolean;
   /** Back to the pre-join screen (rejoin gets a new token; devices start off again). */
   onRejoin: () => void;
   /** The microphone was switched on before joining: no "muted" hint when entering. */
   microphoneOnJoin?: boolean;
-  /** Joined without the pre-join screen (an integration's launch link): says which devices are on. */
+  /** Joined without the pre-join screen (an integration's admission link): says which devices are on. */
   joinedDirectly?: boolean;
   /** The meeting no longer exists. */
   onGone: () => void;
-  /** Opened by an application: leaving closes the page where the browser allows it. */
-  closeOnLeave?: boolean;
+  /** Opened by an application: what leaving does (close the page, return to it, or stay). */
+  onLeave?: LeaveAction;
+  returnUrl?: string | null;
+  /** False: the others are not heard until the person turns sound on. */
+  soundOnJoin?: boolean;
+  /** False: after being removed, no way back in from here (an integration meeting). */
+  rejoinAfterRemoval?: boolean;
 }
 
 export function MeetingView({
@@ -54,8 +61,12 @@ export function MeetingView({
   onGone,
   microphoneOnJoin = false,
   joinedDirectly = false,
-  closeOnLeave = false,
+  onLeave = 'stay',
+  returnUrl = null,
+  soundOnJoin = true,
+  rejoinAfterRemoval = true,
 }: MeetingViewProps) {
+  const [soundOn, setSoundOn] = useState(soundOnJoin);
   const meeting = useMeeting(session);
   const directJoin = useDirectJoinNotice(meeting, joinedDirectly);
   const announcement = useMeetingEvents(meeting);
@@ -119,7 +130,9 @@ export function MeetingView({
         reason={meeting.endReason}
         onRejoin={onRejoin}
         onGone={onGone}
-        closeOnLeave={closeOnLeave}
+        onLeave={onLeave}
+        returnUrl={returnUrl}
+        rejoinAfterRemoval={rejoinAfterRemoval}
       />
     );
   }
@@ -161,7 +174,15 @@ export function MeetingView({
             <p className="notice">Connection lost. Reconnecting…</p>
           )}
         </div>
-        {!meeting.canPlayAudio && (
+        {!soundOn && (
+          <div className="notice" role="status">
+            <p>Sound is off.</p>
+            <button type="button" onClick={() => setSoundOn(true)}>
+              Turn on sound
+            </button>
+          </div>
+        )}
+        {soundOn && !meeting.canPlayAudio && (
           <div className="notice" role="alert">
             <p>Sound is blocked.</p>
             <button type="button" onClick={() => void session.startAudio()}>
@@ -253,7 +274,7 @@ export function MeetingView({
       )}
       {/* The only audio elements of the meeting, also while the floating view is open. */}
       {remoteAudio.map((media) => (
-        <AudioSink key={media.id} media={media} />
+        <AudioSink key={media.id} media={media} muted={!soundOn} />
       ))}
       {floating.support === 'video' && (
         <FloatingStatusSource status={status} videoRef={floating.videoRef} />

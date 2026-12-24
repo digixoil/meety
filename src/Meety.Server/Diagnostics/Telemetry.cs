@@ -14,7 +14,7 @@ namespace Meety.Server.Diagnostics;
 /// queues: an unreachable receiver loses telemetry, never delays or fails a request.
 /// <para>What leaves the process is bounded on purpose: request spans and metrics carry route
 /// templates (<c>/api/conferences/{key}</c>), never the request path or query, where invitation keys,
-/// scheduled links and launch options travel, and request spans keep only an allow-list of
+/// scheduled links travel, and request spans keep only an allow-list of
 /// attributes (no user agent, no visitor address); logs are the catalog's messages (no names, keys
 /// or tokens), and ASP.NET Core's own request logs, which hold paths, are not exported.</para></summary>
 public static class Telemetry
@@ -146,7 +146,7 @@ public static class Telemetry
     }
 
     /// <summary>Server spans keep only these attributes; everything else (the path and query, where
-    /// keys, links and launch options travel, the user agent, the visitor's address) is removed before
+    /// keys and links travel, the user agent, the visitor's address) is removed before
     /// export, also when a newer instrumentation adds attributes. The name stays the route template.</summary>
     internal static readonly HashSet<string> ServerSpanAttributes = new(StringComparer.Ordinal)
     {

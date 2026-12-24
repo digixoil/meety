@@ -27,11 +27,11 @@ export function VideoView({
   );
 }
 
-export function AudioSink({ media }: { media: MediaRef }) {
+export function AudioSink({ media, muted = false }: { media: MediaRef; muted?: boolean }) {
   const ref = useRef<HTMLAudioElement>(null);
   useEffect(() => {
     const element = ref.current;
     return element ? media.attach(element) : undefined;
   }, [media]);
-  return <audio ref={ref} autoPlay />;
+  return <audio ref={ref} autoPlay muted={muted} />;
 }

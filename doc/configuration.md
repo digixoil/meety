@@ -43,7 +43,6 @@ values.
 | `Meety:Integration:MaxConnections` | no (0) | | Most connections per integration meeting, 0–1000; 0 = LiveKit's room limit |
 | `Meety:Integration:MaxConnectionsPerParticipant` | no (4) | | Most connections of one participant in one meeting, 1–100, counted when an admission is made (best effort) |
 | `Meety:Integration:RoomSecrets:N` | no | (32+ random characters) | Names integration meetings in LiveKit. Empty = derived from the LiveKit secret. The first names new meetings; keep a replaced one as the second until its meetings have ended. Never logged |
-| `Meety:Integration:LaunchMinutes` | no (15) | | How long an instant meeting's launch options (devices on, join at once) apply after the link is made, 1–1440; later the link opens the ordinary pre-join screen |
 | `Meety:Integration:ReferencePage` | no (`false`) | `true` | The API's reference page at `/integration/reference` (needs a key). The OpenAPI document at `/integration/openapi/v1.json` is served whenever the API is on |
 | `Meety:DataProtection:KeysPath` | no (image: `/data/keys`) | `/data/keys` | Directory of the key ring that protects the display-name cookie. Must be persistent. |
 
@@ -177,7 +176,6 @@ What turns what on:
 | `MEETY_INTEGRATION_RETURN_ORIGIN` | `Meety:Integrations:0:ReturnOrigins:0`; empty = no return after leaving |
 | `MEETY_INTEGRATION_MAX_DURATION_MINUTES`, `MEETY_INTEGRATION_MAX_CONNECTIONS`, `MEETY_INTEGRATION_MAX_CONNECTIONS_PER_PARTICIPANT` | `Meety:Integration:MaxDurationMinutes` (default 1440), `MaxConnections` (default 0) and `MaxConnectionsPerParticipant` (default 4) |
 | `MEETY_INTEGRATION_REFERENCE_PAGE` | `Meety:Integration:ReferencePage` (default `false`) |
-| `MEETY_INTEGRATION_LAUNCH_MINUTES` | `Meety:Integration:LaunchMinutes` (default 15) |
 | `MEETY_TEST_MEETING_KEY` | Testing only: `Meety:TestMeeting:Key` ([Test meeting](#test-meeting)); empty = off |
 | `MEETY_CREATION_CODE`, `MEETY_MAX_ACTIVE_ROOMS`, `MEETY_RATE_CREATE_PER_MINUTE`, `MEETY_RATE_JOIN_PER_MINUTE`, `MEETY_RATE_IDENTITY_PER_MINUTE`, `MEETY_CREATION_CODE_ATTEMPTS` | Abuse controls (`Meety:Abuse:*` above) |
 | `MEETY_TRAEFIK_HTTP_PORT`, `MEETY_TRAEFIK_HTTPS_PORT` | Bundled Traefik only: host ports (default 80/443; keep them on servers). With another HTTPS port, the public URLs must include it |

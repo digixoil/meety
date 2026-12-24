@@ -4,6 +4,7 @@ export type Route =
   | { name: 'privacy' }
   | { name: 'feedback' }
   | { name: 'conference'; key: string }
+  | { name: 'admission' }
   | { name: 'notFound' };
 
 /** Invitation keys: 16 random bytes as unpadded base64url (22 characters; the last character
@@ -23,6 +24,10 @@ export function parseRoute(pathname: string): Route {
   }
   if (pathname === '/feedback' || pathname === '/feedback/') {
     return { name: 'feedback' };
+  }
+  // An integration's admission link: the admission is in the fragment, which the page reads.
+  if (pathname === '/join' || pathname === '/join/') {
+    return { name: 'admission' };
   }
   const match = /^\/conference\/([^/]+)\/?$/.exec(pathname);
   if (match?.[1] && (conferenceKeyPattern.test(match[1]) || scheduledKeyPattern.test(match[1]))) {

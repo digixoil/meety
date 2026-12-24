@@ -884,19 +884,9 @@
                 "$ref": "#/components/schemas/ScheduleInfo"
               }
             ]
-          },
-          "launch": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/LaunchOptions"
-              }
-            ]
           }
         },
-        "description": "A meeting's link. `TestMeeting`: the operator's test meeting, whose link keeps working.\n    `Schedule`: only for scheduled meetings. `Launch`: only when the link carries signed\n    launch options (see LaunchLinks)."
+        "description": "A meeting's link. `TestMeeting`: the operator's test meeting, whose link keeps working.\n    `Schedule`: only for scheduled meetings."
       },
       "ConnectionAnswer": {
         "required": [
@@ -1021,37 +1011,6 @@
           }
         },
         "description": "Body of a scheduled-meeting request: ISO 8601 times with an offset (for example\n    `2026-12-14T09:00:00Z`), rounded down to whole seconds."
-      },
-      "LaunchOptions": {
-        "required": [
-          "camera",
-          "microphone",
-          "joinDirectly"
-        ],
-        "type": "object",
-        "properties": {
-          "camera": {
-            "type": "boolean"
-          },
-          "microphone": {
-            "type": "boolean"
-          },
-          "joinDirectly": {
-            "type": "boolean"
-          },
-          "closeOnLeave": {
-            "type": "boolean",
-            "default": false
-          },
-          "expiresAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          }
-        },
-        "description": "How a meeting link opens for whoever follows it: camera and microphone switched on in\n    advance, joining without the pre-join screen, and closing the page after leaving. Only an\n    integration caller can ask for them. `ExpiresAt`: until when the link applies them (later it\n    opens as any other link)."
       },
       "MediaCredentials": {
         "required": [

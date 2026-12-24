@@ -112,7 +112,7 @@ describe('api', () => {
     );
     const lookup = new AbortController();
 
-    const pending = api.getConference('x', null, lookup.signal);
+    const pending = api.getConference('x', lookup.signal);
     lookup.abort();
 
     const error: unknown = await pending.catch((reason: unknown) => reason);
