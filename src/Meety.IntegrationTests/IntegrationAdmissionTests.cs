@@ -231,6 +231,63 @@ public sealed class IntegrationAdmissionTests
         Assert.Equal(field, problem.GetProperty("field").GetString());
     }
 
+    /// <summary>A link longer than Meety reads is never issued: 400 naming the field instead. JSON escapes
+    /// non-ASCII characters, so a Unicode address reaches the limit well below its own length limit (an
+    /// ASCII one of the longest allowed length still fits).</summary>
+    [Theory]
+    [InlineData("å", 600)]
+    [InlineData("€", 600)]
+    public async Task AdmissionLink_LongerThanMeetyReads_Is400NamingTheReturnAddress(string filler, int length)
+    {
+        using MeetyFactory factory = Factory();
+        using HttpClient client = IntegrationApiTests.Caller(factory);
+        await CreateAsync(client, new { reference = "call:long" });
+
+        using HttpResponseMessage response = await AdmitAsync(client, "call:long", new
+        {
+            displayName = "Alice",
+            onLeave = "return",
+            returnUrl = ReturnOrigin + "/" + string.Concat(Enumerable.Repeat(filler, length)),
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        JsonElement problem = await BodyAsync(response);
+        Assert.Equal("urn:meety:invalid-admission", problem.GetProperty("type").GetString());
+        Assert.Equal("returnUrl", problem.GetProperty("field").GetString());
+    }
+
+    /// <summary>Every link issued at the boundary can be redeemed, also with the longest name.</summary>
+    [Theory]
+    [InlineData("a", 2000)]
+    [InlineData("å", 600)]
+    public async Task AdmissionLink_JustBelowTheLimit_IsRedeemed(string filler, int start)
+    {
+        using MeetyFactory factory = Factory();
+        using HttpClient client = IntegrationApiTests.Caller(factory);
+        await CreateAsync(client, new { reference = "call:edge" });
+        string name = string.Concat(Enumerable.Repeat("😀", 64));
+
+        string? link = null;
+        for (int length = start; length > 0 && link is null; length -= 10)
+        {
+            using HttpResponseMessage admitted = await AdmitAsync(client, "call:edge", new
+            {
+                displayName = name,
+                onLeave = "return",
+                returnUrl = ReturnOrigin + "/" + string.Concat(Enumerable.Repeat(filler, length)),
+            });
+            if (admitted.StatusCode == HttpStatusCode.OK)
+            {
+                link = (await BodyAsync(admitted)).GetProperty("link").GetString();
+            }
+        }
+
+        Assert.NotNull(link);
+        Assert.True(Fragment(link).Length <= AdmissionSeal.MaxLength);
+        using HttpResponseMessage joined = await RedeemAsync(factory.CreateBrowserClient(), link);
+        Assert.Equal(HttpStatusCode.OK, joined.StatusCode);
+    }
+
     [Fact]
     public async Task Admission_ToNoMeeting_OrUnreadableOne_OrAnotherIntegrations_IsRefused()
     {

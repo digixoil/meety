@@ -121,6 +121,8 @@ public sealed class IntegrationMeetingTests
     [Theory]
     [InlineData("""{"reference":""}""", "reference")]
     [InlineData("""{"reference":"has space"}""", "reference")]
+    [InlineData("""{"reference":"."}""", "reference")]
+    [InlineData("""{"reference":".."}""", "reference")]
     [InlineData("""{"access":"public"}""", "access")]
     [InlineData("""{"startTimeoutSeconds":0}""", "startTimeoutSeconds")]
     [InlineData("""{"departureTimeoutSeconds":86401}""", "departureTimeoutSeconds")]

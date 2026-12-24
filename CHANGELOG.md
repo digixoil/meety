@@ -6,6 +6,20 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The integration API description marks `displayName` of an admission as
+  required and not null, as the endpoint has always answered: a request
+  without it was refused with `400`. Generated clients now require it.
+
+### Fixed
+
+- An admission link is never longer than Meety's page reads: a link that would
+  be gives `400` naming `returnUrl` instead of a link that cannot be redeemed
+  (a long address with characters outside ASCII could reach that length).
+- `.` and `..` are refused as meeting references: in a URL they would name the
+  list of meetings or its parent.
+
 ## [0.5.0] - 2026-12-24
 
 Meetings for other applications: each application has its own meetings, lets

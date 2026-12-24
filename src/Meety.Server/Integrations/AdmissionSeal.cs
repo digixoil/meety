@@ -46,10 +46,15 @@ public sealed class AdmissionSeal(IDataProtectionProvider provider)
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    public string Seal(AdmissionTicket ticket)
+    public string Seal(AdmissionTicket ticket) =>
+        TrySeal(ticket, out string sealedText) ? sealedText : throw new ArgumentException($"The sealed ticket exceeds {MaxLength} characters.", nameof(ticket));
+
+    /// <summary>Seals <paramref name="ticket"/>; false when the result is longer than <see cref="TryOpen"/> reads.</summary>
+    public bool TrySeal(AdmissionTicket ticket, out string sealedText)
     {
         ArgumentNullException.ThrowIfNull(ticket);
-        return ConnectionIdentity.Base64Url(_protector.Protect(JsonSerializer.SerializeToUtf8Bytes(Wire.From(ticket), Json)));
+        sealedText = ConnectionIdentity.Base64Url(_protector.Protect(JsonSerializer.SerializeToUtf8Bytes(Wire.From(ticket), Json)));
+        return sealedText.Length <= MaxLength;
     }
 
     public bool TryOpen(string? text, out AdmissionTicket ticket)

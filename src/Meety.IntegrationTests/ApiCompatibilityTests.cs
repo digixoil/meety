@@ -21,6 +21,8 @@ public sealed class ApiCompatibilityTests
     /// as the comparison words them. Empty again after each release.</summary>
     private static readonly string[] Announced =
     [
+        "POST /integration/v1/meetings/{id}/admissions body.displayName: type null or string became string",
+        "POST /integration/v1/meetings/{id}/admissions body.displayName: now required",
     ];
 
     /// <summary>The snapshot equals what the server serves (<see cref="IntegrationReferenceTests"/>).</summary>

@@ -49,7 +49,7 @@ public sealed record MeetingAnswer(string Id, string Occurrence, string Access, 
 /// <param name="OnLeave">Link only: stay (default), close the tab, return to returnUrl, or closeOrReturn.</param>
 /// <param name="ReturnUrl">Link only, with return or closeOrReturn: an address within the integration's return origins.</param>
 public sealed record AdmissionRequestBody(
-    string? Deliver = null, string? Participant = null, string? DisplayName = null, bool? Camera = null, bool? Microphone = null,
+    string DisplayName, string? Deliver = null, string? Participant = null, bool? Camera = null, bool? Microphone = null,
     bool? Sound = null, bool? JoinDirectly = null, int? ExpiresInSeconds = null, string? OnLeave = null, string? ReturnUrl = null);
 
 /// <summary>What a client of the application's own needs to enter with one of LiveKit's SDKs.</summary>
@@ -296,6 +296,8 @@ public static class IntegrationMeetingEndpoints
                     AdmissionResult.Absent => ConferenceProblems.NotFound(),
                     AdmissionResult.PoliciesUnknown => IntegrationProblems.PoliciesUnknown(),
                     AdmissionResult.ParticipantLimit => IntegrationProblems.ParticipantLimit(),
+                    AdmissionResult.LinkTooLong => IntegrationProblems.InvalidAdmission(
+                        outcome.Field!, $"The link would exceed {AdmissionSeal.MaxLength} characters: give a shorter value."),
                     _ => ConferenceProblems.Full(),
                 };
             }

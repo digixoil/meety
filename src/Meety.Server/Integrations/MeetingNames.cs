@@ -40,9 +40,10 @@ public sealed class MeetingNames
         && room.StartsWith(Prefix, StringComparison.Ordinal)
         && room.AsSpan(Prefix.Length).ContainsAnyExcept(HexDigits) is false;
 
-    /// <summary>A reference an application may choose: 1 to 128 of letters, digits and <c>-._~:</c>.</summary>
+    /// <summary>A reference an application may choose: 1 to 128 of letters, digits and <c>-._~:</c>; not
+    /// <c>.</c> or <c>..</c>, which name the collection or its parent in a URL.</summary>
     public static bool IsReference(string? reference) =>
-        reference is { Length: > 0 and <= MaxReferenceLength }
+        reference is { Length: > 0 and <= MaxReferenceLength } and not ("." or "..")
         && reference.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_' or '~' or ':');
 
     /// <summary>A reference for a meeting the application did not name.</summary>

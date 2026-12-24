@@ -33,9 +33,12 @@ public enum AdmissionResult
     Expired,
     Ended,
     NameRequired,
+
+    /// <summary>The link would be longer than Meety reads; <see cref="AdmissionOutcome{T}.Field"/> names the cause.</summary>
+    LinkTooLong,
 }
 
-public sealed record AdmissionOutcome<T>(AdmissionResult Result, T? Value = null)
+public sealed record AdmissionOutcome<T>(AdmissionResult Result, T? Value = null, string? Field = null)
     where T : class;
 
 /// <summary>Admissions to integration meetings, issued to the application and redeemed by Meety's
@@ -81,9 +84,21 @@ internal sealed class IntegrationAdmissions(
 
         ConnectionIdentity identity = new(participant, ConnectionIdentity.NewConnection());
         DateTimeOffset expiresAt = time.GetUtcNow().Add(request.ExpiresIn);
-        string? link = request.Link
-            ? LinkFor(new AdmissionTicket(caller.Id, meeting.Record.Reference, meeting.Occurrence, identity, request.DisplayName, request.Entry, expiresAt))
-            : null;
+        string? link = null;
+        if (request.Link)
+        {
+            AdmissionTicket ticket = new(caller.Id, meeting.Record.Reference, meeting.Occurrence, identity, request.DisplayName, request.Entry, expiresAt);
+            if (!seal.TrySeal(ticket, out string sealedText))
+            {
+                // The return address is the larger field; without it, only the name can be the cause.
+                bool fitsWithoutReturn = request.Entry.ReturnUrl is not null
+                    && seal.TrySeal(ticket with { Entry = ticket.Entry with { ReturnUrl = null } }, out _);
+                return new(AdmissionResult.LinkTooLong, Field: fitsWithoutReturn ? "returnUrl" : "displayName");
+            }
+
+            link = JoinLink(sealedText);
+        }
+
         string? token = null;
         if (request.Credentials)
         {
@@ -167,6 +182,7 @@ internal sealed class IntegrationAdmissions(
             && string.Equals(identity.Participant, participant, StringComparison.Ordinal));
     }
 
-    private string LinkFor(AdmissionTicket ticket) =>
-        $"{options.Value.PublicBaseUrl.TrimEnd('/')}{JoinPath}#{seal.Seal(ticket)}";
+    private string LinkFor(AdmissionTicket ticket) => JoinLink(seal.Seal(ticket));
+
+    private string JoinLink(string sealedText) => $"{options.Value.PublicBaseUrl.TrimEnd('/')}{JoinPath}#{sealedText}";
 }

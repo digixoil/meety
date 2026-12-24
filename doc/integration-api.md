@@ -310,7 +310,7 @@ Location: /integration/v1/meetings/call-42
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `reference` | chosen by Meety (`m_…`) | Your name for the meeting: 1 to 128 letters, digits or `-._~:`. It is the `id` in the other paths |
+| `reference` | chosen by Meety (`m_…`) | Your name for the meeting: 1 to 128 letters, digits or `-._~:`, not `.` or `..`. It is the `id` in the other paths |
 | `access` | `open` | `open`: whoever has the meeting's link enters. `restricted`: only people you admit |
 | `createBefore` | none | A time: after it, the request answers 410 and creates nothing |
 | `startTimeoutSeconds` | the server's | How long the meeting waits for its first connection, 1 to 86400 |
@@ -389,7 +389,7 @@ HTTP/1.1 200 OK
 | `joinDirectly` | `false` | Link: enter at once, without the **Ready to join?** screen |
 | `expiresInSeconds` | `300` | Link: how long it can be used to enter, at most 900 |
 | `onLeave` | `stay` | Link: `stay`, `close` (the tab), `return` (to `returnUrl`) or `closeOrReturn`; on leaving, and 5 seconds after the meeting ended or the person was removed |
-| `returnUrl` | none | With `return` or `closeOrReturn` only: an address within the integration's return origins (`Meety:Integrations:N:ReturnOrigins`) |
+| `returnUrl` | none | With `return` or `closeOrReturn` only: an address within the integration's return origins (`Meety:Integrations:N:ReturnOrigins`), at most 2,048 characters. A link that would be longer than 4,096 characters gives `400` naming `returnUrl` (characters outside ASCII count several times) |
 
 - **One admission, one connection.** The same link opened again (a reload,
   or a second device) is the same connection: the later one replaces the
