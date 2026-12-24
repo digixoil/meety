@@ -304,23 +304,111 @@ public sealed class MeetyOptionsValidatorTests
     private const string GoodSigningSecret = "q8Vh0Zr3xT2mB9kLw4Yp6sN1cF7jD5aE0uR8iO3gH2M=";
     private const string GoodApiKey = "Zk3vQ9pL2mX7wR4tY8nB1cF6hJ0sD5gA";
 
-    [Fact]
-    public void Validate_SchedulingAndIntegrationOff_Succeeds()
+    private static IntegrationClient AddIntegration(MeetyOptions options, string id = "app", params string[] keys)
     {
-        MeetyOptions options = Valid();
-        options.Integration.ApiKeys.Add("");
-        options.Integration.ApiKeys.Add("   ");
-        Assert.True(Validate(options).Succeeded);
-        Assert.Empty(options.Integration.EffectiveKeys());
+        IntegrationClient client = new() { Id = id };
+        foreach (string key in keys)
+        {
+            client.Keys.Add(key);
+        }
+
+        options.Integrations.Add(client);
+        return client;
     }
+
+    [Fact]
+    public void Validate_SchedulingAndIntegrationOff_Succeeds() => Assert.True(Validate(Valid()).Succeeded);
 
     [Fact]
     public void Validate_GoodSigningSecretAndKey_Succeed()
     {
         MeetyOptions options = Valid();
         options.Scheduling.SigningSecret = GoodSigningSecret;
-        options.Integration.ApiKeys.Add(GoodApiKey);
+        AddIntegration(options, "app", GoodApiKey);
         Assert.True(Validate(options).Succeeded);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("has space")]
+    [InlineData("under_score")]
+    [InlineData("abcdefghijklmnopqrstuvwxyz0123456")] // 33 characters
+    public void Validate_BadIntegrationId_Fails(string id)
+    {
+        MeetyOptions options = Valid();
+        AddIntegration(options, id, GoodApiKey);
+        Assert.Contains("Meety:Integrations:0:Id", Validate(options).FailureMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Validate_IntegrationWithoutKey_OrRepeatedId_Fails()
+    {
+        MeetyOptions none = Valid();
+        AddIntegration(none, "app", " ");
+        Assert.Contains("Meety:Integrations:0:Keys needs", Validate(none).FailureMessage, StringComparison.Ordinal);
+
+        MeetyOptions twice = Valid();
+        AddIntegration(twice, "app", GoodApiKey);
+        AddIntegration(twice, "app", "Pq7wE2rT9yU4iO1pA6sD3fG8hJ5kL0zX");
+        Assert.Contains("Meety:Integrations:1:Id repeats", Validate(twice).FailureMessage, StringComparison.Ordinal);
+    }
+
+    /// <summary>The Compose file passes every integration variable, also when they are empty.</summary>
+    [Fact]
+    public void Validate_BlankIntegrationEntry_IsIgnored()
+    {
+        MeetyOptions options = Valid();
+        IntegrationClient blank = AddIntegration(options, " ", " ", "");
+        blank.ReturnOrigins.Add("");
+        Assert.True(Validate(options).Succeeded, Validate(options).FailureMessage);
+    }
+
+    [Theory]
+    [InlineData("https://app.example.com", true)]
+    [InlineData("http://localhost:5173", true)]
+    [InlineData("https://app.example.com/", false)]
+    [InlineData("https://app.example.com/path", false)]
+    [InlineData("ftp://app.example.com", false)]
+    [InlineData("app.example.com", false)]
+    public void Validate_ReturnOrigins(string origin, bool valid)
+    {
+        MeetyOptions options = Valid();
+        AddIntegration(options, "app", GoodApiKey).ReturnOrigins.Add(origin);
+        Assert.Equal(valid, Validate(options).Succeeded);
+    }
+
+    [Fact]
+    public void Validate_NotificationsNeedASecret()
+    {
+        MeetyOptions options = Valid();
+        IntegrationClient client = AddIntegration(options, "app", GoodApiKey);
+        client.NotificationUrl = "https://app.example.com/meety";
+        Assert.Contains("NotificationSecret", Validate(options).FailureMessage, StringComparison.Ordinal);
+        client.NotificationSecret = "Hn4tW8qZ2vK6xP0rB5mC9yD3fG7jL1sA";
+        Assert.True(Validate(options).Succeeded);
+    }
+
+    [Fact]
+    public void Validate_IntegrationLimitsWithinTheOperators()
+    {
+        MeetyOptions options = Valid();
+        options.Integration.MaxDurationMinutes = 60;
+        IntegrationClient client = AddIntegration(options, "app", GoodApiKey);
+        client.MaxDurationMinutes = 61;
+        Assert.Contains("Meety:Integrations:0:MaxDurationMinutes", Validate(options).FailureMessage, StringComparison.Ordinal);
+        client.MaxDurationMinutes = 60;
+        Assert.True(Validate(options).Succeeded);
+
+        options.Integration.MaxDurationMinutes = 0;
+        Assert.Contains("Meety:Integration:MaxDurationMinutes", Validate(options).FailureMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Validate_ShortRoomSecret_Fails()
+    {
+        MeetyOptions options = Valid();
+        options.Integration.RoomSecrets.Add("short");
+        Assert.Contains("Meety:Integration:RoomSecrets:0", Validate(options).FailureMessage, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -364,7 +452,7 @@ public sealed class MeetyOptionsValidatorTests
     public void Validate_LongestApiKey_IsValid()
     {
         MeetyOptions options = Valid();
-        options.Integration.ApiKeys.Add(Base64Like(IntegrationOptions.MaximumKeyLength));
+        AddIntegration(options, "app", Base64Like(IntegrationOptions.MaximumKeyLength));
         Assert.False(Validate(options).Failed);
     }
 
@@ -381,10 +469,10 @@ public sealed class MeetyOptionsValidatorTests
     {
         key ??= Base64Like(IntegrationOptions.MaximumKeyLength + 1);
         MeetyOptions options = Valid();
-        options.Integration.ApiKeys.Add(key);
+        AddIntegration(options, "app", key);
         ValidateOptionsResult result = Validate(options);
         Assert.True(result.Failed);
-        Assert.Contains("Meety:Integration:ApiKeys:0", result.FailureMessage, StringComparison.Ordinal);
+        Assert.Contains("Meety:Integrations:0:Keys:0", result.FailureMessage, StringComparison.Ordinal);
         Assert.DoesNotContain(key, result.FailureMessage, StringComparison.Ordinal);
     }
 
@@ -392,13 +480,13 @@ public sealed class MeetyOptionsValidatorTests
     public void Validate_RepeatedOrSharedSecrets_Fail()
     {
         MeetyOptions repeated = Valid();
-        repeated.Integration.ApiKeys.Add(GoodApiKey);
-        repeated.Integration.ApiKeys.Add(GoodApiKey);
-        Assert.Contains("must not repeat", Validate(repeated).FailureMessage, StringComparison.Ordinal);
+        AddIntegration(repeated, "one", GoodApiKey);
+        AddIntegration(repeated, "two", GoodApiKey);
+        Assert.Contains("repeats a key", Validate(repeated).FailureMessage, StringComparison.Ordinal);
 
         MeetyOptions shared = Valid();
         shared.Scheduling.SigningSecret = GoodSigningSecret;
-        shared.Integration.ApiKeys.Add(GoodSigningSecret);
+        AddIntegration(shared, "app", GoodSigningSecret);
         Assert.Contains("must differ", Validate(shared).FailureMessage, StringComparison.Ordinal);
     }
 }

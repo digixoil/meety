@@ -261,10 +261,10 @@ route template; nothing below carries a key, link, token or name.
 
 | Operation | Route | Spans inside the request | Log events | Metrics |
 | --- | --- | --- | --- | --- |
-| Start a meeting | `POST /api/conferences/`, `POST /integration/v1/meetings` | `meety.room.create` → `meety.room.creation.turn` (with a cap or for the test meeting), `meety.livekit.ListRooms` (with a cap), `meety.livekit.CreateRoom` | 1300; refusals 1302–1304, 1306; lost answer 1307; Debug 1311, 1312 | `meety.room.creations`, `meety.room.creation.turn.wait`, `meety.room.creation.waiting`, `meety.livekit.call.duration` |
-| Look up a meeting | `GET /api/conferences/{key}`, `GET /integration/v1/meetings/{key}` | `meety.livekit.ListRooms` | — | `meety.livekit.call.duration` |
+| Start a meeting | `POST /api/conferences/` | `meety.room.create` → `meety.room.creation.turn` (with a cap or for the test meeting), `meety.livekit.ListRooms` (with a cap), `meety.livekit.CreateRoom` | 1300; refusals 1302–1304, 1306; lost answer 1307; Debug 1311, 1312 | `meety.room.creations`, `meety.room.creation.turn.wait`, `meety.room.creation.waiting`, `meety.livekit.call.duration` |
+| Look up a meeting | `GET /api/conferences/{key}` | `meety.livekit.ListRooms` | — | `meety.livekit.call.duration` |
 | Join | `POST /api/conferences/{key}/join` | `meety.livekit.ListRooms`; a scheduled or test meeting started by the join adds `meety.room.create` | 1301; 1305, 1309, 1310; Debug 1313, 1314 | `meety.conference.joins` |
-| Media credentials | `POST /integration/v1/meetings/{key}/media-credentials` | `meety.livekit.ListRooms`; for a full meeting `meety.livekit.ListParticipants` | 1301; Debug 1313 | `meety.conference.joins` (every answer counts, used or not) |
+| Integration meetings | `POST`, `GET /integration/v1/meetings`; `GET`, `DELETE /integration/v1/meetings/{id}` | `meety.livekit.ListRooms`; creating adds `meety.livekit.CreateRoom`, a status `meety.livekit.ListParticipants`, ending `meety.livekit.DeleteRoom` | — | `meety.livekit.call.duration` |
 | Plan a meeting | `POST /api/scheduled-meetings`, `POST /integration/v1/scheduled-meetings` | — | 1308 | `meety.scheduled_meetings.planned` |
 | Name | `PUT`, `DELETE /api/identity/` | — | 1200 (an unreadable name cookie, treated as no name) | HTTP metrics |
 | Protections | any API route | — | 1100 cross-origin, 1101 busy, 1104 time budget, 1105 rate limit, 1102 body too large, 1103 wrong integration key | `meety.conference.requests.refused`, `meety.conference.requests.active`, `aspnetcore.rate_limiting.*` |

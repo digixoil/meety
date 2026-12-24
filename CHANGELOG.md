@@ -6,6 +6,37 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+**The integration API changes incompatibly.** Applications that use
+`/integration/v1/meetings` must be changed; scheduled meetings are unchanged.
+
+### Changed
+
+- Each application is configured as an integration with its own id and keys
+  (`MEETY_INTEGRATION_ID`, `MEETY_INTEGRATION_API_KEY`; Kubernetes:
+  `Meety__Integrations__0__Id` and `__Keys__0`). Its key reaches only its own
+  meetings. `Meety:Integration:ApiKeys` is gone.
+- `POST /integration/v1/meetings` creates a meeting under the application's
+  own reference, or finds the one running (200; 409 with other settings; 410
+  after `createBefore`), with access, timeouts, a connection limit and a
+  longest duration. It answers `id`, `occurrence`, `access`, `createdAt` and
+  `endsBy` instead of `key`, `url`, `testMeeting`, `schedule` and `launch`,
+  and no longer takes `camera`, `microphone`, `joinDirectly` or `closeOnLeave`.
+  Integration meetings do not count against the server's meeting cap.
+
+### Added
+
+- `GET /integration/v1/meetings` lists the application's running meetings;
+  `GET /integration/v1/meetings/{id}` says whether one runs and who is
+  connected; `DELETE /integration/v1/meetings/{id}` ends it.
+- Settings `MEETY_INTEGRATION_MAX_DURATION_MINUTES` (1440),
+  `MEETY_INTEGRATION_MAX_CONNECTIONS` (0) and the optional
+  `MEETY_INTEGRATION_ROOM_SECRET`.
+
+### Removed
+
+- The status by meeting key (`GET /integration/v1/meetings/{key}`) and
+  `POST /integration/v1/meetings/{key}/media-credentials`.
+
 ## [0.4.3] - 2026-12-16
 
 "Try again" no longer forgets what a link asked for.

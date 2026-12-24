@@ -33,6 +33,11 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
     /// <summary>In-memory stand-in for the LiveKit room API.</summary>
     public FakeRooms Rooms { get; } = new();
 
+    /// <summary>In-memory stand-in for the rooms of integration meetings.</summary>
+    public FakeIntegrationRooms IntegrationRooms => _integrationRooms ??= new FakeIntegrationRooms(Time);
+
+    private FakeIntegrationRooms? _integrationRooms;
+
     /// <summary>Address of the direct peer (the nearest proxy), as the server sees the connection.
     /// Null: the test server leaves it unset.</summary>
     public string? PeerAddress { get; set; }
@@ -94,6 +99,7 @@ public sealed class MeetyFactory : WebApplicationFactory<Program>
             if (!RealRoomClient)
             {
                 services.AddSingleton<ILiveKitRooms>(Rooms);
+                services.AddSingleton<IIntegrationRooms>(IntegrationRooms);
             }
 
             services.AddSingleton<TimeProvider>(Time);

@@ -3,13 +3,12 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
-using Meety.Server.Conferences;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Meety.IntegrationTests;
 
-/// <summary>The integration API: key check, its two operations, and the protections it shares with
-/// the browser API.</summary>
+/// <summary>The integration API: key check, scheduled links, and the protections it shares with the
+/// browser API. The meetings of integrations: <see cref="IntegrationMeetingTests"/>.</summary>
 public sealed class IntegrationApiTests
 {
     public const string Key = "Zk3vQ9pL2mX7wR4tY8nB1cF6hJ0sD5gA";
@@ -22,14 +21,22 @@ public sealed class IntegrationApiTests
         MeetyFactory factory = scheduling ? ScheduledMeetingTests.Factory() : ScheduledMeetingTests.Factory(secret: null);
         for (int i = 0; i < keys.Length; i++)
         {
-            factory.Overrides[$"Meety:Integration:ApiKeys:{i}"] = keys[i];
+            Enable(factory, $"app{i}", keys[i], index: i);
         }
 
         return factory;
     }
 
+    /// <summary>Configures one integration with one key.</summary>
+    internal static void Enable(MeetyFactory factory, string id = "app", string key = Key, int index = 0)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        factory.Overrides[$"Meety:Integrations:{index}:Id"] = id;
+        factory.Overrides[$"Meety:Integrations:{index}:Keys:0"] = key;
+    }
+
     /// <summary>A server-side caller: no Origin, no cookies.</summary>
-    private static HttpClient Caller(MeetyFactory factory, string? key = Key)
+    internal static HttpClient Caller(MeetyFactory factory, string? key = Key)
     {
         HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = false });
         if (key is not null)
@@ -72,7 +79,7 @@ public sealed class IntegrationApiTests
             Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         }
 
-        Assert.Equal(0, factory.Rooms.Count);
+        Assert.Equal(0, factory.IntegrationRooms.Count);
     }
 
     [Theory]
@@ -87,7 +94,7 @@ public sealed class IntegrationApiTests
 
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal("Bearer", response.Headers.WwwAuthenticate.Single().Scheme);
-        Assert.Equal(0, factory.Rooms.Count);
+        Assert.Equal(0, factory.IntegrationRooms.Count);
     }
 
     [Fact]
@@ -112,45 +119,6 @@ public sealed class IntegrationApiTests
     }
 
     [Fact]
-    public async Task InstantMeeting_IsAnOrdinaryRunningMeeting_JoinableByLink()
-    {
-        using MeetyFactory factory = Factory(true, Key, OtherKey);
-        using HttpClient client = Caller(factory, OtherKey);
-
-        using HttpResponseMessage response = await StartAsync(client);
-
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
-        JsonElement body = await BodyAsync(response);
-        string key = body.GetProperty("key").GetString()!;
-        Assert.True(InvitationKey.IsCanonical(key));
-        Assert.Equal($"{MeetyFactory.PublicOrigin}/conference/{key}", body.GetProperty("url").GetString());
-        Assert.Equal(RoomName.For(key), Assert.Single(factory.Rooms.Names));
-
-        using HttpClient browser = factory.CreateBrowserClient();
-        (await browser.PutAsJsonAsync(new Uri("/api/identity", UriKind.Relative), new { displayName = "Alice" }, Ct)).EnsureSuccessStatusCode();
-        using HttpResponseMessage join = await browser.PostAsync(new Uri($"/api/conferences/{key}/join", UriKind.Relative), null, Ct);
-        Assert.Equal(HttpStatusCode.OK, join.StatusCode);
-    }
-
-    [Fact]
-    public async Task InstantMeeting_CapAndMediaErrors_AsForTheStartPage()
-    {
-        using MeetyFactory factory = Factory(true, Key);
-        factory.Overrides["Meety:Abuse:MaxActiveRooms"] = "1";
-        using HttpClient client = Caller(factory);
-
-        using HttpResponseMessage first = await StartAsync(client);
-        using HttpResponseMessage full = await StartAsync(client);
-        factory.Rooms.Unavailable = true;
-        using HttpResponseMessage down = await StartAsync(client);
-
-        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
-        Assert.Equal("urn:meety:capacity-reached", (await BodyAsync(full)).GetProperty("type").GetString());
-        Assert.Equal("urn:meety:media-unavailable", (await BodyAsync(down)).GetProperty("type").GetString());
-    }
-
-    [Fact]
     public async Task ScheduledMeeting_ReturnsALinkTheBrowserFlowAccepts_AndCreatesNothing()
     {
         using MeetyFactory factory = Factory(true, Key);
@@ -170,7 +138,7 @@ public sealed class IntegrationApiTests
     }
 
     [Fact]
-    public async Task ScheduledMeeting_WithoutSigningSecret_Is404_WhileInstantWorks()
+    public async Task ScheduledMeeting_WithoutSigningSecret_Is404_WhileMeetingsWork()
     {
         using MeetyFactory factory = Factory(false, Key);
         using HttpClient client = Caller(factory);
@@ -245,159 +213,5 @@ public sealed class IntegrationApiTests
         using HttpResponseMessage response = await client.PostAsync(new Uri("/api/conferences", UriKind.Relative), null, Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
-    }
-
-    private static async Task<HttpResponseMessage> StartWithAsync(HttpClient client, string json) =>
-        await client.PostAsync(new Uri("/integration/v1/meetings", UriKind.Relative), new StringContent(json, Encoding.UTF8, "application/json"), Ct);
-
-    private static async Task<JsonElement> LookupAsync(MeetyFactory factory, string key, string? launch)
-    {
-        using HttpClient browser = factory.CreateBrowserClient();
-        string path = $"/api/conferences/{key}" + (launch is null ? string.Empty : "?launch=" + Uri.EscapeDataString(launch));
-        using HttpResponseMessage response = await browser.GetAsync(new Uri(path, UriKind.Relative), Ct);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        return await BodyAsync(response);
-    }
-
-    private static string LaunchOf(string url)
-    {
-        Uri uri = new(url);
-        Assert.StartsWith("?launch=", uri.Query, StringComparison.Ordinal);
-        return Uri.UnescapeDataString(uri.Query["?launch=".Length..]);
-    }
-
-    [Fact]
-    public async Task InstantMeeting_LaunchOptions_AreSignedIntoTheLink_AndConfirmedOnlyForItsMeeting()
-    {
-        using MeetyFactory factory = Factory(true, Key);
-        using HttpClient client = Caller(factory);
-
-        using HttpResponseMessage response = await StartWithAsync(client, """{"camera":true,"joinDirectly":true}""");
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        JsonElement body = await BodyAsync(response);
-        string key = body.GetProperty("key").GetString()!;
-        string url = body.GetProperty("url").GetString()!;
-        Assert.StartsWith($"{MeetyFactory.PublicOrigin}/conference/{key}?launch=", url, StringComparison.Ordinal);
-        Assert.True(body.GetProperty("launch").GetProperty("camera").GetBoolean());
-        Assert.False(body.GetProperty("launch").GetProperty("microphone").GetBoolean());
-        Assert.True(body.GetProperty("launch").GetProperty("joinDirectly").GetBoolean());
-        string launch = LaunchOf(url);
-        Assert.InRange(launch.Length, 1, LaunchLinks.MaxTokenLength);
-
-        // The page asks with the link's value: confirmed, and the answer's url is the plain link.
-        JsonElement page = await LookupAsync(factory, key, launch);
-        Assert.Equal($"{MeetyFactory.PublicOrigin}/conference/{key}", page.GetProperty("url").GetString());
-        JsonElement confirmed = page.GetProperty("launch");
-        Assert.True(confirmed.GetProperty("camera").GetBoolean());
-        Assert.False(confirmed.GetProperty("microphone").GetBoolean());
-        Assert.True(confirmed.GetProperty("joinDirectly").GetBoolean());
-        Assert.False(confirmed.GetProperty("closeOnLeave").GetBoolean());
-        string[] fields = ["camera", "microphone", "joinDirectly", "closeOnLeave", "expiresAt"];
-        Assert.Equal(fields, body.GetProperty("launch").EnumerateObject().Select(p => p.Name));
-        Assert.Equal(fields, confirmed.EnumerateObject().Select(p => p.Name));
-
-        // Not on another meeting, not damaged, not oversized, and not without the value.
-        using HttpResponseMessage other = await StartAsync(client);
-        string otherKey = (await BodyAsync(other)).GetProperty("key").GetString()!;
-        char last = launch[^1] == 'A' ? 'B' : 'A';
-        foreach ((string target, string? value) in (ValueTuple<string, string?>[])[
-            (otherKey, launch), (key, launch[..^1] + last), (key, "not-a-token"), (key, new string('A', LaunchLinks.MaxTokenLength + 1)), (key, null)])
-        {
-            Assert.Equal(JsonValueKind.Null, (await LookupAsync(factory, target, value)).GetProperty("launch").ValueKind);
-        }
-    }
-
-    [Fact]
-    public async Task InstantMeeting_CloseOnLeaveAlone_IsSignedAndConfirmed()
-    {
-        using MeetyFactory factory = Factory(true, Key);
-        using HttpClient client = Caller(factory);
-
-        using HttpResponseMessage response = await StartWithAsync(client, """{"closeOnLeave":true}""");
-        JsonElement body = await BodyAsync(response);
-        string key = body.GetProperty("key").GetString()!;
-        JsonElement confirmed = (await LookupAsync(factory, key, LaunchOf(body.GetProperty("url").GetString()!))).GetProperty("launch");
-
-        Assert.True(confirmed.GetProperty("closeOnLeave").GetBoolean());
-        Assert.False(confirmed.GetProperty("camera").GetBoolean());
-        Assert.False(confirmed.GetProperty("microphone").GetBoolean());
-        Assert.False(confirmed.GetProperty("joinDirectly").GetBoolean());
-    }
-
-    [Theory]
-    [InlineData("""{"camera":false,"microphone":false,"joinDirectly":false,"closeOnLeave":false}""")]
-    [InlineData("null")]
-    [InlineData("{}")]
-    [InlineData("""{"unknown":true}""")]
-    public async Task InstantMeeting_WithoutOptions_GivesThePlainLink(string json)
-    {
-        using MeetyFactory factory = Factory(true, Key);
-        using HttpClient client = Caller(factory);
-
-        using HttpResponseMessage response = await StartWithAsync(client, json);
-
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        JsonElement body = await BodyAsync(response);
-        Assert.Equal($"{MeetyFactory.PublicOrigin}/conference/{body.GetProperty("key").GetString()}", body.GetProperty("url").GetString());
-        Assert.Equal(JsonValueKind.Null, body.GetProperty("launch").ValueKind);
-    }
-
-    [Theory]
-    [InlineData("""{"camera":"yes"}""")]
-    [InlineData("""{"joinDirectly":1}""")]
-    [InlineData("""{"closeOnLeave":"true"}""")]
-    [InlineData("[]")]
-    [InlineData("{")]
-    public async Task InstantMeeting_InvalidOptions_Are400_AndCreateNothing(string json)
-    {
-        using MeetyFactory factory = Factory(true, Key);
-        using HttpClient client = Caller(factory);
-
-        using HttpResponseMessage response = await StartWithAsync(client, json);
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal(0, factory.Rooms.Count);
-    }
-
-    [Fact]
-    public async Task InstantMeeting_NonJsonBody_Is415_AndCreatesNothing()
-    {
-        using MeetyFactory factory = Factory(true, Key);
-        using HttpClient client = Caller(factory);
-
-        using HttpResponseMessage response = await client.PostAsync(
-            new Uri("/integration/v1/meetings", UriKind.Relative), new StringContent("camera=true", Encoding.UTF8, "application/x-www-form-urlencoded"), Ct);
-
-        Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
-        Assert.Equal(0, factory.Rooms.Count);
-    }
-
-    [Theory]
-    [InlineData(null, 15)]
-    [InlineData("2", 2)]
-    public async Task InstantMeeting_LaunchOptions_ExpireAfterLaunchMinutes_TheLinkKeepsWorking(string? setting, int minutes)
-    {
-        using MeetyFactory factory = Factory(true, Key);
-        if (setting is not null)
-        {
-            factory.Overrides["Meety:Integration:LaunchMinutes"] = setting;
-        }
-
-        using HttpClient client = Caller(factory);
-        DateTimeOffset madeAt = factory.Time.GetUtcNow();
-        using HttpResponseMessage response = await StartWithAsync(client, """{"joinDirectly":true}""");
-        JsonElement body = await BodyAsync(response);
-        string key = body.GetProperty("key").GetString()!;
-        string launch = LaunchOf(body.GetProperty("url").GetString()!);
-        DateTimeOffset expiresAt = body.GetProperty("launch").GetProperty("expiresAt").GetDateTimeOffset();
-        Assert.Equal(madeAt.AddMinutes(minutes).ToUnixTimeSeconds(), expiresAt.ToUnixTimeSeconds());
-
-        factory.Time.Set(expiresAt.AddSeconds(-1));
-        Assert.True((await LookupAsync(factory, key, launch)).GetProperty("launch").GetProperty("joinDirectly").GetBoolean());
-
-        factory.Time.Set(expiresAt);
-        JsonElement late = await LookupAsync(factory, key, launch);
-        Assert.Equal(JsonValueKind.Null, late.GetProperty("launch").ValueKind);
-        Assert.Equal($"{MeetyFactory.PublicOrigin}/conference/{key}", late.GetProperty("url").GetString());
     }
 }

@@ -40,6 +40,9 @@ public sealed class LiveKitUnavailableException : Exception
         : base(message, innerException) => Failure = failure;
 
     public LiveKitFailure Failure { get; } = LiveKitFailure.Unreachable;
+
+    /// <summary>LiveKit's HTTP status when it answered with an error; null otherwise.</summary>
+    public int? Status { get; init; }
 }
 
 /// <summary>Occupancy of an existing room. MaxParticipants 0 means no limit.</summary>
@@ -71,7 +74,7 @@ public interface ILiveKitRooms
 /// Response bodies are never logged: CreateRoom returns TURN credentials. Answers are checked
 /// before use: a success whose body is not a valid room or room list counts as LiveKit being
 /// unavailable, never as "no rooms" or "created".</summary>
-public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens tokens, IOptions<MeetyOptions> options, MeetyMetrics metrics, ILogger<LiveKitRoomClient> logger) : ILiveKitRooms
+public sealed partial class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens tokens, IOptions<MeetyOptions> options, MeetyMetrics metrics, ILogger<LiveKitRoomClient> logger) : ILiveKitRooms, IIntegrationRooms
 {
     public const string HttpClientName = "livekit-rooms";
 
@@ -217,7 +220,7 @@ public sealed class LiveKitRoomClient(HttpClient httpClient, LiveKitAccessTokens
             }
 
             LiveKitFailure failure = status is >= 500 or 408 ? LiveKitFailure.ServerError : LiveKitFailure.Refused;
-            throw new LiveKitUnavailableException(failure, $"LiveKit {method} returned {status}");
+            throw new LiveKitUnavailableException(failure, $"LiveKit {method} returned {status}") { Status = status };
         }
 
         return response;

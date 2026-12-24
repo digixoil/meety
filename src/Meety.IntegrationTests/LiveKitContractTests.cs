@@ -225,6 +225,53 @@ public sealed class LiveKitContractTests(LiveKitServer server) : IClassFixture<L
     }
 
     [Fact]
+    public async Task IntegrationRoom_CreatedWithItsSettings_RepeatKeepsTheFirst_ThenListedAndDeleted()
+    {
+        server.SkipIfUnavailable();
+        using HttpClient http = new();
+        LiveKitRoomClient rooms = Client(http);
+        string name = "i_" + Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16));
+
+        LiveKitRoom created = await rooms.CreateAsync(new LiveKitRoomSpec(name, "first", 30, 20, 4), Ct);
+        Assert.Equal(name, created.Name);
+        Assert.StartsWith("RM_", created.Sid, StringComparison.Ordinal);
+        Assert.Equal("first", created.Metadata);
+        Assert.Equal(4, created.MaxParticipants);
+
+        // A creation for a running room changes nothing and answers with that room.
+        LiveKitRoom again = await rooms.CreateAsync(new LiveKitRoomSpec(name, "second", 60, 60, 8), Ct);
+        Assert.Equal((created.Sid, "first"), (again.Sid, again.Metadata));
+
+        LiveKitRoom listed = Assert.Single(await rooms.ListRoomsAsync([name], Ct));
+        Assert.Equal((created.Sid, "first", 0), (listed.Sid, listed.Metadata, listed.Participants));
+        Assert.Contains(await rooms.ListRoomsAsync([], Ct), room => room.Name == name);
+        using (JsonDocument raw = await RawRoomAsync(http, name))
+        {
+            JsonElement room = raw.RootElement.GetProperty("rooms")[0];
+            Assert.Equal((30, 20), (room.GetProperty("empty_timeout").GetInt32(), room.GetProperty("departure_timeout").GetInt32()));
+        }
+
+        Assert.Empty(await rooms.ParticipantsAsync(name, Ct));
+        await rooms.RemoveParticipantAsync(name, "p_nobody.c_nobody", Ct);
+
+        await rooms.DeleteAsync(name, Ct);
+        Assert.Empty(await rooms.ListRoomsAsync([name], Ct));
+        await rooms.DeleteAsync(name, Ct);
+        Assert.Empty(await rooms.ParticipantsAsync(name, Ct));
+    }
+
+    private async Task<JsonDocument> RawRoomAsync(HttpClient http, string name)
+    {
+        using HttpRequestMessage list = new(HttpMethod.Post, $"{server.ApiUrl}/twirp/livekit.RoomService/ListRooms")
+        {
+            Content = new StringContent($$"""{"names":["{{name}}"]}""", Encoding.UTF8, "application/json"),
+        };
+        list.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Tokens().CreateAdminToken());
+        using HttpResponseMessage response = await http.SendAsync(list, Ct);
+        return JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
     public async Task RoomClient_Unreachable_ThrowsUnavailable()
     {
         using HttpClient http = new() { Timeout = TimeSpan.FromSeconds(2) };

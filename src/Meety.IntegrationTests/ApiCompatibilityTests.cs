@@ -19,7 +19,22 @@ public sealed class ApiCompatibilityTests
 
     /// <summary>Breaking changes since the last release that are wanted and at the top of the changelog,
     /// as the comparison words them. Empty again after each release.</summary>
-    private static readonly string[] Announced = [];
+    private static readonly string[] Announced =
+    [
+        "POST /integration/v1/meetings: operationId changed (generated clients use it as a name)",
+        "POST /integration/v1/meetings body.camera: removed",
+        "POST /integration/v1/meetings body.microphone: removed",
+        "POST /integration/v1/meetings body.joinDirectly: removed",
+        "POST /integration/v1/meetings body.closeOnLeave: removed",
+        "POST /integration/v1/meetings 201.key: removed",
+        "POST /integration/v1/meetings 201.url: removed",
+        "POST /integration/v1/meetings 201.testMeeting: removed",
+        "POST /integration/v1/meetings 201.schedule: removed",
+        "POST /integration/v1/meetings 201.launch: removed",
+        "POST /integration/v1/meetings 503: urn:meety:capacity-reached is no longer named",
+        "GET /integration/v1/meetings/{key}: removed",
+        "POST /integration/v1/meetings/{key}/media-credentials: removed",
+    ];
 
     /// <summary>The snapshot equals what the server serves (<see cref="IntegrationReferenceTests"/>).</summary>
     [Fact]

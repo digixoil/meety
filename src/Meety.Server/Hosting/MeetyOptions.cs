@@ -23,6 +23,10 @@ public sealed class MeetyOptions
 
     public IntegrationOptions Integration { get; set; } = new();
 
+    /// <summary>Applications allowed to use the integration API, each with its own id and keys
+    /// (<c>Meety:Integrations:0:Id</c>, …). The API is off while the list is empty.</summary>
+    public IList<IntegrationClient> Integrations { get; } = [];
+
     public ObservabilityOptions Observability { get; set; } = new();
 }
 
@@ -67,34 +71,82 @@ public sealed class SchedulingOptions
     public int MaxHours { get; set; } = 12;
 }
 
-/// <summary>The optional API for other applications (<c>/integration/v1</c>). Off unless at least
-/// one key is set.</summary>
+/// <summary>Meety-wide settings of the integration API (<c>/integration/v1</c>); the applications
+/// themselves are <see cref="MeetyOptions.Integrations"/>.</summary>
 public sealed class IntegrationOptions
 {
     public const int MinimumKeyLength = 32;
+
+    /// <summary>Longest key a request may present; longer configured keys could never match.</summary>
+    public const int MaximumKeyLength = 512;
+
+    /// <summary>The operator's longest meeting, in minutes (default 24 hours): every integration
+    /// meeting ends at the latest then, also when an application asks for nothing.</summary>
+    public int MaxDurationMinutes { get; set; } = 1440;
+
+    /// <summary>Most connections an integration meeting may allow; 0 leaves LiveKit's limit.</summary>
+    public int MaxConnections { get; set; }
+
+    /// <summary>Secrets from which room names are derived. The first names new rooms; the others are
+    /// still looked up, so a secret can be replaced while meetings run. Empty: derived from the
+    /// LiveKit secret.</summary>
+    public IList<string> RoomSecrets { get; } = [];
 
     /// <summary>How long an instant meeting's launch options (devices on, join at once) apply after
     /// the link is made; later the link opens the ordinary pre-join screen.</summary>
     public int LaunchMinutes { get; set; } = 15;
 
-    /// <summary>Longest key a request may present; longer configured keys could never match.</summary>
-    public const int MaximumKeyLength = 512;
-
     /// <summary>A key travels in the Authorization header: visible ASCII only, no spaces.</summary>
     public static bool IsKeyText(string key) => key.All(c => c is > ' ' and <= '~');
-
-    /// <summary>Shared keys; any of them gives full access to the API. A list, so a key can be
-    /// replaced without a gap. Blank entries are ignored.</summary>
-    public IList<string> ApiKeys { get; } = [];
 
     /// <summary>Serve the interactive API reference page (<c>/integration/reference</c>) while the API
     /// is on. Off by default; the OpenAPI document (<c>/integration/openapi/v1.json</c>) is served
     /// whenever the API is on.</summary>
     public bool ReferencePage { get; set; }
 
+    /// <summary>The room secrets as used: trimmed, blank entries removed.</summary>
+    public IReadOnlyList<string> EffectiveRoomSecrets() =>
+        RoomSecrets.Select(secret => secret?.Trim() ?? string.Empty).Where(secret => secret.Length > 0).ToList();
+}
+
+/// <summary>One application that uses the integration API. Its <see cref="Id"/> scopes its meetings:
+/// two applications never see, end or admit to each other's meetings.</summary>
+public sealed class IntegrationClient
+{
+    public const int MaximumIdLength = 32;
+
+    /// <summary>Stable name of the application (letters, digits, <c>-</c>); replacing a key keeps it.</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>Keys (<c>Authorization: Bearer</c>); a list, so a key can be replaced without a gap.</summary>
+    public IList<string> Keys { get; } = [];
+
+    /// <summary>Origins to which a meeting page may return after leaving (<c>https://app.example.com</c>).</summary>
+    public IList<string> ReturnOrigins { get; } = [];
+
+    /// <summary>Where notifications about this application's meetings go; empty: none.</summary>
+    public string NotificationUrl { get; set; } = string.Empty;
+
+    /// <summary>Secret that signs the notifications, with its id in the signature header.</summary>
+    public string NotificationSecret { get; set; } = string.Empty;
+
+    public string NotificationKeyId { get; set; } = "1";
+
+    /// <summary>Most connections per meeting for this application; 0: the operator's limit.</summary>
+    public int MaxConnections { get; set; }
+
+    /// <summary>Longest meeting for this application, in minutes; 0: the operator's limit.</summary>
+    public int MaxDurationMinutes { get; set; }
+
     /// <summary>The keys as used: trimmed, blank entries removed.</summary>
     public IReadOnlyList<string> EffectiveKeys() =>
-        ApiKeys.Select(key => key?.Trim() ?? string.Empty).Where(key => key.Length > 0).ToList();
+        Keys.Select(key => key?.Trim() ?? string.Empty).Where(key => key.Length > 0).ToList();
+
+    /// <summary>Nothing set: an entry that a deployment template passes with empty values, ignored
+    /// like a blank key.</summary>
+    public bool IsBlank() =>
+        string.IsNullOrWhiteSpace(Id) && EffectiveKeys().Count == 0 && string.IsNullOrWhiteSpace(NotificationUrl)
+        && ReturnOrigins.All(string.IsNullOrWhiteSpace);
 }
 
 /// <summary>A meeting with a fixed link for testing: its link keeps working after the meeting

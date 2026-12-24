@@ -32,6 +32,8 @@
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.1" />
     <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
     <PackageVersion Include="Aspire.Hosting.JavaScript" Version="17.0.1" />
+    <!-- Pinned above Aspire's own: 18.1.0 is affected by GHSA-r5w3-c3gf-w53h (stack exhaustion). -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <!-- Tests scope. -->

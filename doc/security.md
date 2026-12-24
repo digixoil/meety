@@ -68,10 +68,9 @@ Accepted risks (documented, not mitigated in this version):
   share a limit; a distributed attacker is limited only by the active-meeting
   cap and the optional creation code.
 - **Display names are not identities**: two people can use the same name.
-- **An application with an integration key is trusted**: with the key of a running
-  meeting it can let anybody in under any name
-  ([media credentials](integration-api.md#media-credentials)). A token it
-  has received works for about 6 minutes and cannot be withdrawn.
+- **An application with an integration key is trusted for its own meetings**:
+  it creates, ends and lists them ([integration-api.md](integration-api.md));
+  another application's key does not reach them.
 - **The LiveKit secret is in the containers' environment**, and the cookie key
   ring is unencrypted on its volume: protect the host, `.env` and backups.
 - **Standard TURN relays to the internet** for anyone who can join a meeting
@@ -150,7 +149,7 @@ Accepted risks (documented, not mitigated in this version):
 | Test meeting with a fixed link (`MEETY_TEST_MEETING_KEY`) | off | joining it restarts it without the creation code; the cap and the limits above still apply; startup warning in the log |
 | Participants per meeting (LiveKit `max_participants`) | 10 | 409 `conference-full` before joining; LiveKit refuses at connect time as well |
 | Scheduled links (`MEETY_SCHEDULING_SIGNING_SECRET`) | off | planning follows the start rule: the creation code when one is set, otherwise open like starting (a plan creates nothing); a link starts only its own room, only within its period (checked again right before the room is created), through the cap; outside it 409 |
-| Integration API keys (`MEETY_INTEGRATION_API_KEY`, 32–512 visible ASCII characters) | off | 401 without a configured key; after 5 wrong keys from one address within 15 minutes, wrong keys get 429 (a right key always works); instant meetings count against the cap and the 64 in progress |
+| Integration API keys (`MEETY_INTEGRATION_ID`, `MEETY_INTEGRATION_API_KEY`, 32–512 visible ASCII characters) | off | 401 without a configured key; after 5 wrong keys from one address within 15 minutes, wrong keys get 429 (a right key always works); a key reaches only its own integration's meetings; each meeting is bounded by `MEETY_INTEGRATION_MAX_CONNECTIONS` and ends by `MEETY_INTEGRATION_MAX_DURATION_MINUTES`; integration meetings do not count against the cap |
 | Integration reference page (`MEETY_INTEGRATION_REFERENCE_PAGE`) | off | describes the contract only, without a key; the page (Scalar, embedded in the server) loads nothing from other origins, with its telemetry, AI chat and MCP features off. A key typed in it to try a request goes to this server only |
 
 Client addresses come from `X-Forwarded-For` only when the request arrives from

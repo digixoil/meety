@@ -26,10 +26,14 @@ public static partial class IntegrationApiReference
     public const string DocumentPath = IntegrationEndpoints.Prefix + "/openapi/" + DocumentName + ".json";
     public const string ReferencePath = IntegrationEndpoints.Prefix + "/reference";
     public const string SecuritySchemeName = "ApiKey";
-    public const string StartMeetingOperation = "StartMeeting";
     public const string ScheduleMeetingOperation = "CreateScheduledMeeting";
-    public const string MeetingStatusOperation = "GetMeetingStatus";
-    public const string MediaCredentialsOperation = "CreateMediaCredentials";
+    public const string CreateMeetingOperation = "CreateMeeting";
+    public const string ListMeetingsOperation = "ListMeetings";
+    public const string MeetingStatusOperation = "GetMeeting";
+    public const string EndMeetingOperation = "EndMeeting";
+
+    private static readonly string[] MeetingStateValues = [Integrations.IntegrationMeetingEndpoints.Running, Integrations.IntegrationMeetingEndpoints.Absent];
+    private static readonly string[] AccessValues = ["open", "restricted"];
 
     private static readonly string[] ScheduleStateValues =
         [ScheduleStates.NotYetOpen, ScheduleStates.Early, ScheduleStates.Open, ScheduleStates.Overtime, ScheduleStates.Ended];
@@ -39,28 +43,23 @@ public static partial class IntegrationApiReference
     private static string? Meaning(string? operation, string status) => (operation, status) switch
     {
         (ScheduleMeetingOperation, "201") => "The link. Store it: it cannot be produced again.",
-        (StartMeetingOperation, "201") => "The meeting has started; this is its link.",
-        (MeetingStatusOperation, "200") => "Whether the meeting is running now.",
         (ScheduleMeetingOperation, "400") => "urn:meety:invalid-schedule, with the field that is wrong; without a type: the body is not valid JSON.",
-        (MediaCredentialsOperation, "200") => "The credentials. Hand them to the participant's client at once; store and log them nowhere.",
-        (MediaCredentialsOperation, "400") => "urn:meety:display-name-required, urn:meety:invalid-display-name or urn:meety:invalid-participant; "
-            + "without a type: the body is not valid JSON.",
-        (MediaCredentialsOperation, "404") => "urn:meety:conference-not-found: the meeting is not running, or this is not a meeting key of this server.",
-        (MediaCredentialsOperation, "409") => "urn:meety:conference-full: no place for a further participant.",
-        (MediaCredentialsOperation, "413") => "The body is too large.",
-        (MediaCredentialsOperation, "415") => "The body is not JSON.",
-        (MediaCredentialsOperation, "503") => "Repeating is safe. urn:meety:server-busy: try again after Retry-After. "
-            + "urn:meety:media-unavailable: LiveKit did not answer, or not in time.",
-        (StartMeetingOperation, "400") => "The body is not valid; nothing was started.",
-        (_, "401") => "urn:meety:api-key-invalid: no key, or not one of this server's.",
         (ScheduleMeetingOperation, "404") => "Scheduled meetings are off on this server.",
-        (MeetingStatusOperation, "404") => "urn:meety:conference-not-found: not a meeting key of this server.",
+        (CreateMeetingOperation, "201") => "The meeting was created now.",
+        (CreateMeetingOperation, "200") => "The same request came again: the running meeting, unchanged.",
+        (CreateMeetingOperation, "400") => "urn:meety:invalid-meeting, with the field that is wrong; without a type: the body is not valid JSON. Nothing was created.",
+        (CreateMeetingOperation, "409") => "urn:meety:reference-conflict: a meeting with this reference runs with other settings (or with settings Meety cannot read).",
+        (CreateMeetingOperation, "410") => "urn:meety:too-late: the request arrived after createBefore; nothing was created.",
+        (CreateMeetingOperation, "503") => "Repeating is safe. urn:meety:server-busy: try again after Retry-After. "
+            + "urn:meety:media-unavailable: LiveKit did not answer, or not in time; the meeting may exist all the same.",
+        (ListMeetingsOperation, "200") => "The running meetings of this integration whose settings can be read.",
+        (MeetingStatusOperation, "200") => "running or absent.",
+        (EndMeetingOperation, "204") => "Ended, or nothing ran.",
+        (_, "401") => "urn:meety:api-key-invalid: no key, or not one of this server's.",
         (_, "413") => "The body is too large; nothing was created.",
         (_, "415") => "The body is not JSON; nothing was created.",
         (_, "429") => "urn:meety:rate-limited: too many wrong keys from this address.",
-        (StartMeetingOperation, "503") => "urn:meety:server-busy: try again after Retry-After. urn:meety:capacity-reached: too many meetings are running. "
-            + "urn:meety:media-unavailable: LiveKit did not answer, or not in time; the meeting may have started all the same and then ends by itself.",
-        (MeetingStatusOperation, "503") => "Not known now, which never means ended. urn:meety:server-busy: ask again after Retry-After. "
+        (_, "503") => "Not known or not done now, which never means ended; repeating is safe. urn:meety:server-busy: ask again after Retry-After. "
             + "urn:meety:media-unavailable: LiveKit did not answer, or not in time.",
         _ => null,
     };
@@ -88,20 +87,21 @@ public static partial class IntegrationApiReference
             });
             options.AddOperationTransformer(async (operation, context, cancellationToken) =>
             {
-                if (operation.OperationId != StartMeetingOperation)
+                if (operation.OperationId != CreateMeetingOperation)
                 {
                     return;
                 }
 
-                OpenApiSchema schema = await context.GetOrCreateSchemaAsync(typeof(IntegrationMeetingRequest), cancellationToken: cancellationToken).ConfigureAwait(false);
-                context.Document!.AddComponent(nameof(IntegrationMeetingRequest), schema);
+                string name = nameof(Integrations.CreateMeetingRequest);
+                OpenApiSchema schema = await context.GetOrCreateSchemaAsync(typeof(Integrations.CreateMeetingRequest), cancellationToken: cancellationToken).ConfigureAwait(false);
+                context.Document!.AddComponent(name, schema);
                 operation.RequestBody = new OpenApiRequestBody
                 {
                     Required = false,
-                    Description = "Optional: how the link opens. Without a body (or with all false) the link is the plain meeting link.",
+                    Description = "Optional: without a body the meeting is open, named by Meety, with the server's limits.",
                     Content = new Dictionary<string, OpenApiMediaType>
                     {
-                        ["application/json"] = new() { Schema = new OpenApiSchemaReference(nameof(IntegrationMeetingRequest), context.Document) },
+                        ["application/json"] = new() { Schema = new OpenApiSchemaReference(name, context.Document) },
                     },
                 };
             });
@@ -115,10 +115,30 @@ public static partial class IntegrationApiReference
                     stateSchema.Enum = [.. ScheduleStateValues.Select(value => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(value))];
                 }
 
+                // Meeting state and access are strings with fixed values: say which.
+                if (context.JsonTypeInfo.Type == typeof(Integrations.MeetingStatusAnswer))
+                {
+                    SetEnum(schema, "state", MeetingStateValues);
+                }
+
+                if (context.JsonTypeInfo.Type == typeof(Integrations.MeetingStatusAnswer) || context.JsonTypeInfo.Type == typeof(Integrations.MeetingAnswer)
+                    || context.JsonTypeInfo.Type == typeof(Integrations.CreateMeetingRequest))
+                {
+                    SetEnum(schema, "access", AccessValues);
+                }
+
                 return Task.CompletedTask;
             });
         });
         return services;
+    }
+
+    private static void SetEnum(OpenApiSchema schema, string property, string[] values)
+    {
+        if (schema.Properties?.TryGetValue(property, out IOpenApiSchema? field) == true && field is OpenApiSchema concrete)
+        {
+            concrete.Enum = [.. values.Select(value => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(value))];
+        }
     }
 
     private static void AddRetryAfter(OpenApiOperation operation, string status, bool required, string description)
@@ -234,10 +254,11 @@ public static partial class IntegrationApiReference
                 Title = "Meety integration API",
                 Version = ComponentIdentity.Current.Version,
                 Description = $"Served by **{ComponentIdentity.Current}**.\n\n"
-                    + "Meeting links for other applications: a scheduled meeting's link (nothing is created until "
-                    + "someone joins within its period), an ordinary meeting started now, media credentials for clients of one's own, and whether a meeting is running. Every request needs one of the "
-                    + "server's keys as `Authorization: Bearer <key>`. Starting and planning are not deduplicated: retry only on 503 or a "
-                    + "network error. Guide: doc/integration-api.md in the Meety repository.",
+                    + "Meetings for other applications: meetings under the application's own reference (created, found again, "
+                    + "asked about and ended), and scheduled meetings' links (nothing is created until someone joins within its period). "
+                    + "Every request needs one of the application's keys as `Authorization: Bearer <key>`; it reaches only that "
+                    + "application's meetings. Creating, asking and ending can be repeated; planning is not deduplicated. "
+                    + "Guide: doc/integration-api.md in the Meety repository.",
                 License = new OpenApiLicense { Name = "MIT", Identifier = "MIT" },
             };
             document.Servers = [new OpenApiServer { Url = options.Value.PublicBaseUrl.TrimEnd('/') }];
@@ -247,7 +268,7 @@ public static partial class IntegrationApiReference
             {
                 Type = SecuritySchemeType.Http,
                 Scheme = "bearer",
-                Description = "One of the keys in Meety:Integration:ApiKeys. Keep it on servers, never in browsers or apps.",
+                Description = "One of an integration's keys (Meety:Integrations:N:Keys). Keep it on servers, never in browsers or apps.",
             };
             return Task.CompletedTask;
         }

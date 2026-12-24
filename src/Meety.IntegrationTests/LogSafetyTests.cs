@@ -49,7 +49,7 @@ public sealed class LogSafetyTests
     public async Task ScheduledAndIntegrationFlows_LogNoLinksKeysOrSecrets()
     {
         using MeetyFactory factory = ScheduledMeetingTests.Factory();
-        factory.Overrides["Meety:Integration:ApiKeys:0"] = IntegrationApiTests.Key;
+        IntegrationApiTests.Enable(factory);
         using HttpClient browser = factory.CreateBrowserClient();
         (await browser.PutAsJsonAsync(new Uri("/api/identity", UriKind.Relative), new { displayName = "Alice" }, Ct)).Dispose();
         using HttpClient caller = factory.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
@@ -63,24 +63,22 @@ public sealed class LogSafetyTests
         (await browser.PostAsync(new Uri($"/api/conferences/{token}/join", UriKind.Relative), null, Ct)).Dispose();
         using HttpResponseMessage scheduled = await caller.PostAsJsonAsync(new Uri("/integration/v1/scheduled-meetings", UriKind.Relative), new { startsAt = Iso(now.AddHours(2)), endsAt = Iso(now.AddHours(3)) }, Ct);
         string apiToken = JsonDocument.Parse(await scheduled.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("key").GetString()!;
-        using HttpResponseMessage instant = await caller.PostAsync(new Uri("/integration/v1/meetings", UriKind.Relative), null, Ct);
-        string instantKey = JsonDocument.Parse(await instant.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("key").GetString()!;
+        const string reference = "call:secret-reference-0b6f";
+        (await caller.PostAsJsonAsync(new Uri("/integration/v1/meetings", UriKind.Relative), new { reference, access = "restricted" }, Ct)).Dispose();
         (await browser.PostAsync(new Uri($"/api/conferences/{apiToken}/join", UriKind.Relative), null, Ct)).Dispose(); // refused: not open
-        foreach (string asked in (string[])[instantKey, apiToken, token[..20]])
+        foreach (string asked in (string[])[reference, apiToken, token[..20]])
         {
             (await caller.GetAsync(new Uri($"/integration/v1/meetings/{asked}", UriKind.Relative), Ct)).Dispose();
         }
-        using HttpResponseMessage launched = await caller.PostAsJsonAsync(new Uri("/integration/v1/meetings", UriKind.Relative), new { camera = true, joinDirectly = true }, Ct);
-        Uri launchUrl = new(JsonDocument.Parse(await launched.Content.ReadAsStringAsync(Ct)).RootElement.GetProperty("url").GetString()!);
-        string launch = Uri.UnescapeDataString(launchUrl.Query["?launch=".Length..]);
-        (await browser.GetAsync(new Uri(launchUrl.PathAndQuery.Replace("/conference/", "/api/conferences/", StringComparison.Ordinal), UriKind.Relative), Ct)).Dispose();
+
+        (await caller.DeleteAsync(new Uri($"/integration/v1/meetings/{reference}", UriKind.Relative), Ct)).Dispose();
         caller.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "wrong-" + IntegrationApiTests.Key);
         (await caller.PostAsync(new Uri("/integration/v1/meetings", UriKind.Relative), null, Ct)).Dispose();
 
         string all = string.Join('\n', factory.Logs.Records);
         Assert.Contains("Scheduled meeting started", all, StringComparison.Ordinal);
         Assert.Contains("Integration request with a missing or wrong API key", all, StringComparison.Ordinal);
-        foreach (string secret in (string[])[token, apiToken, instantKey, launch, launch[..20], IntegrationApiTests.Key, ScheduledMeetingTests.Secret, token[..20]])
+        foreach (string secret in (string[])[token, apiToken, reference, "secret-reference", IntegrationApiTests.Key, ScheduledMeetingTests.Secret, token[..20]])
         {
             Assert.DoesNotContain(secret, all, StringComparison.Ordinal);
         }

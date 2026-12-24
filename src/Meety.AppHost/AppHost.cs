@@ -113,7 +113,8 @@ if (integration)
         "integration-api-key", new GenerateParameterDefault { MinLength = 43, Special = false }, secret: true, persist: true);
     server
         .WithEnvironment("Meety__Scheduling__SigningSecret", signingSecret)
-        .WithEnvironment("Meety__Integration__ApiKeys__0", integrationKey)
+        .WithEnvironment("Meety__Integrations__0__Id", "aspire")
+        .WithEnvironment("Meety__Integrations__0__Keys__0", integrationKey)
         .WithEnvironment("Meety__Integration__ReferencePage", "true");
 }
 

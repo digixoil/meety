@@ -3,6 +3,7 @@ using Meety.Server.Conferences;
 using Meety.Server.Diagnostics;
 using Meety.Server.Hosting;
 using Meety.Server.Identity;
+using Meety.Server.Integrations;
 using Meety.Server.Media;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -65,6 +66,10 @@ builder.Services.AddSingleton<ScheduledMeetings>();
 builder.Services.AddTransient<ParticipantAdmission>(); // like the room client it asks
 builder.Services.AddSingleton<LaunchLinks>();
 builder.Services.AddSingleton<IntegrationKeys>();
+builder.Services.AddSingleton<MeetingNames>();
+builder.Services.AddSingleton<MeetingSeal>();
+builder.Services.AddSingleton<ParticipantHandles>();
+builder.Services.AddTransient<IntegrationMeetings>(); // like the room client it asks
 builder.Services.AddSingleton<SessionCorrelation>();
 builder.Services.AddSingleton<BrowserReportCapability>();
 builder.Services.AddSingleton<LiveKitEvents>();
@@ -80,6 +85,8 @@ builder.Services.AddHttpClient<ILiveKitRooms, LiveKitRoomClient>(LiveKitRoomClie
         client.MaxResponseContentBufferSize = LiveKitRoomClient.MaxResponseBytes;
     })
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+// Integration meetings use the same client (same name, so the same settings) through their own interface.
+builder.Services.AddHttpClient<IIntegrationRooms, LiveKitRoomClient>(LiveKitRoomClient.HttpClientName);
 builder.Services.AddHttpClient(LiveKitHealthCheck.HttpClientName, client =>
     {
         client.Timeout = TimeSpan.FromSeconds(3);

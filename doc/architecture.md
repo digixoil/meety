@@ -60,7 +60,7 @@ joined) and `departure_timeout` (after the last participant left);
 | `/api/conferences` | `POST` create (name required; `{"creationCode": "..."}` when a code is configured) → 201 with key and invitation URL |
 | `/api/conferences/{key}` | `GET` exists → 200, unknown or ended → 404. A scheduled link (82 characters) → 200 with its `schedule` (times, server `now`, state, running) whenever the link is genuine. `?launch=` (from an instant meeting's link): `launch` with the options when the server signed them for this key (Data Protection, purpose bound to the key), otherwise null; `url` is always the plain link |
 | `/api/conferences/{key}/join` | `POST` (name required) → LiveKit URL, join token, participant id; 409 when the meeting is full. A scheduled link may start its meeting within its period; outside it 409 `meeting-not-open` or `meeting-ended` with the schedule |
-| `/integration/v1/scheduled-meetings`, `/integration/v1/meetings`, `/integration/v1/meetings/{key}`, `/integration/v1/meetings/{key}/media-credentials` | Optional API for other applications, by key ([integration-api.md](integration-api.md)); without keys every `/integration` path answers ProblemDetails 404 |
+| `/integration/v1/scheduled-meetings`, `/integration/v1/meetings`, `/integration/v1/meetings/{id}` | Optional API for other applications, each with its own id and keys ([integration-api.md](integration-api.md)); without an integration every `/integration` path answers ProblemDetails 404. Integration meetings are LiveKit rooms named `i_` + an HMAC of the integration and its reference; their settings travel sealed (Data Protection) in the room's metadata, so Meety stores nothing |
 | `/integration/openapi/v1.json`, `/integration/reference/` | `GET` the integration API's OpenAPI 3.1 document (while the API is on) and its reference page (only with `Meety:Integration:ReferencePage`); no key needed. The page's inline start script is allowed by its hash in that answer's policy only |
 | other `/api/*` | ProblemDetails 404, never the client page |
 | `/health/live`, `/health/ready` | Liveness (process) and readiness (LiveKit's room API accepts Meety's credentials within 3 s; result reused for 5 s) |
@@ -226,7 +226,7 @@ flowchart LR
   JSON, otherwise 415, and at most 16 KiB, otherwise 413. HTML forms on other
   sites can therefore not act for a visitor, on top of the `SameSite=Lax`
   cookie. These checks protect browsers; they do not authenticate a client.
-- Conference requests (start, look up, join, media credentials) call LiveKit: at most 64 run at
+- Conference requests (start, look up, join, integration status) call LiveKit: at most 64 run at
   the same time across all visitors; beyond that, 503 `server-busy` at once.
   Starts take turns for counting and creating rooms; a start that waits more
   than 10 s for its turn, or finds 16 starts waiting already, gets the same
@@ -239,7 +239,7 @@ flowchart LR
   | Type `urn:meety:…` | Status | When |
   | --- | --- | --- |
   | `display-name-required` | 400 | no (valid) name cookie for an action that needs one |
-  | `invalid-display-name`, `invalid-participant` | 400 | media credentials for a name or a participant that cannot be used |
+  | `invalid-display-name` | 400 | a name that cannot be used |
   | `wrong-origin` | 403 | state change from another address than `Meety:PublicBaseUrl` |
   | `creation-code-required`, `creation-code-invalid` | 403 | a code is configured and missing or wrong |
   | `conference-not-found` | 404 | unknown or ended meeting |

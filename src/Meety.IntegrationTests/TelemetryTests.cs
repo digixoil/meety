@@ -17,7 +17,7 @@ using OpenTelemetry.Trace;
 namespace Meety.IntegrationTests;
 
 /// <summary>Telemetry export: off without an endpoint; with one, what an exporter receives is
-/// useful and holds no names, keys, links, launch options, tokens, cookies or secrets.</summary>
+/// useful and holds no names, keys, links, references, tokens, cookies or secrets.</summary>
 [Collection(TelemetryRunsAlone.Name)]
 public sealed class TelemetryTests
 {
@@ -59,7 +59,7 @@ public sealed class TelemetryTests
         List<MetricSnapshot> exportedMetrics = [];
         List<LogRecord> logs = [];
         using MeetyFactory factory = ScheduledMeetingTests.Factory();
-        factory.Overrides["Meety:Integration:ApiKeys:0"] = IntegrationApiTests.Key;
+        IntegrationApiTests.Enable(factory);
         factory.Overrides["OTEL_EXPORTER_OTLP_ENDPOINT"] = UnreachableEndpoint;
         // As in Development: ASP.NET Core logs each request with its path at this level.
         factory.Overrides["Logging:LogLevel:Microsoft.AspNetCore"] = "Information";
@@ -143,7 +143,7 @@ public sealed class TelemetryTests
     public async Task Logs_NameRoutesNotPaths_AtDevelopmentLevels()
     {
         using MeetyFactory factory = ScheduledMeetingTests.Factory();
-        factory.Overrides["Meety:Integration:ApiKeys:0"] = IntegrationApiTests.Key;
+        IntegrationApiTests.Enable(factory);
         // appsettings.Development.json: ASP.NET Core would log each request with its path.
         factory.Overrides["Logging:LogLevel:Default"] = "Information";
         factory.Overrides["Logging:LogLevel:Microsoft.AspNetCore"] = "Information";
@@ -259,11 +259,10 @@ public sealed class TelemetryTests
 
         using HttpClient caller = factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), HandleCookies = false });
         caller.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", IntegrationApiTests.Key);
-        using HttpResponseMessage started = await caller.PostAsJsonAsync(new Uri("/integration/v1/meetings", UriKind.Relative), new { camera = true, joinDirectly = true }, Ct);
-        string startedUrl = (await JsonAsync(started)).GetProperty("url").GetString()!;
-        string launch = Uri.UnescapeDataString(new Uri(startedUrl).Query["?launch=".Length..]);
-        string startedKey = new Uri(startedUrl).AbsolutePath.Split('/')[^1];
-        (await browser.GetAsync(new Uri($"/api/conferences/{startedKey}?launch={Uri.EscapeDataString(launch)}", UriKind.Relative), Ct)).Dispose();
+        const string reference = "call:telemetry-reference-77a";
+        using HttpResponseMessage started = await caller.PostAsJsonAsync(new Uri("/integration/v1/meetings", UriKind.Relative), new { reference, access = "restricted" }, Ct);
+        string occurrence = (await JsonAsync(started)).GetProperty("occurrence").GetString()!;
+        string startedKey = reference;
 
         DateTimeOffset now = factory.Time.GetUtcNow();
         using HttpResponseMessage scheduled = await caller.PostAsJsonAsync(new Uri("/integration/v1/scheduled-meetings", UriKind.Relative), new
@@ -288,7 +287,7 @@ public sealed class TelemetryTests
         factory.Rooms.Unavailable = true;
         (await browser.PostAsync(new Uri($"/api/conferences/{key}/join", UriKind.Relative), null, Ct)).Dispose();
 
-        return new Sensitive(name, key, cookie, token, launch, startedKey, scheduledKey);
+        return new Sensitive(name, key, cookie, token, occurrence, startedKey, scheduledKey);
     }
 
     private static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
@@ -354,7 +353,7 @@ public sealed class TelemetryTests
         return text.ToString();
     }
 
-    private sealed record Sensitive(string Name, string Key, string Cookie, string Token, string Launch, string StartedKey, string ScheduledKey)
+    private sealed record Sensitive(string Name, string Key, string Cookie, string Token, string Occurrence, string Reference, string ScheduledKey)
     {
         public const string ForeignTraceId = "4bf92f3577b34da6a3ce929d0e0e4736";
         public const string ForeignBaggage = "visitor-supplied-baggage-value";
@@ -363,7 +362,7 @@ public sealed class TelemetryTests
         public IEnumerable<(string What, string Value)> All =>
         [
             ("display name", Name), ("invitation key", Key), ("identity cookie", Cookie), ("access token", Token),
-            ("token signature", Token.Split('.')[2]), ("launch options", Launch), ("integration meeting key", StartedKey),
+            ("token signature", Token.Split('.')[2]), ("occurrence", Occurrence), ("integration reference", Reference),
             ("scheduled link", ScheduledKey), ("integration API key", IntegrationApiTests.Key), ("signing secret", ScheduledMeetingTests.Secret),
             ("LiveKit secret", MeetyFactory.LiveKitApiSecret), ("visitor's baggage", ForeignBaggage), ("user agent", UserAgent),
         ];

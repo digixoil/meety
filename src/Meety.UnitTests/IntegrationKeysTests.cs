@@ -12,11 +12,13 @@ public sealed class IntegrationKeysTests
     private static IntegrationKeys Keys(int budget = 2, params string[] keys)
     {
         MeetyOptions options = new() { Abuse = new AbuseOptions { FailedCodesPerQuarterHour = budget } };
+        IntegrationClient client = new() { Id = "app" };
         foreach (string key in keys)
         {
-            options.Integration.ApiKeys.Add(key);
+            client.Keys.Add(key);
         }
 
+        options.Integrations.Add(client);
         return new IntegrationKeys(Options.Create(options));
     }
 
@@ -68,5 +70,23 @@ public sealed class IntegrationKeysTests
         Assert.Equal(IntegrationKeyResult.Limited, keys.Evaluate("a", "Bearer wrong"));
         Assert.Equal(IntegrationKeyResult.Rejected, keys.Evaluate("b", "Bearer wrong"));
         Assert.Equal(IntegrationKeyResult.Accepted, keys.Evaluate("a", "Bearer " + First));
+    }
+
+    [Fact]
+    public void AKey_IdentifiesItsIntegration()
+    {
+        MeetyOptions options = new();
+        IntegrationClient one = new() { Id = "one" };
+        one.Keys.Add(First);
+        IntegrationClient two = new() { Id = "two" };
+        two.Keys.Add(Second);
+        options.Integrations.Add(one);
+        options.Integrations.Add(two);
+        using IntegrationKeys keys = new(Options.Create(options));
+
+        Assert.Equal(IntegrationKeyResult.Accepted, keys.Evaluate("a", "Bearer " + Second, out IntegrationClient? caller));
+        Assert.Same(two, caller);
+        Assert.Equal(IntegrationKeyResult.Rejected, keys.Evaluate("a", "Bearer wrong", out caller));
+        Assert.Null(caller);
     }
 }

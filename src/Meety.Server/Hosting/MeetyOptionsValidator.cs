@@ -149,35 +149,8 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
             failures.Add("Meety:Integration:LaunchMinutes must be between 1 and 1440.");
         }
 
-        IReadOnlyList<string> apiKeys = options.Integration.EffectiveKeys();
         string liveKitSecret = options.LiveKit.ApiSecret ?? string.Empty;
-        for (int i = 0; i < options.Integration.ApiKeys.Count; i++)
-        {
-            string key = options.Integration.ApiKeys[i]?.Trim() ?? string.Empty;
-            if (key.Length == 0)
-            {
-                continue;
-            }
-
-            if (key.Length is < IntegrationOptions.MinimumKeyLength or > IntegrationOptions.MaximumKeyLength
-                || key.Distinct().Count() < 8 || !IntegrationOptions.IsKeyText(key))
-            {
-                failures.Add($"Meety:Integration:ApiKeys:{i} must be empty or {IntegrationOptions.MinimumKeyLength} to {IntegrationOptions.MaximumKeyLength} random visible ASCII characters without spaces (openssl rand -base64 32).");
-            }
-
-            // Each secret has one purpose: a key must not double as another secret.
-            if (string.Equals(key, signingSecret, StringComparison.Ordinal)
-                || string.Equals(key, liveKitSecret, StringComparison.Ordinal)
-                || string.Equals(key, options.Abuse.CreationCode.Trim(), StringComparison.Ordinal))
-            {
-                failures.Add($"Meety:Integration:ApiKeys:{i} must differ from the other secrets (signing secret, LiveKit secret, creation code).");
-            }
-        }
-
-        if (apiKeys.Distinct(StringComparer.Ordinal).Count() != apiKeys.Count)
-        {
-            failures.Add("Meety:Integration:ApiKeys must not repeat a key.");
-        }
+        ValidateIntegrations(options, signingSecret, liveKitSecret, failures);
 
         if (signingSecret.Length > 0 && string.Equals(signingSecret, liveKitSecret, StringComparison.Ordinal))
         {
@@ -215,4 +188,127 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
             failures.Add($"{key} must be an absolute URL with scheme {string.Join(" or ", schemes)}.");
         }
     }
+
+    private static void ValidateIntegrations(MeetyOptions options, string signingSecret, string liveKitSecret, List<string> failures)
+    {
+        IntegrationOptions integration = options.Integration;
+        if (integration.MaxDurationMinutes is < 1 or > 10080)
+        {
+            failures.Add("Meety:Integration:MaxDurationMinutes must be between 1 and 10080 (7 days).");
+        }
+
+        if (integration.MaxConnections is < 0 or > 1000)
+        {
+            failures.Add("Meety:Integration:MaxConnections must be between 0 (LiveKit's limit) and 1000.");
+        }
+
+        HashSet<string> others = new(StringComparer.Ordinal) { signingSecret, liveKitSecret, options.Abuse.CreationCode.Trim() };
+        others.Remove(string.Empty);
+        for (int i = 0; i < integration.RoomSecrets.Count; i++)
+        {
+            string secret = integration.RoomSecrets[i]?.Trim() ?? string.Empty;
+            if (secret.Length > 0 && (secret.Length < IntegrationOptions.MinimumKeyLength || others.Contains(secret)))
+            {
+                failures.Add($"Meety:Integration:RoomSecrets:{i} must be empty or at least {IntegrationOptions.MinimumKeyLength} random characters, different from the other secrets.");
+            }
+        }
+
+        HashSet<string> ids = new(StringComparer.Ordinal);
+        HashSet<string> keys = new(StringComparer.Ordinal);
+        for (int i = 0; i < options.Integrations.Count; i++)
+        {
+            IntegrationClient client = options.Integrations[i];
+            if (client.IsBlank())
+            {
+                continue;
+            }
+
+            string name = $"Meety:Integrations:{i}";
+            string id = client.Id?.Trim() ?? string.Empty;
+            if (id.Length is 0 or > IntegrationClient.MaximumIdLength || !id.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
+            {
+                failures.Add($"{name}:Id must be 1 to {IntegrationClient.MaximumIdLength} letters, digits or '-'.");
+            }
+            else if (!ids.Add(id))
+            {
+                failures.Add($"{name}:Id repeats another integration's id.");
+            }
+
+            IReadOnlyList<string> effective = client.EffectiveKeys();
+            if (effective.Count == 0)
+            {
+                failures.Add($"{name}:Keys needs at least one key.");
+            }
+
+            for (int k = 0; k < client.Keys.Count; k++)
+            {
+                string key = client.Keys[k]?.Trim() ?? string.Empty;
+                if (key.Length == 0)
+                {
+                    continue;
+                }
+
+                if (key.Length is < IntegrationOptions.MinimumKeyLength or > IntegrationOptions.MaximumKeyLength
+                    || key.Distinct().Count() < 8 || !IntegrationOptions.IsKeyText(key))
+                {
+                    failures.Add($"{name}:Keys:{k} must be empty or {IntegrationOptions.MinimumKeyLength} to {IntegrationOptions.MaximumKeyLength} random visible ASCII characters without spaces (openssl rand -base64 32).");
+                }
+
+                // Each secret has one purpose: a key must not double as another secret.
+                if (others.Contains(key) || integration.EffectiveRoomSecrets().Contains(key, StringComparer.Ordinal))
+                {
+                    failures.Add($"{name}:Keys:{k} must differ from the other secrets (signing secret, LiveKit secret, creation code, room secrets).");
+                }
+
+                if (!keys.Add(key))
+                {
+                    failures.Add($"{name}:Keys:{k} repeats a key; every key belongs to one integration.");
+                }
+            }
+
+            for (int o = 0; o < client.ReturnOrigins.Count; o++)
+            {
+                if (!string.IsNullOrWhiteSpace(client.ReturnOrigins[o]) && !IsOrigin(client.ReturnOrigins[o]))
+                {
+                    failures.Add($"{name}:ReturnOrigins:{o} must be an origin such as https://app.example.com (no path).");
+                }
+            }
+
+            string url = client.NotificationUrl?.Trim() ?? string.Empty;
+            if (url.Length > 0)
+            {
+                if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? address) || address.Scheme is not ("https" or "http"))
+                {
+                    failures.Add($"{name}:NotificationUrl must be an absolute http or https address.");
+                }
+
+                if ((client.NotificationSecret?.Trim().Length ?? 0) < IntegrationOptions.MinimumKeyLength)
+                {
+                    failures.Add($"{name}:NotificationSecret must be at least {IntegrationOptions.MinimumKeyLength} random characters when notifications are on.");
+                }
+
+                if (string.IsNullOrWhiteSpace(client.NotificationKeyId) || client.NotificationKeyId.Trim().Length > 32 || !client.NotificationKeyId.Trim().All(char.IsAsciiLetterOrDigit))
+                {
+                    failures.Add($"{name}:NotificationKeyId must be 1 to 32 letters or digits.");
+                }
+            }
+
+            if (client.MaxConnections < 0 || (integration.MaxConnections > 0 && client.MaxConnections > integration.MaxConnections))
+            {
+                failures.Add($"{name}:MaxConnections must be between 0 and Meety:Integration:MaxConnections.");
+            }
+
+            if (client.MaxDurationMinutes < 0 || client.MaxDurationMinutes > integration.MaxDurationMinutes)
+            {
+                failures.Add($"{name}:MaxDurationMinutes must be between 0 and Meety:Integration:MaxDurationMinutes.");
+            }
+        }
+    }
+
+    private static bool IsOrigin(string? value) =>
+        Uri.TryCreate(value?.Trim(), UriKind.Absolute, out Uri? origin)
+        && origin.Scheme is "https" or "http"
+        && origin.AbsolutePath == "/" && string.IsNullOrEmpty(origin.Query) && string.IsNullOrEmpty(origin.Fragment)
+        && string.IsNullOrEmpty(origin.UserInfo)
+        && !value!.Trim().EndsWith('/');
 }

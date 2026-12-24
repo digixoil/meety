@@ -59,7 +59,7 @@ test('Scheduled: opened early, two people meet through the planned link', async 
   await bob.context.close();
 });
 
-test('Integration API: instant and scheduled meetings by key; a wrong key is refused', async ({ browser }) => {
+test('Integration API: a meeting and a scheduled link; a wrong key is refused', async ({ browser }) => {
   test.skip(!apiKey, 'needs the integration key of ci/e2e.sh');
   const { context, page } = await newVisitor(browser);
   const headers = { Authorization: `Bearer ${apiKey}` };
@@ -67,14 +67,10 @@ test('Integration API: instant and scheduled meetings by key; a wrong key is ref
   const refused = await page.request.post('/integration/v1/meetings', { headers: { Authorization: 'Bearer wrong-key-wrong-key-wrong-key-00' } });
   expect(refused.status()).toBe(401);
 
-  const instant = await page.request.post('/integration/v1/meetings', { headers });
-  expect(instant.status()).toBe(201);
-  const { url } = (await instant.json()) as { url: string };
-  await page.goto(new URL(url).pathname);
-  await setName(page, 'Carol');
-  await expect(page.getByRole('heading', { name: 'Ready to join?' })).toBeVisible();
-  await enterMeeting(page);
-  await expect(people(page)).toHaveCount(1);
+  const created = await page.request.post('/integration/v1/meetings', { headers });
+  expect(created.status()).toBe(201);
+  const { id, occurrence } = (await created.json()) as { id: string; occurrence: string };
+  expect((await page.request.delete(`/integration/v1/meetings/${id}?occurrence=${occurrence}`, { headers })).status()).toBe(204);
 
   const start = new Date(Date.now() + 60 * 60_000);
   const scheduled = await page.request.post('/integration/v1/scheduled-meetings', {

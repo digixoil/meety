@@ -26,7 +26,7 @@ public sealed partial class IntegrationReferenceTests
         MeetyFactory factory = ScheduledMeetingTests.Factory();
         if (keys)
         {
-            factory.Overrides["Meety:Integration:ApiKeys:0"] = IntegrationApiTests.Key;
+            IntegrationApiTests.Enable(factory);
         }
 
         if (page is { } on)
@@ -129,10 +129,10 @@ public sealed partial class IntegrationReferenceTests
         Assert.StartsWith($"Served by **{ComponentIdentity.Current}**.", document["info"]!["description"]!.GetValue<string>(), StringComparison.Ordinal);
 
         string[] paths = [.. document["paths"]!.AsObject().Select(path => path.Key)];
-        Assert.Equal(["/integration/v1/scheduled-meetings", "/integration/v1/meetings", "/integration/v1/meetings/{key}", "/integration/v1/meetings/{key}/media-credentials"], paths);
-        foreach (string path in paths[..2])
+        Assert.Equal(["/integration/v1/scheduled-meetings", "/integration/v1/meetings", "/integration/v1/meetings/{id}"], paths);
+        foreach ((string path, string method) in (ReadOnlySpan<(string, string)>)[("/integration/v1/scheduled-meetings", "post"), ("/integration/v1/meetings", "post")])
         {
-            JsonNode operation = document["paths"]![path]!["post"]!;
+            JsonNode operation = document["paths"]![path]![method]!;
             Assert.Equal("ApiKey", operation["security"]![0]!.AsObject().Single().Key);
 
             // What the middleware and filters answer, with Retry-After where the server sends it.
@@ -145,26 +145,27 @@ public sealed partial class IntegrationReferenceTests
             Assert.True(responses["429"]!["headers"]!["Retry-After"]!["required"]!.GetValue<bool>());
         }
 
-        JsonNode start = document["paths"]!["/integration/v1/meetings"]!["post"]!;
-        Assert.False(start["responses"]!["503"]!["headers"]!["Retry-After"]!["required"]?.GetValue<bool>() ?? false);
-        Assert.False(start["requestBody"]!["required"]?.GetValue<bool>() ?? false);
+        JsonNode create = document["paths"]!["/integration/v1/meetings"]!["post"]!;
+        Assert.False(create["responses"]!["503"]!["headers"]!["Retry-After"]!["required"]?.GetValue<bool>() ?? false);
+        Assert.False(create["requestBody"]!["required"]?.GetValue<bool>() ?? false);
+        Assert.Equal(["200", "201", "400", "401", "409", "410", "413", "415", "429", "503"], create["responses"]!.AsObject().Select(response => response.Key).Order(StringComparer.Ordinal));
         Assert.NotNull(document["paths"]!["/integration/v1/scheduled-meetings"]!["post"]!["requestBody"]);
 
-        JsonNode question = document["paths"]!["/integration/v1/meetings/{key}"]!["get"]!;
-        Assert.Equal("ApiKey", question["security"]![0]!.AsObject().Single().Key);
-        Assert.Equal(["200", "401", "404", "429", "503"], question["responses"]!.AsObject().Select(response => response.Key).Order(StringComparer.Ordinal));
-
-        JsonNode credentials = document["paths"]!["/integration/v1/meetings/{key}/media-credentials"]!["post"]!;
-        Assert.Equal("ApiKey", credentials["security"]![0]!.AsObject().Single().Key);
-        Assert.True(credentials["requestBody"]!["required"]!.GetValue<bool>());
-        Assert.Equal(["200", "400", "401", "404", "409", "413", "415", "429", "503"], credentials["responses"]!.AsObject().Select(response => response.Key).Order(StringComparer.Ordinal));
+        JsonNode list = document["paths"]!["/integration/v1/meetings"]!["get"]!;
+        Assert.Equal(["200", "401", "429", "503"], list["responses"]!.AsObject().Select(response => response.Key).Order(StringComparer.Ordinal));
+        JsonNode state = document["paths"]!["/integration/v1/meetings/{id}"]!["get"]!;
+        Assert.Equal("ApiKey", state["security"]![0]!.AsObject().Single().Key);
+        Assert.Equal(["200", "401", "429", "503"], state["responses"]!.AsObject().Select(response => response.Key).Order(StringComparer.Ordinal));
+        JsonNode end = document["paths"]!["/integration/v1/meetings/{id}"]!["delete"]!;
+        Assert.Equal(["204", "401", "429", "503"], end["responses"]!.AsObject().Select(response => response.Key).Order(StringComparer.Ordinal));
 
         JsonNode schemas = document["components"]!["schemas"]!;
-        Assert.Equal(["displayName"], schemas["IntegrationMediaCredentialsRequest"]!["required"]!.AsArray().Select(node => node!.GetValue<string>()));
-        Assert.Equal(["serverUrl", "accessToken", "expiresInSeconds"], schemas["IntegrationMediaCredentials"]!["required"]!.AsArray().Select(node => node!.GetValue<string>()));
-        Assert.Equal(["key", "running", "schedule"], schemas["IntegrationMeetingStatus"]!["required"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Equal(["id", "occurrence", "access", "createdAt", "endsBy"], schemas["MeetingAnswer"]!["required"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Equal(["running", "absent"], schemas["MeetingStatusAnswer"]!["properties"]!["state"]!["enum"]!.AsArray().Select(node => node!.GetValue<string>()));
         Assert.Equal(["startsAt", "endsAt"], schemas["IntegrationScheduleRequest"]!["required"]!.AsArray().Select(node => node!.GetValue<string>()));
-        Assert.Equal(["camera", "microphone", "joinDirectly", "closeOnLeave"], schemas["IntegrationMeetingRequest"]!["properties"]!.AsObject().Select(property => property.Key));
+        Assert.Equal(
+            ["reference", "access", "createBefore", "startTimeoutSeconds", "departureTimeoutSeconds", "maxConnections", "maxDurationMinutes"],
+            schemas["CreateMeetingRequest"]!["properties"]!.AsObject().Select(property => property.Key));
         Assert.Equal(
             [ScheduleStates.NotYetOpen, ScheduleStates.Early, ScheduleStates.Open, ScheduleStates.Overtime, ScheduleStates.Ended],
             schemas["ScheduleInfo"]!["properties"]!["state"]!["enum"]!.AsArray().Select(node => node!.GetValue<string>()));

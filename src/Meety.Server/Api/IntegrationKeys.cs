@@ -18,19 +18,20 @@ public enum IntegrationKeyResult
     Limited,
 }
 
-/// <summary>The shared keys of the integration API (<c>Authorization: Bearer &lt;key&gt;</c>).
+/// <summary>The keys of the integration API (<c>Authorization: Bearer &lt;key&gt;</c>); each belongs to one
+/// integration, which a request with it acts as.
 /// Keys are compared as SHA-256 hashes in constant time, so neither their length nor their content
 /// shows in the timing. Failures are counted per address with the creation code's budget; a right
 /// key is always accepted, so other clients' mistakes cannot lock out a working application.</summary>
 public sealed class IntegrationKeys : IDisposable
 {
-    private readonly byte[][] _hashes;
+    private readonly (byte[] Hash, IntegrationClient Client)[] _hashes;
     private readonly PartitionedRateLimiter<string> _failures;
 
     public IntegrationKeys(IOptions<MeetyOptions> options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        _hashes = [.. options.Value.Integration.EffectiveKeys().Select(key => SHA256.HashData(Encoding.UTF8.GetBytes(key)))];
+        _hashes = [.. options.Value.Integrations.SelectMany(client => client.EffectiveKeys().Select(key => (SHA256.HashData(Encoding.UTF8.GetBytes(key)), client)))];
         int budget = options.Value.Abuse.FailedCodesPerQuarterHour;
         _failures = PartitionedRateLimiter.Create<string, string>(client =>
             RateLimitPartition.GetFixedWindowLimiter(client, _ => new FixedWindowRateLimiterOptions
@@ -45,19 +46,25 @@ public sealed class IntegrationKeys : IDisposable
 
     public int Count => _hashes.Length;
 
-    public IntegrationKeyResult Evaluate(string client, string? authorization)
+    public IntegrationKeyResult Evaluate(string client, string? authorization) => Evaluate(client, authorization, out _);
+
+    /// <summary>The same, with the integration the key belongs to when it is accepted.</summary>
+    public IntegrationKeyResult Evaluate(string client, string? authorization, out IntegrationClient? integration)
     {
+        integration = null;
         if (TryReadBearer(authorization) is { } key)
         {
             byte[] actual = SHA256.HashData(Encoding.UTF8.GetBytes(key));
-            bool match = false;
-            foreach (byte[] expected in _hashes)
+            foreach ((byte[] expected, IntegrationClient owner) in _hashes)
             {
                 // Every key is compared, so the timing does not tell which one matched.
-                match |= CryptographicOperations.FixedTimeEquals(actual, expected);
+                if (CryptographicOperations.FixedTimeEquals(actual, expected))
+                {
+                    integration = owner;
+                }
             }
 
-            if (match)
+            if (integration is not null)
             {
                 return IntegrationKeyResult.Accepted;
             }
@@ -85,14 +92,25 @@ public sealed class IntegrationKeys : IDisposable
 /// <summary>Endpoint filter: only requests with a configured key reach the integration operations.</summary>
 public sealed class IntegrationKeyFilter(IntegrationKeys keys, ILogger<IntegrationKeyFilter> logger) : IEndpointFilter
 {
+    private static readonly object CallerKey = new();
+
+    /// <summary>The integration of the request's accepted key (set by this filter before the endpoint runs).</summary>
+    public static IntegrationClient Caller(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Items[CallerKey] as IntegrationClient
+            ?? throw new InvalidOperationException("The integration key filter did not run.");
+    }
+
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(next);
         HttpContext http = context.HttpContext;
-        switch (keys.Evaluate(RateLimitPolicies.ClientKey(http), http.Request.Headers.Authorization))
+        switch (keys.Evaluate(RateLimitPolicies.ClientKey(http), http.Request.Headers.Authorization, out IntegrationClient? integration))
         {
             case IntegrationKeyResult.Accepted:
+                http.Items[CallerKey] = integration;
                 return await next(context).ConfigureAwait(false);
             case IntegrationKeyResult.Rejected:
                 logger.IntegrationKeyRejected();
