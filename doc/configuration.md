@@ -152,6 +152,7 @@ What turns what on:
 | Variable | Purpose |
 | --- | --- |
 | `COMPOSE_FILE` | `compose.yaml` (pull image) or `compose.yaml:compose.build.yaml` (build from checkout); add `:compose.observability.yaml` for the Grafana stack ([observability.md](observability.md#grafana-stack-docker-compose)) |
+| `MEETY_LOCAL_IMAGE`, `MEETY_SOURCE_REVISION_ID`, `MEETY_SOURCE_BRANCH` | With `compose.build.yaml`: the name of the image built from the checkout (default `meety:local`), and the commit and branch it reports (default none) |
 | `COMPOSE_PATH_SEPARATOR` | `:` so `COMPOSE_FILE` works on every OS |
 | `COMPOSE_PROFILES` | `traefik` to run the bundled Traefik; empty otherwise |
 | `COMPOSE_PROJECT_NAME` | Prefix for containers, volumes and Traefik router names, and for the names by which the containers call each other (`<project>-app`, `<project>-livekit`); unique per host |
@@ -164,6 +165,8 @@ What turns what on:
 | `MEETY_RTC_BIND` | Interface for the media ports |
 | `MEETY_RTC_TCP_PORT`, `MEETY_RTC_UDP_PORT`, `MEETY_TURN_UDP_PORT` | Media port numbers (default 7881, 7882, 3478). Host and container use the same number because LiveKit advertises it to browsers; change one when it is taken and forward the new number |
 | `MEETY_TURN_ENABLED` | Embedded TURN (UDP `MEETY_TURN_UDP_PORT`, TLS via `turn.*:443`); `true` on servers so browsers behind strict NAT or firewalls can connect |
+| `MEETY_TURN_DENY_PEER_CIDRS`, `MEETY_TURN_ALLOW_PEER_CIDRS` | Hardened TURN: the networks TURN may not relay to, and the exceptions (LiveKit's `deny_peer_cidrs` and `allow_restricted_peer_cidrs`, JSON lists). Unset: standard TURN. Written by `set-turn-scope.sh` ([TURN security](deployment.md#turn-security)) |
+| `MEETY_TURN_STUN_SERVERS` | STUN servers (`host:port`, comma-separated) that `set-turn-scope.sh --discover` asks for the public address; default LiveKit's own |
 | `MEETY_ROOM_MAX_PARTICIPANTS`, `MEETY_ROOM_EMPTY_TIMEOUT`, `MEETY_ROOM_DEPARTURE_TIMEOUT` | Room limits and expiry (seconds) |
 | `MEETY_TRAEFIK_ENABLE` | Whether Traefik routes this stack |
 | `MEETY_EDGE_NETWORK`, `MEETY_EDGE_NETWORK_EXTERNAL` | Docker network shared with Traefik; external for an existing proxy |

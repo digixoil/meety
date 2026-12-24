@@ -18,7 +18,7 @@ before_v='(^|[ `(]|russlank/meety/(blob/|tree/)?)'
 tick='`'
 
 # v-prefixed versions (links, the clone command, prose), image references, the version to set,
-# versions in code spans (the tag table).
+# versions in code spans (the tag table) and the table's minor and major version.
 # A version that follows ":" or "/" outside the source links (other images) is not checked.
 stale="$(
   {
@@ -26,6 +26,9 @@ stale="$(
     grep -noE "russlank/meety:$semver" "$readme" | grep -vE ":$version\$" || true
     grep -noE "MEETY_VERSION=$semver" "$readme" | grep -vE "=$version\$" || true
     grep -noE "$tick$semver$tick" "$readme" | grep -vE ":$tick$version$tick\$" || true
+    # The tag table's row of the minor and major version: `X.Y`, `X`.
+    grep -noE "^\| $tick[0-9]+\.[0-9]+$tick, $tick[0-9]+$tick" "$readme" |
+      grep -vE ":\| $tick${version%.*}$tick, $tick${version%%.*}$tick\$" || true
   }
 )"
 if [ -n "$stale" ]; then

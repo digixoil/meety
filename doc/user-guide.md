@@ -209,6 +209,11 @@ meeting is kept.
 If you leave or lose the connection, the page offers **Rejoin** or **Try
 again** while the meeting still exists.
 
+A meeting that another application opened for you may close the tab, or
+take you back to that application, when you leave. When such a meeting is
+ended, the page says **The meeting has ended** and does the same after five
+seconds; **Close** does it at once.
+
 A **planned** meeting can be started again with its link until its planned
 end, even after everyone has left. After the planned end, the link says
 **This meeting has ended**.

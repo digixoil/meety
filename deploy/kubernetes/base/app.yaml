@@ -54,7 +54,7 @@ spec:
             - configMapRef:
                 name: meety-config
             # Meety__LiveKit__ApiKey, Meety__LiveKit__ApiSecret, optional Meety__Abuse__CreationCode,
-            # Meety__Scheduling__SigningSecret and Meety__Integration__ApiKeys__N.
+            # Meety__Scheduling__SigningSecret and Meety__Integrations__N__Id with __Keys__N.
             - secretRef:
                 name: meety-secrets
           env:

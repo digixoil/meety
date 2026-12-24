@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { PageHeading } from '../components/PageHeading';
 import type { LeaveAction } from '../api';
 import type { EndReason } from './session';
@@ -18,11 +18,15 @@ const endMessages: Record<EndReason, string> = {
 /** How long a page that could not close itself waits before it returns instead. */
 const closeOrReturnMilliseconds = 300;
 
+/** How long the page says that the meeting is over before it does what the application asked. */
+export const afterEndMilliseconds = 5_000;
+
 /** After the meeting: why it is over, and the way back in (or out). An application may ask that
- * leaving closes the page, returns to it, or tries to close and else returns; the session has
- * already released camera, microphone and connection. Browsers close only pages opened by a script
- * or with one history entry: otherwise this page stays, says it can be closed, and still offers
- * rejoining. */
+ * leaving closes the page, returns to it, or tries to close and else returns; the same happens a
+ * few seconds after the meeting ended or the person was removed for good, with a button to do it at
+ * once. The session has already released camera, microphone and connection. Browsers close only
+ * pages opened by a script or with one history entry: otherwise this page stays, says it can be
+ * closed, and still offers rejoining after leaving. */
 export function MeetingEnded({
   reason,
   onRejoin,
@@ -42,10 +46,20 @@ export function MeetingEnded({
   /** False: no way back in after being removed. */
   rejoinAfterRemoval?: boolean;
 }) {
-  const action = reason === 'left' ? onLeave : 'stay';
+  const removedForGood = reason === 'removed' && !rejoinAfterRemoval;
+  // Nothing to go back to: the meeting is gone, or the person may not come back.
+  const over = reason === 'ended' || removedForGood;
+  const action = reason === 'left' || over ? onLeave : 'stay';
   const closing = action === 'close' || (action === 'closeOrReturn' && returnUrl === null);
   const returning = returnUrl !== null && (action === 'return' || action === 'closeOrReturn');
+  const [due, setDue] = useState(!over);
   useEffect(() => {
+    if (due || action === 'stay') return;
+    const timer = window.setTimeout(() => setDue(true), afterEndMilliseconds);
+    return () => window.clearTimeout(timer);
+  }, [due, action]);
+  useEffect(() => {
+    if (!due) return;
     if (action === 'close' || action === 'closeOrReturn') window.close();
     if (!returning || returnUrl === null) return;
     if (action === 'return') {
@@ -58,13 +72,19 @@ export function MeetingEnded({
       closeOrReturnMilliseconds,
     );
     return () => window.clearTimeout(timer);
-  }, [action, returning, returnUrl]);
+  }, [due, action, returning, returnUrl]);
+
+  const heading = over
+    ? reason === 'ended'
+      ? 'The meeting has ended'
+      : 'You were removed'
+    : 'You left the meeting';
 
   if (returning && returnUrl !== null) {
     return (
       <section className="stack" aria-labelledby="ended-title">
         <div id="ended-title">
-          <PageHeading>You left the meeting</PageHeading>
+          <PageHeading>{heading}</PageHeading>
         </div>
         <p>
           <a href={returnUrl}>Back to the application</a>
@@ -77,19 +97,25 @@ export function MeetingEnded({
     return (
       <section className="stack" aria-labelledby="ended-title">
         <div id="ended-title">
-          <PageHeading>You left the meeting</PageHeading>
+          <PageHeading>{heading}</PageHeading>
         </div>
-        <p>You can close this tab.</p>
+        {due && <p>You can close this tab.</p>}
         <div className="actions">
-          <button type="button" onClick={onRejoin}>
-            Rejoin
-          </button>
+          {!due && (
+            <button type="button" onClick={() => setDue(true)}>
+              Close
+            </button>
+          )}
+          {!over && (
+            <button type="button" onClick={onRejoin}>
+              Rejoin
+            </button>
+          )}
         </div>
       </section>
     );
   }
 
-  const removedForGood = reason === 'removed' && !rejoinAfterRemoval;
   return (
     <section className="stack" aria-labelledby="ended-title">
       <div id="ended-title">

@@ -48,7 +48,7 @@ contents list.
 
 | Document | Contents |
 | --- | --- |
-| [integration-api.md](integration-api.md) | The integration API: access keys, scheduled and instant meetings, media credentials for other clients, whether a meeting is running, answer fields, errors and retries, what participants see |
+| [integration-api.md](integration-api.md) | The integration API: five minutes with curl, the life of a meeting, admissions by link or media credentials, notifications, states, errors and retries, scheduled meetings, what participants see, a checklist |
 | [api/integration-openapi-v1.json](api/integration-openapi-v1.json) | The exact contract (OpenAPI), for generated clients and tools |
 | [api/example-media-client.py](api/example-media-client.py) | A client without a browser that takes part in a meeting |
 

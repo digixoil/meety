@@ -151,6 +151,91 @@ describe('AdmissionPage', () => {
     }
   });
 
+  it('says that the meeting ended, then closes the page after 5 seconds as on leaving', async () => {
+    const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
+    try {
+      const { sessions } = open(() => json(entry({ joinDirectly: true, onLeave: 'close' })));
+      await screen.findByRole('toolbar', { name: 'Meeting controls' });
+      vi.useFakeTimers();
+
+      act(() => sessions[0]?.emit({ status: 'disconnected', endReason: 'ended' }));
+
+      expect(screen.getByRole('heading', { name: 'The meeting has ended' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+      expect(close).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(close).toHaveBeenCalled();
+      // The browser kept the page: nothing to rejoin.
+      expect(screen.getByText('You can close this tab.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Rejoin' })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+      close.mockRestore();
+    }
+  });
+
+  it('closes at once with Close after the meeting ended', async () => {
+    const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
+    try {
+      const { sessions } = open(() => json(entry({ joinDirectly: true, onLeave: 'close' })));
+      await screen.findByRole('toolbar', { name: 'Meeting controls' });
+
+      act(() => sessions[0]?.emit({ status: 'disconnected', endReason: 'ended' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+      expect(close).toHaveBeenCalled();
+    } finally {
+      close.mockRestore();
+    }
+  });
+
+  it('returns to the application 5 seconds after the meeting ended', async () => {
+    const assign = vi.fn();
+    const location = window.location;
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...location, hash: location.hash, assign },
+    });
+    try {
+      const { sessions } = open(() =>
+        json(
+          entry({
+            joinDirectly: true,
+            onLeave: 'return',
+            returnUrl: 'https://app.example.test/done',
+          }),
+        ),
+      );
+      await screen.findByRole('toolbar', { name: 'Meeting controls' });
+      vi.useFakeTimers();
+
+      act(() => sessions[0]?.emit({ status: 'disconnected', endReason: 'ended' }));
+
+      expect(screen.getByRole('link', { name: 'Back to the application' })).toBeInTheDocument();
+      expect(assign).not.toHaveBeenCalled();
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(assign).toHaveBeenCalledWith('https://app.example.test/done');
+    } finally {
+      vi.useRealTimers();
+      Object.defineProperty(window, 'location', { configurable: true, value: location });
+    }
+  });
+
+  it('keeps the page of a meeting that ended when the link asks to stay', async () => {
+    const close = vi.spyOn(window, 'close').mockImplementation(() => undefined);
+    try {
+      const { sessions } = open(() => json(entry({ joinDirectly: true })));
+      await screen.findByRole('toolbar', { name: 'Meeting controls' });
+
+      act(() => sessions[0]?.emit({ status: 'disconnected', endReason: 'ended' }));
+
+      expect(screen.getByRole('button', { name: 'OK' })).toBeInTheDocument();
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      close.mockRestore();
+    }
+  });
+
   it('offers no way back in after being removed', async () => {
     const { sessions } = open(() => json(entry({ joinDirectly: true })));
     await screen.findByRole('toolbar', { name: 'Meeting controls' });

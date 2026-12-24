@@ -44,8 +44,9 @@ does that.
   one. An open meeting's answer carries a common `link`.
 - Meety's page at `/join` enters with such a link: the devices it asks for,
   at once or after the pre-join screen, sound off until turned on, and
-  closing the tab or returning to the application on leaving. A removed
-  person is not offered to rejoin.
+  closing the tab or returning to the application on leaving, and 5 seconds
+  after the meeting ended (**Close** does it at once). A removed person is
+  not offered to rejoin.
 - The integration guide starts with five minutes of curl, follows the life
   of a meeting and ends with a checklist; `doc/api/meeting-states.json`
   says what each request answers in each state, checked against the server.

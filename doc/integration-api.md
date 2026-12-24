@@ -388,7 +388,7 @@ HTTP/1.1 200 OK
 | `sound` | `true` | Link: the others are heard from the start |
 | `joinDirectly` | `false` | Link: enter at once, without the **Ready to join?** screen |
 | `expiresInSeconds` | `300` | Link: how long it can be used to enter, at most 900 |
-| `onLeave` | `stay` | Link: `stay`, `close` (the tab), `return` (to `returnUrl`) or `closeOrReturn` |
+| `onLeave` | `stay` | Link: `stay`, `close` (the tab), `return` (to `returnUrl`) or `closeOrReturn`; on leaving, and 5 seconds after the meeting ended or the person was removed |
 | `returnUrl` | none | With `return` or `closeOrReturn` only: an address within the integration's return origins (`Meety:Integrations:N:ReturnOrigins`) |
 
 - **One admission, one connection.** The same link opened again (a reload,
@@ -510,8 +510,11 @@ says: the devices switched on, at once or after **Ready to join?** with the
 devices preset, the others silent with **Turn on sound** when `sound` is
 `false`. On leaving it stays, closes the tab, or returns to `returnUrl`
 (`closeOrReturn` returns where the browser keeps the tab open; browsers let
-a page close itself only when a script opened it). A person removed from the
-meeting is not offered to rejoin. A link that is forged, expired, of an
+a page close itself only when a script opened it). When the meeting ends,
+or the person is removed, the page says so and does the same after 5
+seconds; **Close** or **Back to the application** does it at once. With
+`stay` the page stays. A person removed from the meeting is not offered to
+rejoin. A link that is forged, expired, of an
 ended meeting, or for a full meeting shows one short sentence instead.
 
 The common link of an open meeting asks for a name first, like a meeting
