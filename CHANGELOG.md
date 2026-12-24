@@ -25,17 +25,24 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- `POST /integration/v1/meetings/{id}/admissions` lets one person in as one
+  connection: a personal link for Meety's page (sealed in the fragment, at
+  most 15 minutes, only for this occurrence), media credentials, or both.
+  `DELETE /integration/v1/meetings/{id}/connections/{connection}` disconnects
+  one. An open meeting's answer carries a common `link`.
 - `GET /integration/v1/meetings` lists the application's running meetings;
   `GET /integration/v1/meetings/{id}` says whether one runs and who is
   connected; `DELETE /integration/v1/meetings/{id}` ends it.
 - Settings `MEETY_INTEGRATION_MAX_DURATION_MINUTES` (1440),
-  `MEETY_INTEGRATION_MAX_CONNECTIONS` (0) and the optional
-  `MEETY_INTEGRATION_ROOM_SECRET`.
+  `MEETY_INTEGRATION_MAX_CONNECTIONS` (0),
+  `MEETY_INTEGRATION_MAX_CONNECTIONS_PER_PARTICIPANT` (4), and the optional
+  `MEETY_INTEGRATION_RETURN_ORIGIN` and `MEETY_INTEGRATION_ROOM_SECRET`.
 
 ### Removed
 
 - The status by meeting key (`GET /integration/v1/meetings/{key}`) and
-  `POST /integration/v1/meetings/{key}/media-credentials`.
+  `POST /integration/v1/meetings/{key}/media-credentials` (credentials are now
+  an admission's delivery).
 
 ## [0.4.3] - 2026-12-16
 

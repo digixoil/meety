@@ -87,6 +87,10 @@ public sealed class IntegrationOptions
     /// <summary>Most connections an integration meeting may allow; 0 leaves LiveKit's limit.</summary>
     public int MaxConnections { get; set; }
 
+    /// <summary>Most connections of one participant in one meeting, counted when an admission is
+    /// issued (best effort: admissions not yet used and simultaneous requests can exceed it by a few).</summary>
+    public int MaxConnectionsPerParticipant { get; set; } = 4;
+
     /// <summary>Secrets from which room names are derived. The first names new rooms; the others are
     /// still looked up, so a secret can be replaced while meetings run. Empty: derived from the
     /// LiveKit secret.</summary>

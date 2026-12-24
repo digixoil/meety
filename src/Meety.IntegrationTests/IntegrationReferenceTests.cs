@@ -129,7 +129,10 @@ public sealed partial class IntegrationReferenceTests
         Assert.StartsWith($"Served by **{ComponentIdentity.Current}**.", document["info"]!["description"]!.GetValue<string>(), StringComparison.Ordinal);
 
         string[] paths = [.. document["paths"]!.AsObject().Select(path => path.Key)];
-        Assert.Equal(["/integration/v1/scheduled-meetings", "/integration/v1/meetings", "/integration/v1/meetings/{id}"], paths);
+        Assert.Equal(
+            ["/integration/v1/scheduled-meetings", "/integration/v1/meetings", "/integration/v1/meetings/{id}", "/integration/v1/meetings/{id}/admissions",
+                "/integration/v1/meetings/{id}/connections/{connection}"],
+            paths);
         foreach ((string path, string method) in (ReadOnlySpan<(string, string)>)[("/integration/v1/scheduled-meetings", "post"), ("/integration/v1/meetings", "post")])
         {
             JsonNode operation = document["paths"]![path]![method]!;
@@ -160,7 +163,7 @@ public sealed partial class IntegrationReferenceTests
         Assert.Equal(["204", "401", "429", "503"], end["responses"]!.AsObject().Select(response => response.Key).Order(StringComparer.Ordinal));
 
         JsonNode schemas = document["components"]!["schemas"]!;
-        Assert.Equal(["id", "occurrence", "access", "createdAt", "endsBy"], schemas["MeetingAnswer"]!["required"]!.AsArray().Select(node => node!.GetValue<string>()));
+        Assert.Equal(["id", "occurrence", "access", "createdAt", "endsBy", "link"], schemas["MeetingAnswer"]!["required"]!.AsArray().Select(node => node!.GetValue<string>()));
         Assert.Equal(["running", "absent"], schemas["MeetingStatusAnswer"]!["properties"]!["state"]!["enum"]!.AsArray().Select(node => node!.GetValue<string>()));
         Assert.Equal(["startsAt", "endsAt"], schemas["IntegrationScheduleRequest"]!["required"]!.AsArray().Select(node => node!.GetValue<string>()));
         Assert.Equal(

@@ -31,6 +31,8 @@ public static partial class IntegrationApiReference
     public const string ListMeetingsOperation = "ListMeetings";
     public const string MeetingStatusOperation = "GetMeeting";
     public const string EndMeetingOperation = "EndMeeting";
+    public const string AdmitOperation = "CreateAdmission";
+    public const string RemoveConnectionOperation = "RemoveConnection";
 
     private static readonly string[] MeetingStateValues = [Integrations.IntegrationMeetingEndpoints.Running, Integrations.IntegrationMeetingEndpoints.Absent];
     private static readonly string[] AccessValues = ["open", "restricted"];
@@ -55,6 +57,12 @@ public static partial class IntegrationApiReference
         (ListMeetingsOperation, "200") => "The running meetings of this integration whose settings can be read.",
         (MeetingStatusOperation, "200") => "running or absent.",
         (EndMeetingOperation, "204") => "Ended, or nothing ran.",
+        (AdmitOperation, "200") => "The admission: its connection, with the link or the credentials asked for.",
+        (AdmitOperation, "400") => "urn:meety:invalid-admission, with the field that is wrong; without a type: the body is not valid JSON.",
+        (AdmitOperation, "404") => "urn:meety:conference-not-found: no such meeting runs now.",
+        (AdmitOperation, "409") => "urn:meety:conference-full: no place now (best effort). urn:meety:participant-limit: this participant has "
+            + "the most connections allowed. urn:meety:policies-unknown: Meety cannot read the meeting's settings; end it.",
+        (RemoveConnectionOperation, "204") => "Disconnected, or the connection was not there.",
         (_, "401") => "urn:meety:api-key-invalid: no key, or not one of this server's.",
         (_, "413") => "The body is too large; nothing was created.",
         (_, "415") => "The body is not JSON; nothing was created.",

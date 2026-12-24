@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""A client without a browser in a Meety meeting (doc/integration-api.md, "Media credentials").
+"""A client without a browser in a Meety meeting (doc/integration-api.md, "Admissions").
 
   pip install livekit==1.3.0
   export MEETY_URL=https://meet.example.com
   export MEETY_API_KEY=<integration key>
-  example-media-client.py                              starts a meeting and prints its link
-  example-media-client.py --key <key of a meeting>     enters a running one
+  example-media-client.py --meeting call-42      creates the open meeting call-42, or finds it, prints
+                                                 its common link and enters
 
 It plays a tone, says whom it hears, and leaves after --seconds. No sound card is needed.
 
@@ -40,9 +40,11 @@ def meety(method, path, body=None):
         return json.load(answer)
 
 
-def credentials(key, name, participant):
-    """Right before entering: they expire, and asking again does no harm."""
-    return meety("POST", f"/meetings/{key}/media-credentials", {"displayName": name, "participant": participant})
+def credentials(meeting, name, participant):
+    """An admission delivered as credentials, right before entering: one connection, for 5 minutes."""
+    admission = meety("POST", f"/meetings/{meeting}/admissions",
+                      {"deliver": "credentials", "displayName": name, "participant": participant})
+    return admission["credentials"]
 
 
 # --- The client ----------------------------------------------------------------------------------
@@ -98,27 +100,25 @@ async def take_part(server_url, access_token, seconds):
         await room.disconnect()
         print("left", flush=True)
         return
-    if reason == rtc.DisconnectReason.DUPLICATE_IDENTITY:
-        # Never enter again by yourself here: the two would push each other out for ever.
-        print("connected elsewhere", flush=True)
+    if reason in (rtc.DisconnectReason.PARTICIPANT_REMOVED, rtc.DisconnectReason.ROOM_DELETED):
+        # Removed or ended by the application: never enter again by yourself.
+        print("removed, or the meeting is over", flush=True)
     else:
-        print("the meeting is over, or the connection is lost", flush=True)
+        print("the connection is lost", flush=True)
 
 
 def main():
     options = argparse.ArgumentParser(description="Takes part in a Meety meeting without a browser.")
-    options.add_argument("--key", help="key of a running meeting; without it a new one is started")
+    options.add_argument("--meeting", default="example", help="your reference for the meeting")
     options.add_argument("--name", default="Example client")
     options.add_argument("--participant", default="example", help="the same value is the same participant")
     options.add_argument("--seconds", type=float, default=60)
     chosen = options.parse_args()
 
-    key = chosen.key
-    if not key:
-        meeting = meety("POST", "/meetings")
-        key = meeting["key"]
-        print(meeting["url"], flush=True)
-    given = credentials(key, chosen.name, chosen.participant)
+    # Creating again finds the running meeting: repeating is safe.
+    meeting = meety("POST", "/meetings", {"reference": chosen.meeting})
+    print(meeting["link"], flush=True)
+    given = credentials(meeting["id"], chosen.name, chosen.participant)
     asyncio.run(take_part(given["serverUrl"], given["accessToken"], chosen.seconds))
 
 

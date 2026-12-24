@@ -48,10 +48,6 @@ internal static class ConferenceProblems
     public static ProblemHttpResult InvalidName(string detail) => TypedResults.Problem(
         statusCode: StatusCodes.Status400BadRequest, title: "Invalid display name", detail: detail, type: "urn:meety:invalid-display-name");
 
-    public static ProblemHttpResult InvalidParticipant() => TypedResults.Problem(
-        statusCode: StatusCodes.Status400BadRequest, title: "Invalid participant",
-        detail: $"Give 1 to {ParticipantValue.MaxLength} characters without control characters, or leave it out.", type: "urn:meety:invalid-participant");
-
     public static ProblemHttpResult NotFound() => TypedResults.Problem(
         statusCode: StatusCodes.Status404NotFound, title: "Conference not found", detail: "The conference does not exist or has ended.", type: "urn:meety:conference-not-found");
 

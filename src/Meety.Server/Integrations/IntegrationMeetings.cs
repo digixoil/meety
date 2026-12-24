@@ -124,6 +124,24 @@ public sealed class IntegrationMeetings(IIntegrationRooms rooms, MeetingNames na
         }
     }
 
+    /// <summary>Disconnects one connection, when it is there. LiveKit removes by identity, so a
+    /// reconnection of the same admission in the same instant is hit as well.</summary>
+    public async Task RemoveConnectionAsync(IntegrationClient caller, string reference, string connection, CancellationToken cancellationToken)
+    {
+        if (await FindAsync(caller, reference, cancellationToken).ConfigureAwait(false) is not { } meeting)
+        {
+            return;
+        }
+
+        IReadOnlyList<LiveKitParticipant> connections = await ConnectionsAsync(meeting, cancellationToken).ConfigureAwait(false);
+        if (connections.FirstOrDefault(entry =>
+                ConnectionIdentity.TryParse(entry.Identity, out ConnectionIdentity identity)
+                && string.Equals(identity.Connection, connection, StringComparison.Ordinal)) is { } target)
+        {
+            await rooms.RemoveParticipantAsync(meeting.Room.Name, target.Identity, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>The room's record, when it can be read and is really this integration's.</summary>
     private FoundMeeting Open(IntegrationClient caller, LiveKitRoom room) =>
         seal.TryOpen(room.Metadata, out MeetingRecord record)

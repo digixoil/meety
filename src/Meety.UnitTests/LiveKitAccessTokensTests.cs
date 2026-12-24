@@ -81,14 +81,17 @@ public sealed class LiveKitAccessTokensTests
     }
 
     [Fact]
-    public void ParticipantId_IsTheSameOnEveryServer_AndDiffersByRoomParticipantAndSecret()
+    public void ParticipantHandle_IsTheSameOnEveryServer_AndDiffersByRoomParticipantAndSecret()
     {
-        string id = Tokens().ParticipantId("room", "alice@example.com");
+        static Meety.Server.Integrations.ParticipantHandles Handles(string secret = Secret) =>
+            new(Options.Create(new MeetyOptions { LiveKit = new LiveKitOptions { ApiKey = Key, ApiSecret = secret } }));
+        string id = Handles().For("room", "alice@example.com");
 
-        Assert.Equal(id, Tokens().ParticipantId("room", "alice@example.com"));
-        Assert.NotEqual(id, Tokens().ParticipantId("other-room", "alice@example.com"));
-        Assert.NotEqual(id, Tokens().ParticipantId("room", "Alice@example.com"));
-        Assert.NotEqual(id, Tokens(Secret + "x").ParticipantId("room", "alice@example.com"));
+        Assert.Equal(id, Handles().For("room", "alice@example.com"));
+        Assert.NotEqual(id, Handles().For("other-room", "alice@example.com"));
+        Assert.NotEqual(id, Handles().For("room", "Alice@example.com"));
+        Assert.NotEqual(id, Handles(Secret + "x").For("room", "alice@example.com"));
+        Assert.NotEqual(Handles().For("room", null), Handles().For("room", null));
         Assert.Matches("^p_[A-Za-z0-9_-]{22}$", id);
     }
 

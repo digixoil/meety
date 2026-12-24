@@ -202,6 +202,11 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
             failures.Add("Meety:Integration:MaxConnections must be between 0 (LiveKit's limit) and 1000.");
         }
 
+        if (integration.MaxConnectionsPerParticipant is < 1 or > 100)
+        {
+            failures.Add("Meety:Integration:MaxConnectionsPerParticipant must be between 1 and 100.");
+        }
+
         HashSet<string> others = new(StringComparer.Ordinal) { signingSecret, liveKitSecret, options.Abuse.CreationCode.Trim() };
         others.Remove(string.Empty);
         for (int i = 0; i < integration.RoomSecrets.Count; i++)

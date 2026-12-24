@@ -18,6 +18,7 @@ integration ([configuration.md](configuration.md#server-settings),
 - [Scheduled meeting](#scheduled-meeting)
 - [Meetings](#meetings)
 - [Meeting status](#meeting-status)
+- [Admissions](#admissions)
 - [Ending a meeting](#ending-a-meeting)
 - [Answer fields](#answer-fields)
 - [Errors and retries](#errors-and-retries)
@@ -78,6 +79,8 @@ with the server's, so it changes only with the contract.
 | `POST /integration/v1/meetings` | [Meetings](#meetings): create a meeting, or find the one running |
 | `GET /integration/v1/meetings` | [Meeting status](#meeting-status): your running meetings |
 | `GET /integration/v1/meetings/{id}` | [Meeting status](#meeting-status): is this meeting running, and who is connected? |
+| `POST /integration/v1/meetings/{id}/admissions` | [Admissions](#admissions): let one person in |
+| `DELETE /integration/v1/meetings/{id}/connections/{connection}` | [Admissions](#admissions): disconnect one connection |
 | `DELETE /integration/v1/meetings/{id}` | [Ending a meeting](#ending-a-meeting) |
 
 ## Access
@@ -167,7 +170,7 @@ curl -sS -X POST https://meet.example.com/integration/v1/meetings \
 HTTP/1.1 201 Created
 Location: /integration/v1/meetings/call-42
 
-{ "id": "call-42", "occurrence": "o_…", "access": "restricted", "createdAt": "…", "endsBy": "…" }
+{ "id": "call-42", "occurrence": "o_…", "access": "restricted", "createdAt": "…", "endsBy": "…", "link": null }
 ```
 
 | Field | Default | Meaning |
@@ -186,6 +189,10 @@ fields, and `409` `urn:meety:reference-conflict` otherwise; nothing changes
 then. Once it has ended, the same reference creates a new meeting with a
 new `occurrence`. `occurrence` tells one meeting under a reference from
 the next: keep it, and pass it when you end the meeting.
+
+An `open` meeting's answer has a `link` for everybody: whoever has it enters
+under a name of their own while this occurrence runs. A `restricted` meeting
+has none; people enter with [admissions](#admissions) only.
 
 Meety stores no meetings: they live in the media server only. Of a meeting
 that has ended nothing remains.
@@ -226,6 +233,59 @@ settings (for example after the operator changed secrets): `access` and
 - Ask every 30 seconds at most per meeting, and only while you need to know.
   Few questions are answered at the same time; more get `503`
   `urn:meety:server-busy`, so that they never hold up people who want to join.
+
+## Admissions
+
+An admission lets one person in, as one connection: with a personal link for
+Meety's page, with media credentials for a client of your own, or both.
+
+```sh
+curl -sS https://meet.example.com/integration/v1/meetings/call-42/admissions \
+  -H "Authorization: Bearer $MEETY_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"participant":"caller","displayName":"Alice Berg","camera":true,"microphone":true,"joinDirectly":true}'
+```
+
+```http
+HTTP/1.1 200 OK
+
+{ "participant": "p_…", "connection": "c_…", "expiresAt": "…",
+  "link": "https://meet.example.com/join#…", "credentials": null }
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `displayName` | required | The name the others see: 1 to 64 characters, without control or invisible characters |
+| `participant` | none | Your value for this person in this meeting, 1 to 128 characters, such as `caller`. The same value gives the same `participant`; without it every admission is a participant of its own |
+| `deliver` | `link` | `link`, `credentials` or `both` |
+| `camera`, `microphone` | `false` | Link: devices on when entering |
+| `sound` | `true` | Link: the others are heard from the start |
+| `joinDirectly` | `false` | Link: enter at once, without the **Ready to join?** screen |
+| `expiresInSeconds` | `300` | Link: how long it can be used to enter, at most 900 |
+| `onLeave` | `stay` | Link: `stay`, `close` (the tab), `return` (to `returnUrl`) or `closeOrReturn` |
+| `returnUrl` | none | With `return` or `closeOrReturn` only: an address within the integration's return origins (`Meety:Integrations:N:ReturnOrigins`) |
+
+- **One admission, one connection.** The same link opened again (a reload,
+  or a second device) is the same connection: the later one replaces the
+  earlier. Other admissions of the same participant are connections of their
+  own; a participant may have `Meety:Integration:MaxConnectionsPerParticipant`
+  (default 4) at a time.
+- **The link is a key.** Whoever has it enters as this person until
+  `expiresAt`: give it to that person only. Its secret part is in the
+  fragment (after `#`), which browsers do not send in addresses; Meety never
+  logs it. It enters only this occurrence: once the meeting has ended, the
+  link no longer works, also if the reference is used again.
+- **Credentials** are LiveKit's address and a token for one of
+  [LiveKit's SDKs](https://docs.livekit.io/reference/): `{ "serverUrl", "accessToken", "expiresInSeconds" }`.
+  The token is for entering within `expiresInSeconds` (300); a connection that
+  exists goes on after it. A token cannot be withdrawn.
+- Asking for a full meeting answers `409` `urn:meety:conference-full` (best
+  effort: entering can still fail when others came at the same time).
+
+`DELETE /integration/v1/meetings/{id}/connections/{connection}` disconnects
+one connection; the others stay, and Meety's page does not reconnect. It
+withdraws nothing: an admission that is still valid can enter again. The
+answer is always `204`.
 
 ## Ending a meeting
 
@@ -281,10 +341,14 @@ A scheduled meeting answers `201 Created` with:
 | Status | `type` | What to do |
 | --- | --- | --- |
 | 400 | `urn:meety:invalid-meeting` (with `field`) | Fix the request; do not retry |
+| 400 | `urn:meety:invalid-admission` (with `field`) | Fix the request; do not retry |
 | 400 | `urn:meety:invalid-schedule` (with `field`) | Fix the request; do not retry |
 | 401 | `urn:meety:api-key-invalid` | Check the key |
 | 404 | — | The API or scheduled meetings are off on this server, or it does not have this operation |
+| 404 | `urn:meety:conference-not-found` | [Admissions](#admissions): no such meeting runs now |
 | 409 | `urn:meety:reference-conflict` | A meeting with this reference runs with other settings. Use another reference, or end it first |
+| 409 | `urn:meety:conference-full`, `urn:meety:participant-limit` | [Admissions](#admissions): no place now, or this participant has the most connections allowed. Tell the user, or remove a connection |
+| 409 | `urn:meety:policies-unknown` | [Admissions](#admissions): Meety cannot read the meeting's settings (after its key ring was replaced). End it and create it again |
 | 410 | `urn:meety:too-late` | `createBefore` has passed; nothing was created |
 | 413, 415 | — | Body too large, or not JSON; nothing is created |
 | 429 | `urn:meety:rate-limited` | Too many wrong keys from your address; wait for `Retry-After` |

@@ -35,9 +35,11 @@ values.
 | `Meety:Scheduling:MaxDaysAhead`, `MaxHours` | no (90, 12) | | Latest planned end in days from now, and the longest planned meeting. Checked when a link is made only |
 | `Meety:Integrations:N:Id` | no | `booking` | An application that uses the [integration API](integration-api.md): 1–32 letters, digits or `-`, unique. It scopes the application's meetings, so keep it when replacing keys. No integration = API off; an entry with nothing set is ignored |
 | `Meety:Integrations:N:Keys:N` | with an `Id` | (32–512 random characters) | The application's keys, at least one; blank entries are ignored. Visible ASCII without spaces (they travel in the `Authorization` header), unique across integrations. Never logged |
+| `Meety:Integrations:N:ReturnOrigins:N` | no | `https://app.example.com` | Origins (no path) to which Meety's page may return after leaving, as an admission's `returnUrl` asks |
 | `Meety:Integrations:N:MaxConnections`, `MaxDurationMinutes` | no (0) | | Lower limits for this application's meetings; 0 = the server's below |
 | `Meety:Integration:MaxDurationMinutes` | no (1440) | | Longest integration meeting, 1–10080 minutes; a meeting may ask for less |
 | `Meety:Integration:MaxConnections` | no (0) | | Most connections per integration meeting, 0–1000; 0 = LiveKit's room limit |
+| `Meety:Integration:MaxConnectionsPerParticipant` | no (4) | | Most connections of one participant in one meeting, 1–100, counted when an admission is made (best effort) |
 | `Meety:Integration:RoomSecrets:N` | no | (32+ random characters) | Names integration meetings in LiveKit. Empty = derived from the LiveKit secret. The first names new meetings; keep a replaced one as the second until its meetings have ended. Never logged |
 | `Meety:Integration:LaunchMinutes` | no (15) | | How long an instant meeting's launch options (devices on, join at once) apply after the link is made, 1–1440; later the link opens the ordinary pre-join screen |
 | `Meety:Integration:ReferencePage` | no (`false`) | `true` | The API's reference page at `/integration/reference` (needs a key). The OpenAPI document at `/integration/openapi/v1.json` is served whenever the API is on |
@@ -169,7 +171,8 @@ What turns what on:
 | `MEETY_SCHEDULING_SIGNING_SECRET`, `MEETY_SCHEDULING_MAX_DAYS_AHEAD`, `MEETY_SCHEDULING_MAX_HOURS` | `Meety:Scheduling:*` ([Scheduled meetings](#scheduled-meetings)); empty secret = off |
 | `MEETY_INTEGRATION_ID`, `MEETY_INTEGRATION_API_KEY`, `MEETY_INTEGRATION_API_KEY_2` | `Meety:Integrations:0:Id` and `:Keys:0`, `:1` ([integration-api.md](integration-api.md)); the second key allows replacing one without a gap; empty = off |
 | `MEETY_INTEGRATION_ROOM_SECRET`, `MEETY_INTEGRATION_ROOM_SECRET_2` | `Meety:Integration:RoomSecrets:0` and `:1`; empty = derived from the LiveKit secret |
-| `MEETY_INTEGRATION_MAX_DURATION_MINUTES`, `MEETY_INTEGRATION_MAX_CONNECTIONS` | `Meety:Integration:MaxDurationMinutes` (default 1440) and `MaxConnections` (default 0) |
+| `MEETY_INTEGRATION_RETURN_ORIGIN` | `Meety:Integrations:0:ReturnOrigins:0`; empty = no return after leaving |
+| `MEETY_INTEGRATION_MAX_DURATION_MINUTES`, `MEETY_INTEGRATION_MAX_CONNECTIONS`, `MEETY_INTEGRATION_MAX_CONNECTIONS_PER_PARTICIPANT` | `Meety:Integration:MaxDurationMinutes` (default 1440), `MaxConnections` (default 0) and `MaxConnectionsPerParticipant` (default 4) |
 | `MEETY_INTEGRATION_REFERENCE_PAGE` | `Meety:Integration:ReferencePage` (default `false`) |
 | `MEETY_INTEGRATION_LAUNCH_MINUTES` | `Meety:Integration:LaunchMinutes` (default 15) |
 | `MEETY_TEST_MEETING_KEY` | Testing only: `Meety:TestMeeting:Key` ([Test meeting](#test-meeting)); empty = off |

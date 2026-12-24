@@ -51,10 +51,12 @@ services:
       Meety__Integrations__0__Id: ${MEETY_INTEGRATION_ID:-}
       Meety__Integrations__0__Keys__0: ${MEETY_INTEGRATION_API_KEY:-}
       Meety__Integrations__0__Keys__1: ${MEETY_INTEGRATION_API_KEY_2:-}
+      Meety__Integrations__0__ReturnOrigins__0: ${MEETY_INTEGRATION_RETURN_ORIGIN:-}
       Meety__Integration__RoomSecrets__0: ${MEETY_INTEGRATION_ROOM_SECRET:-}
       Meety__Integration__RoomSecrets__1: ${MEETY_INTEGRATION_ROOM_SECRET_2:-}
       Meety__Integration__MaxDurationMinutes: ${MEETY_INTEGRATION_MAX_DURATION_MINUTES:-1440}
       Meety__Integration__MaxConnections: ${MEETY_INTEGRATION_MAX_CONNECTIONS:-0}
+      Meety__Integration__MaxConnectionsPerParticipant: ${MEETY_INTEGRATION_MAX_CONNECTIONS_PER_PARTICIPANT:-4}
       Meety__Integration__ReferencePage: ${MEETY_INTEGRATION_REFERENCE_PAGE:-false}
       Meety__Integration__LaunchMinutes: ${MEETY_INTEGRATION_LAUNCH_MINUTES:-15}
       # Telemetry export (OpenTelemetry, OTLP): off while the endpoint is empty.

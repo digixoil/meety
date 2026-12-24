@@ -60,6 +60,7 @@ joined) and `departure_timeout` (after the last participant left);
 | `/api/conferences` | `POST` create (name required; `{"creationCode": "..."}` when a code is configured) → 201 with key and invitation URL |
 | `/api/conferences/{key}` | `GET` exists → 200, unknown or ended → 404. A scheduled link (82 characters) → 200 with its `schedule` (times, server `now`, state, running) whenever the link is genuine. `?launch=` (from an instant meeting's link): `launch` with the options when the server signed them for this key (Data Protection, purpose bound to the key), otherwise null; `url` is always the plain link |
 | `/api/conferences/{key}/join` | `POST` (name required) → LiveKit URL, join token, participant id; 409 when the meeting is full. A scheduled link may start its meeting within its period; outside it 409 `meeting-not-open` or `meeting-ended` with the schedule |
+| `/api/admissions/join` | `POST` with an integration admission link's fragment → LiveKit URL, join token, connection identity, name and how to enter (devices, `joinDirectly`, `onLeave`, `returnUrl`). The common link of an open meeting needs the visitor's name. 400 `admission-invalid`, 410 `admission-expired` or `meeting-ended` (another occurrence), 409 when full or `policies-unknown`. Tokens have the same grants as every other join |
 | `/integration/v1/scheduled-meetings`, `/integration/v1/meetings`, `/integration/v1/meetings/{id}` | Optional API for other applications, each with its own id and keys ([integration-api.md](integration-api.md)); without an integration every `/integration` path answers ProblemDetails 404. Integration meetings are LiveKit rooms named `i_` + an HMAC of the integration and its reference; their settings travel sealed (Data Protection) in the room's metadata, so Meety stores nothing |
 | `/integration/openapi/v1.json`, `/integration/reference/` | `GET` the integration API's OpenAPI 3.1 document (while the API is on) and its reference page (only with `Meety:Integration:ReferencePage`); no key needed. The page's inline start script is allowed by its hash in that answer's policy only |
 | other `/api/*` | ProblemDetails 404, never the client page |
@@ -240,6 +241,7 @@ flowchart LR
   | --- | --- | --- |
   | `display-name-required` | 400 | no (valid) name cookie for an action that needs one |
   | `invalid-display-name` | 400 | a name that cannot be used |
+  | `admission-invalid`, `admission-expired`, `meeting-ended`, `policies-unknown` | 400, 410, 410, 409 | an integration admission link that Meety did not seal, has expired, or names an occurrence that no longer runs; a meeting whose settings cannot be read |
   | `wrong-origin` | 403 | state change from another address than `Meety:PublicBaseUrl` |
   | `creation-code-required`, `creation-code-invalid` | 403 | a code is configured and missing or wrong |
   | `conference-not-found` | 404 | unknown or ended meeting |

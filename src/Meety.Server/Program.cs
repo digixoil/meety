@@ -70,6 +70,8 @@ builder.Services.AddSingleton<MeetingNames>();
 builder.Services.AddSingleton<MeetingSeal>();
 builder.Services.AddSingleton<ParticipantHandles>();
 builder.Services.AddTransient<IntegrationMeetings>(); // like the room client it asks
+builder.Services.AddSingleton<AdmissionSeal>();
+builder.Services.AddTransient<IntegrationAdmissions>();
 builder.Services.AddSingleton<SessionCorrelation>();
 builder.Services.AddSingleton<BrowserReportCapability>();
 builder.Services.AddSingleton<LiveKitEvents>();
@@ -168,7 +170,7 @@ app.UseRateLimiter();
 
 app.MapDiagnosticsEndpoints();
 RouteGroupBuilder api = app.MapGroup("/api").AddEndpointFilter<RequestOutcomeFilter>();
-api.MapIdentityEndpoints().MapConferenceEndpoints();
+api.MapIdentityEndpoints().MapConferenceEndpoints().MapAdmissionJoin();
 if (settings.Observability.IsDiagnostic)
 {
     api.MapBrowserDiagnostics();

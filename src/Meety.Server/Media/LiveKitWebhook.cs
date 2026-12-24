@@ -352,12 +352,14 @@ public sealed class LiveKitEvents(IOptions<MeetyOptions> options, TimeProvider t
         }
     }
 
-    /// <summary>From the room name's form only: "s_" scheduled, the test meeting's room, "r_" instant.</summary>
+    /// <summary>From the room name's form only: "s_" scheduled, the test meeting's room, "r_" instant,
+    /// "i_" an integration's.</summary>
     private string KindOf(string? room) =>
         room is null ? "unknown"
         : room.StartsWith("s_", StringComparison.Ordinal) ? "scheduled"
         : string.Equals(room, _testRoom, StringComparison.Ordinal) ? "test"
         : room.StartsWith("r_", StringComparison.Ordinal) ? "instant"
+        : Integrations.MeetingNames.IsMeetingRoom(room) ? "integration"
         : "other";
 
     private static string Reason(string? reason) =>

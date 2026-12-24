@@ -36,6 +36,7 @@ public static class RequestOutcome
     {
         MeetingKind.Scheduled => "scheduled",
         MeetingKind.Test => "test",
+        MeetingKind.Integration => "integration",
         _ => "instant",
     };
 

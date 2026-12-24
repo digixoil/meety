@@ -90,20 +90,20 @@ Accepted risks (documented, not mitigated in this version):
   - in Meety: the pre-join switches and **Join meeting** (capture starts only
     after entering; the switches are off on every visit and never stored); or
   - in an application the operator integrated (for example answering a
-    call), passed on by an instant meeting's link whose launch options the
-    server signed for that meeting. Nobody else can add them to a link; they
-    apply to the first opening only, for `Meety:Integration:LaunchMinutes`
-    (default 15) after the link was made; anything else in `launch` is
-    ignored. After such a join a notice says which devices are on.
+    call), passed on by a personal admission link whose devices the server
+    sealed for that one connection and occurrence. Nobody else can add them
+    to a link; they apply until the admission expires (at most 15 minutes
+    after it was made); anything else in the fragment is refused. After such
+    a join a notice says which devices are on.
 
     Meety trusts the integrated application here: it verifies who made the
     link, not that the person opening it agreed. Asking the person first (for
     example by answering the call, with the camera choice made there) is the
     application's task. The browser asks for permission only if none was given
     to this site before; with an earlier "allow", devices start without a
-    prompt. A link forwarded within its launch window opens the same way, so
-    integrations send it only to the person who accepted. Without launch
-    options, links open the pre-join screen with everything off.
+    prompt. A link forwarded before it expires opens the same way, so
+    integrations send it only to the person who accepted. Without such an
+    admission, links open the pre-join screen with everything off.
 - No device enumeration before a device is on; cameras are listed only while
   the camera is on.
 - A device that stops by itself is turned off, never replaced by another

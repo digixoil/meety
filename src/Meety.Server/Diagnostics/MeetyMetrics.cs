@@ -195,6 +195,7 @@ public enum MeetingKind
     Instant,
     Scheduled,
     Test,
+    Integration,
 }
 
 /// <summary>Who asked for a scheduled meeting: the web app or the integration API.</summary>
