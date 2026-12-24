@@ -151,6 +151,16 @@ internal static partial class HostingLog
     [LoggerMessage(EventId = 1007, Level = LogLevel.Information, Message = "LiveKit webhooks accepted at {Path}")]
     public static partial void LiveKitWebhooksEnabled(this ILogger logger, string path);
 
+    // Integration meetings: bounded facts only, never references, names or links.
+    [LoggerMessage(EventId = 1600, Level = LogLevel.Information, Message = "Ended an integration meeting at its latest end ({Basis})")]
+    public static partial void IntegrationMeetingExpired(this ILogger logger, string basis);
+
+    [LoggerMessage(EventId = 1601, Level = LogLevel.Warning, Message = "Integration meetings not checked for their end: LiveKit unavailable")]
+    public static partial void IntegrationSweepUnavailable(this ILogger logger);
+
+    [LoggerMessage(EventId = 1602, Level = LogLevel.Error, Message = "Integration meetings not checked for their end: unexpected failure")]
+    public static partial void IntegrationSweepFailed(this ILogger logger, Exception exception);
+
     [LoggerMessage(EventId = 1400, Level = LogLevel.Warning, Message = "LiveKit {Operation} failed with status {StatusCode}")]
     public static partial void LiveKitCallFailed(this ILogger logger, string operation, int statusCode);
 

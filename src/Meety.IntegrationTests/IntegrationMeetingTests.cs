@@ -342,4 +342,29 @@ public sealed class IntegrationMeetingTests
         Assert.True(from.Services.GetRequiredService<MeetingSeal>().TryOpen(metadata, out MeetingRecord record));
         return to.Services.GetRequiredService<MeetingSeal>().Seal(record);
     }
+
+    [Fact]
+    public async Task Sweep_EndsMeetingsAtTheirLatestEnd_UnreadableOnesAfterTheMaximum_AndNothingElse()
+    {
+        using MeetyFactory factory = Factory();
+        factory.Overrides["Meety:Integration:MaxDurationMinutes"] = "120";
+        using HttpClient client = IntegrationApiTests.Caller(factory);
+        (await CreateAsync(client, new { reference = "short", maxDurationMinutes = 10 })).Dispose();
+        (await CreateAsync(client, new { reference = "long" })).Dispose();
+        factory.IntegrationRooms.Add(new LiveKitRoomSpec(Name(factory, "lost"), "sealed-by-a-lost-key-ring", 0, 0, 0), factory.Time.GetUtcNow().AddMinutes(-115));
+        factory.IntegrationRooms.Add(new LiveKitRoomSpec("r_someone-elses-room", "", 0, 0, 0), factory.Time.GetUtcNow().AddDays(-3));
+        IntegrationMeetingSweep sweep = factory.Services.GetRequiredService<IntegrationMeetingSweep>();
+
+        Assert.Equal(0, await sweep.SweepOnceAsync(Ct));
+        factory.Time.Advance(TimeSpan.FromMinutes(10));
+        Assert.Equal(2, await sweep.SweepOnceAsync(Ct));
+
+        Assert.Equal([Name(factory, "lost"), Name(factory, "short")], factory.IntegrationRooms.Deleted.Order(StringComparer.Ordinal));
+        Assert.Equal("running", (await BodyAsync(await StatusAsync(client, "long"))).GetProperty("state").GetString());
+        Assert.Contains(factory.Logs.Records, record => record.Contains("|1600|Ended an integration meeting at its latest end (endsBy)", StringComparison.Ordinal));
+
+        factory.IntegrationRooms.Unavailable = true;
+        Assert.Equal(0, await sweep.SweepOnceAsync(Ct));
+        Assert.Contains(factory.Logs.Records, record => record.Contains("|1601|", StringComparison.Ordinal));
+    }
 }

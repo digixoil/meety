@@ -72,6 +72,8 @@ builder.Services.AddSingleton<ParticipantHandles>();
 builder.Services.AddTransient<IntegrationMeetings>(); // like the room client it asks
 builder.Services.AddSingleton<AdmissionSeal>();
 builder.Services.AddTransient<IntegrationAdmissions>();
+builder.Services.AddSingleton<IntegrationMeetingSweep>();
+builder.Services.AddHostedService(services => services.GetRequiredService<IntegrationMeetingSweep>());
 builder.Services.AddSingleton<SessionCorrelation>();
 builder.Services.AddSingleton<BrowserReportCapability>();
 builder.Services.AddSingleton<LiveKitEvents>();

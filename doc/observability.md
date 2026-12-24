@@ -265,6 +265,7 @@ route template; nothing below carries a key, link, token or name.
 | Look up a meeting | `GET /api/conferences/{key}` | `meety.livekit.ListRooms` | — | `meety.livekit.call.duration` |
 | Join | `POST /api/conferences/{key}/join` | `meety.livekit.ListRooms`; a scheduled or test meeting started by the join adds `meety.room.create` | 1301; 1305, 1309, 1310; Debug 1313, 1314 | `meety.conference.joins` |
 | Admissions | `POST /integration/v1/meetings/{id}/admissions`, `POST /api/admissions/join` | `meety.livekit.ListRooms`; with a participant `meety.livekit.ListParticipants` | 1301; Debug 1313 | `meety.conference.joins` with kind `integration` (credentials and redemptions) |
+| Latest end of integration meetings | none: at start and every minute while the API is on | `meety.livekit.ListRooms`; `meety.livekit.DeleteRoom` for each meeting past `endsBy` (unreadable ones: creation plus the server's maximum) | 1600; 1601 LiveKit unavailable, 1602 a defect | `meety.livekit.call.duration` |
 | Integration meetings | `POST`, `GET /integration/v1/meetings`; `GET`, `DELETE /integration/v1/meetings/{id}`, `DELETE …/connections/{connection}` | `meety.livekit.ListRooms`; creating adds `meety.livekit.CreateRoom`, a status `meety.livekit.ListParticipants`, ending `meety.livekit.DeleteRoom` | — | `meety.livekit.call.duration` |
 | Plan a meeting | `POST /api/scheduled-meetings`, `POST /integration/v1/scheduled-meetings` | — | 1308 | `meety.scheduled_meetings.planned` |
 | Name | `PUT`, `DELETE /api/identity/` | — | 1200 (an unreadable name cookie, treated as no name) | HTTP metrics |
@@ -295,7 +296,8 @@ line and in `meety.api.request.outcomes` by route.
 - **Catalog.** Every Meety message is a source-generated method in
   `src/Meety.Server/Hosting/HostingLog.cs` with a fixed event id: 1000 hosting,
   1100 API protections, 1200 identity, 1300 conferences and room creation,
-  1400 LiveKit (calls, readiness, webhooks), 1500 browser reports. Messages
+  1400 LiveKit (calls, readiness, webhooks), 1500 browser reports, 1600
+  integration meetings. Messages
   hold bounded facts (operation, status, counts, durations, outcomes), never
   names, keys, links, tokens or secrets.
 - **Request log** (category `Meety.Server.Requests`, event 1005). One line per

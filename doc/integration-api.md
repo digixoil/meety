@@ -181,7 +181,7 @@ Location: /integration/v1/meetings/call-42
 | `startTimeoutSeconds` | the server's | How long the meeting waits for its first connection, 1 to 86400 |
 | `departureTimeoutSeconds` | the server's | How long it stays after the last connection has left, 1 to 86400 |
 | `maxConnections` | the operator's limit | At most this many connections, within the operator's limit |
-| `maxDurationMinutes` | the operator's limit (24 hours by default) | The meeting ends at `endsBy` at the latest |
+| `maxDurationMinutes` | the operator's limit (24 hours by default) | The meeting ends at `endsBy` at the latest (Meety checks every minute), also with people in it |
 
 The request can be repeated safely. While a meeting with the reference
 runs, Meety answers `200` with it, if it was asked for with the same
