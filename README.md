@@ -131,7 +131,7 @@ All documents by reader and task: [doc/README.md](doc/README.md).
 
 ## Status
 
-Version 0.5.0 is the current release: meetings for small groups on one server
+Version 0.5.1 is the current release: meetings for small groups on one server
 (Docker Compose, or the Kubernetes example), planned meetings, and an
 optional integration API with which other applications keep meetings of their
 own, let people in one connection at a time (on Meety's page or with a client

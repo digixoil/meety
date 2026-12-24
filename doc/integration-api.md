@@ -529,7 +529,7 @@ the visitor's time zone and its state.
 **Before Meety 1.0.0 there is no promise.** A release may change the API so
 that an application has to be changed too. The [changelog](../CHANGELOG.md)
 then says so at the top of the release. Therefore run a fixed version of
-Meety, such as `0.5.0` and not `latest`, and read the changelog before
+Meety, such as `0.5.1` and not `latest`, and read the changelog before
 updating it.
 
 **From Meety 1.0.0 on,** an application written for one release keeps

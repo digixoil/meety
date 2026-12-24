@@ -780,8 +780,15 @@
         "description": "An admission: the connection it makes, and what was asked for."
       },
       "AdmissionRequestBody": {
+        "required": [
+          "displayName"
+        ],
         "type": "object",
         "properties": {
+          "displayName": {
+            "type": "string",
+            "description": "The name the others see: 1 to 64 characters."
+          },
           "deliver": {
             "type": [
               "null",
@@ -795,13 +802,6 @@
               "string"
             ],
             "description": "The application's value for this person in this meeting (1 to 128 characters, for example caller).\n    The same value gives the same participant; without it every admission is a participant of its own."
-          },
-          "displayName": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "The name the others see: 1 to 64 characters."
           },
           "camera": {
             "type": [

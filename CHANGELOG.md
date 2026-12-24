@@ -6,6 +6,17 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-25
+
+Corrections from the review of 0.5.0: admission links that can always be
+used, and two refusals that the integration API described too loosely.
+
+Upgrading: set `MEETY_VERSION=0.5.1` (Kubernetes: `newTag` in the overlay);
+also on Docker Hub as `docker.io/russlank/meety:0.5.1`. Nothing else changes in
+the configuration. An application that generates its client from the API
+description sees `displayName` of an admission as required: the server has
+always refused a request without it.
+
 ### Changed
 
 - The integration API description marks `displayName` of an admission as
@@ -1259,7 +1270,9 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/russlank/meety/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/russlank/meety/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/russlank/meety/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/russlank/meety/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/russlank/meety/compare/v0.4.0...v0.4.1
