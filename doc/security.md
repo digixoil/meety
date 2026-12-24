@@ -71,6 +71,11 @@ Accepted risks (documented, not mitigated in this version):
 - **An application with an integration key is trusted for its own meetings**:
   it creates, ends and lists them ([integration-api.md](integration-api.md));
   another application's key does not reach them.
+- **Notifications** go only to the address the operator configured for the
+  application, signed with its own secret (HMAC-SHA256 over time and body,
+  five-minute window), without redirects. Meety builds them itself: LiveKit's
+  webhook body (which carries the room's TURN password) is never forwarded,
+  kept or logged.
 - **The LiveKit secret is in the containers' environment**, and the cookie key
   ring is unencrypted on its volume: protect the host, `.env` and backups.
 - **Standard TURN relays to the internet** for anyone who can join a meeting

@@ -74,6 +74,10 @@ builder.Services.AddSingleton<AdmissionSeal>();
 builder.Services.AddTransient<IntegrationAdmissions>();
 builder.Services.AddSingleton<IntegrationMeetingSweep>();
 builder.Services.AddHostedService(services => services.GetRequiredService<IntegrationMeetingSweep>());
+builder.Services.AddSingleton<IntegrationNotifications>();
+builder.Services.AddHostedService(services => services.GetRequiredService<IntegrationNotifications>());
+builder.Services.AddHttpClient(IntegrationNotifications.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan) // each attempt has its own
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<SessionCorrelation>();
 builder.Services.AddSingleton<BrowserReportCapability>();
 builder.Services.AddSingleton<LiveKitEvents>();

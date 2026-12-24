@@ -38,7 +38,8 @@ public static class LiveKitWebhook
     }
 
     internal static async Task<IResult> ReceiveAsync(
-        HttpContext context, IOptions<MeetyOptions> options, TimeProvider time, LiveKitEvents events, ILoggerFactory loggers, CancellationToken cancellationToken)
+        HttpContext context, IOptions<MeetyOptions> options, TimeProvider time, LiveKitEvents events, Integrations.IntegrationNotifications notifications,
+        ILoggerFactory loggers, CancellationToken cancellationToken)
     {
         ILogger logger = loggers.CreateLogger(typeof(LiveKitWebhook));
         byte[]? body = await ReadBodyAsync(context, cancellationToken).ConfigureAwait(false);
@@ -62,6 +63,7 @@ public static class LiveKitWebhook
         }
 
         events.Record(received, context.Features.Get<IHttpActivityFeature>()?.Activity);
+        notifications.Accept(received);
         return TypedResults.Ok();
     }
 
@@ -175,10 +177,13 @@ public static class LiveKitWebhook
 }
 
 /// <summary>The parts of a LiveKit webhook event Meety records. Room name and participant identity
-/// are kept only to tell the meeting kind and to find the join's trace; they are never recorded.</summary>
+/// are kept only to tell the meeting kind and to find the join's trace; they are never recorded.
+/// Sid, metadata and end reason serve integration notifications only, which Meety builds itself.
+/// Nothing else of the body is read (it carries the room's TURN password).</summary>
 internal sealed record LiveKitEvent(
     string Name, string? RoomName, long? RoomCreatedMs, string? ParticipantId, long? JoinedMs,
-    string? DisconnectReason, string? TrackSource, long? CreatedMs, string? Id = null)
+    string? DisconnectReason, string? TrackSource, long? CreatedMs, string? Id = null,
+    string? RoomSid = null, string? RoomMetadata = null, string? EndReason = null)
 {
     public static LiveKitEvent? Parse(byte[] body)
     {
@@ -203,7 +208,10 @@ internal sealed record LiveKitEvent(
                 String(participant, "disconnectReason"),
                 String(track, "source"),
                 Milliseconds(root, null, "createdAt"),
-                String(root, "id"));
+                String(root, "id"),
+                String(room, "sid"),
+                String(room, "metadata"),
+                String(root, "roomEndReason"));
         }
         catch (JsonException)
         {

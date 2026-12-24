@@ -30,6 +30,10 @@ All notable changes are recorded here. The format follows
   most 15 minutes, only for this occurrence), media credentials, or both.
   `DELETE /integration/v1/meetings/{id}/connections/{connection}` disconnects
   one. An open meeting's answer carries a common `link`.
+- Signed notifications (`connection.joined`, `connection.left`,
+  `meeting.ended`) to an application's address, built from LiveKit's webhooks
+  (`MEETY_INTEGRATION_NOTIFICATION_URL`, `_SECRET`, `_KEY_ID`; needs
+  `MEETY_LIVEKIT_WEBHOOKS`).
 - `GET /integration/v1/meetings` lists the application's running meetings;
   `GET /integration/v1/meetings/{id}` says whether one runs and who is
   connected; `DELETE /integration/v1/meetings/{id}` ends it.

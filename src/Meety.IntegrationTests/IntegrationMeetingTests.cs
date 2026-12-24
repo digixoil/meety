@@ -173,7 +173,7 @@ public sealed class IntegrationMeetingTests
 
         Assert.Equal("running", running.GetProperty("state").GetString());
         Assert.Equal(occurrence, running.GetProperty("occurrence").GetString());
-        Assert.True(running.GetProperty("policiesKnown").GetBoolean());
+        Assert.Equal("known", running.GetProperty("policies").GetString());
         Assert.Equal("restricted", running.GetProperty("access").GetString());
         JsonElement connection = Assert.Single(running.GetProperty("connections").EnumerateArray());
         Assert.Equal("p_AAAAAAAAAAAAAAAAAAAAAA", connection.GetProperty("participant").GetString());
@@ -258,7 +258,7 @@ public sealed class IntegrationMeetingTests
         using HttpResponseMessage end = await client.DeleteAsync(new Uri("/integration/v1/meetings/call:5", UriKind.Relative), Ct);
 
         Assert.Equal("running", status.GetProperty("state").GetString());
-        Assert.False(status.GetProperty("policiesKnown").GetBoolean());
+        Assert.Equal("unknown", status.GetProperty("policies").GetString());
         Assert.Equal(JsonValueKind.Null, status.GetProperty("access").ValueKind);
         Assert.Empty(list.GetProperty("meetings").EnumerateArray());
         Assert.Equal(HttpStatusCode.Conflict, create.StatusCode);
@@ -331,7 +331,7 @@ public sealed class IntegrationMeetingTests
         using HttpResponseMessage again = await CreateAsync(afterClient, new { reference = "long" });
 
         Assert.Equal("running", status.GetProperty("state").GetString());
-        Assert.True(status.GetProperty("policiesKnown").GetBoolean());
+        Assert.Equal("known", status.GetProperty("policies").GetString());
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
         Assert.Equal(1, after.IntegrationRooms.Count);
     }

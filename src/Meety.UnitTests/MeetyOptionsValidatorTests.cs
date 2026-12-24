@@ -378,14 +378,18 @@ public sealed class MeetyOptionsValidatorTests
     }
 
     [Fact]
-    public void Validate_NotificationsNeedASecret()
+    public void Validate_NotificationsNeedASecret_OfTheirOwn_AndLiveKitsWebhooks()
     {
         MeetyOptions options = Valid();
         IntegrationClient client = AddIntegration(options, "app", GoodApiKey);
         client.NotificationUrl = "https://app.example.com/meety";
         Assert.Contains("NotificationSecret", Validate(options).FailureMessage, StringComparison.Ordinal);
+        client.NotificationSecret = GoodApiKey;
+        Assert.Contains("NotificationSecret", Validate(options).FailureMessage, StringComparison.Ordinal);
         client.NotificationSecret = "Hn4tW8qZ2vK6xP0rB5mC9yD3fG7jL1sA";
-        Assert.True(Validate(options).Succeeded);
+        Assert.Contains("needs Meety:Observability:LiveKitWebhooks", Validate(options).FailureMessage, StringComparison.Ordinal);
+        options.Observability.LiveKitWebhooks = true;
+        Assert.True(Validate(options).Succeeded, Validate(options).FailureMessage);
     }
 
     [Fact]

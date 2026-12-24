@@ -287,9 +287,17 @@ public sealed class MeetyOptionsValidator : IValidateOptions<MeetyOptions>
                     failures.Add($"{name}:NotificationUrl must be an absolute http or https address.");
                 }
 
-                if ((client.NotificationSecret?.Trim().Length ?? 0) < IntegrationOptions.MinimumKeyLength)
+                string notificationSecret = client.NotificationSecret?.Trim() ?? string.Empty;
+                if (notificationSecret.Length < IntegrationOptions.MinimumKeyLength || others.Contains(notificationSecret)
+                    || effective.Contains(notificationSecret, StringComparer.Ordinal))
                 {
-                    failures.Add($"{name}:NotificationSecret must be at least {IntegrationOptions.MinimumKeyLength} random characters when notifications are on.");
+                    failures.Add($"{name}:NotificationSecret must be at least {IntegrationOptions.MinimumKeyLength} random characters when notifications are on, different from the keys and the other secrets.");
+                }
+
+                // Notifications are built from LiveKit's webhooks, which only this setting accepts.
+                if (!options.Observability.LiveKitWebhooks)
+                {
+                    failures.Add($"{name}:NotificationUrl needs Meety:Observability:LiveKitWebhooks (and LiveKit's webhooks sent to Meety).");
                 }
 
                 if (string.IsNullOrWhiteSpace(client.NotificationKeyId) || client.NotificationKeyId.Trim().Length > 32 || !client.NotificationKeyId.Trim().All(char.IsAsciiLetterOrDigit))

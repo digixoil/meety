@@ -288,7 +288,7 @@ public sealed class DiagnosticsTests
         client.PostAsJsonAsync(new Uri("/api/diagnostics/browser", UriKind.Relative), new { capability, events }, Ct);
 
     /// <summary>As LiveKit signs it: HS256 with the API secret, issued by the key, the body's SHA-256 as a claim.</summary>
-    private static async Task<HttpResponseMessage> PostWebhookAsync(HttpClient client, string body, string secret, bool withExpiry = true)
+    internal static async Task<HttpResponseMessage> PostWebhookAsync(HttpClient client, string body, string secret, bool withExpiry = true)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(body);
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();

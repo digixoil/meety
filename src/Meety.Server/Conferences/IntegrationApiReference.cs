@@ -36,6 +36,7 @@ public static partial class IntegrationApiReference
 
     private static readonly string[] MeetingStateValues = [Integrations.IntegrationMeetingEndpoints.Running, Integrations.IntegrationMeetingEndpoints.Absent];
     private static readonly string[] AccessValues = ["open", "restricted"];
+    private static readonly string[] PoliciesValues = [Integrations.IntegrationMeetingEndpoints.PoliciesKnown, Integrations.IntegrationMeetingEndpoints.PoliciesUnknown];
 
     private static readonly string[] ScheduleStateValues =
         [ScheduleStates.NotYetOpen, ScheduleStates.Early, ScheduleStates.Open, ScheduleStates.Overtime, ScheduleStates.Ended];
@@ -127,6 +128,7 @@ public static partial class IntegrationApiReference
                 if (context.JsonTypeInfo.Type == typeof(Integrations.MeetingStatusAnswer))
                 {
                     SetEnum(schema, "state", MeetingStateValues);
+                    SetEnum(schema, "policies", PoliciesValues);
                 }
 
                 if (context.JsonTypeInfo.Type == typeof(Integrations.MeetingStatusAnswer) || context.JsonTypeInfo.Type == typeof(Integrations.MeetingAnswer)

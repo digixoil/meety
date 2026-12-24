@@ -1177,12 +1177,16 @@
             "description": "running only: when this occurrence began.",
             "format": "date-time"
           },
-          "policiesKnown": {
+          "policies": {
+            "enum": [
+              "known",
+              "unknown"
+            ],
             "type": [
               "null",
-              "boolean"
+              "string"
             ],
-            "description": "running only: false when Meety can no longer read the meeting's settings (after its key ring was\n    replaced); such a meeting can be asked about and ended, but admits nobody."
+            "description": "running only: known, or unknown when Meety can no longer read the meeting's settings (after its key\n    ring was replaced); such a meeting can be asked about and ended, but admits nobody."
           },
           "access": {
             "enum": [

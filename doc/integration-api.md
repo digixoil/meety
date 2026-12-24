@@ -20,6 +20,7 @@ integration ([configuration.md](configuration.md#server-settings),
 - [Meeting status](#meeting-status)
 - [Admissions](#admissions)
 - [Ending a meeting](#ending-a-meeting)
+- [Notifications](#notifications)
 - [Answer fields](#answer-fields)
 - [Errors and retries](#errors-and-retries)
 - [Compatibility](#compatibility)
@@ -209,7 +210,7 @@ curl -sS https://meet.example.com/integration/v1/meetings/call-42 \
 ```http
 HTTP/1.1 200 OK
 
-{ "id": "call-42", "state": "running", "occurrence": "o_…", "createdAt": "…", "policiesKnown": true,
+{ "id": "call-42", "state": "running", "occurrence": "o_…", "createdAt": "…", "policies": "known",
   "access": "restricted", "endsBy": "…",
   "connections": [ { "participant": "p_…", "connection": "c_…", "joinedAt": "…" } ] }
 ```
@@ -220,7 +221,7 @@ HTTP/1.1 200 OK
 | `200`, `state` `absent` | There is no such meeting now: it has ended, or never existed. Only `id` and `state` are set |
 | `503` | **Not known.** Never read it as "ended"; ask again later |
 
-With `policiesKnown` `false` the meeting runs but Meety cannot read its
+With `policies` `unknown` the meeting runs but Meety cannot read its
 settings (for example after the operator changed secrets): `access` and
 `endsBy` are then `null`, and creating it again answers 409 until it ends.
 
@@ -298,6 +299,38 @@ Everyone connected leaves at once. The answer is always `204`, also when the
 meeting no longer runs. With `occurrence`, only that occurrence ends: a
 later meeting under the same reference is left alone. Without it, whatever
 meeting runs under the reference ends.
+
+## Notifications
+
+With `Meety:Integrations:N:NotificationUrl`, Meety tells your server what
+happens in your meetings: a `POST` with a JSON body.
+
+| `type` | When | Fields besides the common ones |
+| --- | --- | --- |
+| `connection.joined` | A connection entered | `participant`, `connection`, `joinedAt` |
+| `connection.left` | A connection left | `participant`, `connection`, `reason`: `left` (by the person), `removed` (by you), `replaced` (the same admission entered again), `ended` (the meeting ended), `lost` (the connection broke; about 20 s after a device vanished), `unknown` |
+| `meeting.ended` | The meeting ended | `reason`: `deleted` (by you or at `endsBy`), `idle` (nobody came or everybody left), `shutdown` (rarely sent), `unknown` |
+
+Every notification has `id`, `type`, `occurredAt`, `meeting` (the id) and
+`occurrence`:
+
+```json
+{ "id": "n_…", "type": "connection.left", "occurredAt": "…", "meeting": "call-42",
+  "occurrence": "o_…", "participant": "p_…", "connection": "c_…", "reason": "left" }
+```
+
+- **Check the signature** before you act. The header
+  `Meety-Signature: t=<seconds>,k=<key id>,v1=<hex>` carries the time, the
+  key id (`NotificationKeyId`) and HMAC-SHA256 over `t` + `.` + the body
+  with `NotificationSecret`, in lower-case hex. Accept it only when `t` is
+  within five minutes of your clock, and compare in fixed time.
+- **They are hints.** Answer any `2xx` quickly. Meety tries again for about
+  two minutes on other answers (except `4xx` other than 408 and 429), then
+  drops it; a restart of Meety, or of the media server, loses them. The same
+  event may come twice with the same `id`. Confirm with a
+  [status](#meeting-status) before you rely on one, and ignore types you do
+  not know.
+- There is no `meeting.started` and no order across meetings.
 
 ## Answer fields
 

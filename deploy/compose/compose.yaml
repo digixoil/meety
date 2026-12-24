@@ -52,6 +52,9 @@ services:
       Meety__Integrations__0__Keys__0: ${MEETY_INTEGRATION_API_KEY:-}
       Meety__Integrations__0__Keys__1: ${MEETY_INTEGRATION_API_KEY_2:-}
       Meety__Integrations__0__ReturnOrigins__0: ${MEETY_INTEGRATION_RETURN_ORIGIN:-}
+      Meety__Integrations__0__NotificationUrl: ${MEETY_INTEGRATION_NOTIFICATION_URL:-}
+      Meety__Integrations__0__NotificationSecret: ${MEETY_INTEGRATION_NOTIFICATION_SECRET:-}
+      Meety__Integrations__0__NotificationKeyId: ${MEETY_INTEGRATION_NOTIFICATION_KEY_ID:-1}
       Meety__Integration__RoomSecrets__0: ${MEETY_INTEGRATION_ROOM_SECRET:-}
       Meety__Integration__RoomSecrets__1: ${MEETY_INTEGRATION_ROOM_SECRET_2:-}
       Meety__Integration__MaxDurationMinutes: ${MEETY_INTEGRATION_MAX_DURATION_MINUTES:-1440}

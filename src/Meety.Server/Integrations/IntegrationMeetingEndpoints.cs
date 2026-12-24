@@ -78,13 +78,13 @@ public sealed record ConnectionAnswer(string Participant, string Connection, Dat
 /// <param name="State">running: the meeting exists (also while nobody is in it). absent: no such meeting now, ended or never created.</param>
 /// <param name="Occurrence">running only: this life of the meeting.</param>
 /// <param name="CreatedAt">running only: when this occurrence began.</param>
-/// <param name="PoliciesKnown">running only: false when Meety can no longer read the meeting's settings (after its key ring was
-/// replaced); such a meeting can be asked about and ended, but admits nobody.</param>
+/// <param name="Policies">running only: known, or unknown when Meety can no longer read the meeting's settings (after its key
+/// ring was replaced); such a meeting can be asked about and ended, but admits nobody.</param>
 /// <param name="Access">running with known policies: open or restricted.</param>
 /// <param name="EndsBy">running with known policies: when Meety ends it at the latest.</param>
 /// <param name="Connections">running only: who is connected now.</param>
 public sealed record MeetingStatusAnswer(
-    string Id, string State, string? Occurrence = null, DateTimeOffset? CreatedAt = null, bool? PoliciesKnown = null,
+    string Id, string State, string? Occurrence = null, DateTimeOffset? CreatedAt = null, string? Policies = null,
     string? Access = null, DateTimeOffset? EndsBy = null, IReadOnlyList<ConnectionAnswer>? Connections = null);
 
 /// <summary>One running meeting in the list.</summary>
@@ -98,6 +98,8 @@ public static class IntegrationMeetingEndpoints
 {
     public const string Running = "running";
     public const string Absent = "absent";
+    public const string PoliciesKnown = "known";
+    public const string PoliciesUnknown = "unknown";
 
     public static RouteGroupBuilder MapIntegrationMeetings(this RouteGroupBuilder group)
     {
@@ -253,7 +255,7 @@ public static class IntegrationMeetingEndpoints
 
             MeetingRecord? record = meeting.Record;
             return TypedResults.Ok(new MeetingStatusAnswer(
-                id, Running, meeting.Occurrence, meeting.Room.CreatedAt, PoliciesKnown: record is not null,
+                id, Running, meeting.Occurrence, meeting.Room.CreatedAt, Policies: record is null ? PoliciesUnknown : PoliciesKnown,
                 Access: record is null ? null : AccessName(record.Policies.Access), EndsBy: record?.EndsBy, Connections: answers));
         }
         catch (LiveKitUnavailableException)
