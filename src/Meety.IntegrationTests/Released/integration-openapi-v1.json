@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "Meety integration API",
-    "description": "Served by **<build identity>**.\n\nMeeting links for other applications: a scheduled meeting's link (nothing is created until someone joins within its period), an ordinary meeting started now, media credentials for clients of one's own, and whether a meeting is running. Every request needs one of the server's keys as `Authorization: Bearer <key>`. Starting and planning are not deduplicated: retry only on 503 or a network error. Guide: doc/integration-api.md in the Meety repository.",
+    "description": "Served by **<build identity>**.\n\nMeetings for other applications: meetings under the application's own reference (created, found again, asked about and ended), and scheduled meetings' links (nothing is created until someone joins within its period). Every request needs one of the application's keys as `Authorization: Bearer <key>`; it reaches only that application's meetings. Creating, asking and ending can be repeated; planning is not deduplicated. Guide: doc/integration-api.md in the Meety repository.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
@@ -126,15 +126,15 @@
         "tags": [
           "Meetings"
         ],
-        "summary": "Start an ordinary meeting now",
-        "description": "Starts an ordinary meeting and returns its link, for example after a call is answered. The meeting exists from this answer; if nobody joins within the server's empty timeout (5 minutes in the Compose example) it ends. Send the link at once. A repeated request starts another meeting. The optional body says how the link opens (camera, microphone, joining without the pre-join screen, closing after leaving); the options are signed into the link's launch parameter, so they cannot be added to other links, and expire after the server's LaunchMinutes (default 15): open the link at once.",
-        "operationId": "StartMeeting",
+        "summary": "Create a meeting, or find it again",
+        "description": "Creates a meeting now. With a reference, the same request again returns the running meeting (200) with the same occurrence, and a request with other settings is refused (409): repeating after a lost answer is safe. Without a body the meeting is open, named by Meety, with the server's limits. Nothing is stored: the meeting lives in LiveKit and ends by its timeouts, its maximum duration, or a DELETE.",
+        "operationId": "CreateMeeting",
         "requestBody": {
-          "description": "Optional: how the link opens. Without a body (or with all false) the link is the plain meeting link.",
+          "description": "Optional: without a body the meeting is open, named by Meety, with the server's limits.",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/IntegrationMeetingRequest"
+                "$ref": "#/components/schemas/CreateMeetingRequest"
               }
             }
           }
@@ -170,11 +170,51 @@
             }
           },
           "201": {
-            "description": "The meeting has started; this is its link.",
+            "description": "The meeting was created now.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConferenceResponse"
+                  "$ref": "#/components/schemas/MeetingAnswer"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The same request came again: the running meeting, unchanged.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "urn:meety:invalid-meeting, with the field that is wrong; without a type: the body is not valid JSON. Nothing was created.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "urn:meety:reference-conflict: a meeting with this reference runs with other settings (or with settings Meety cannot read).",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "urn:meety:too-late: the request arrived after createBefore; nothing was created.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -199,8 +239,41 @@
               }
             }
           },
-          "400": {
-            "description": "The body is not valid; nothing was started.",
+          "503": {
+            "description": "Repeating is safe. urn:meety:server-busy: try again after Retry-After. urn:meety:media-unavailable: LiveKit did not answer, or not in time; the meeting may exist all the same.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; sent with urn:meety:server-busy only.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "List the running meetings",
+        "description": "This integration's running meetings whose settings Meety can read. For reconciliation: ask every few minutes at most. A meeting that is missing here may still run with unreadable settings; ask for its status by id.",
+        "operationId": "ListMeetings",
+        "responses": {
+          "401": {
+            "description": "urn:meety:api-key-invalid: no key, or not one of this server's.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -209,8 +282,37 @@
               }
             }
           },
+          "429": {
+            "description": "urn:meety:rate-limited: too many wrong keys from this address.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until wrong keys from this address are counted again.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "The running meetings of this integration whose settings can be read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingListAnswer"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "urn:meety:server-busy: try again after Retry-After. urn:meety:capacity-reached: too many meetings are running. urn:meety:media-unavailable: LiveKit did not answer, or not in time; the meeting may have started all the same and then ends by itself.",
+            "description": "Not known or not done now, which never means ended; repeating is safe. urn:meety:server-busy: ask again after Retry-After. urn:meety:media-unavailable: LiveKit did not answer, or not in time.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait; sent with urn:meety:server-busy only.",
@@ -235,17 +337,17 @@
         ]
       }
     },
-    "/integration/v1/meetings/{key}": {
+    "/integration/v1/meetings/{id}": {
       "get": {
         "tags": [
           "Meetings"
         ],
-        "summary": "Ask whether a meeting is running",
-        "description": "For the key of an ordinary or a scheduled meeting. Asking creates nothing, changes nothing and does not keep the meeting alive. running is false when there is no such meeting now; Meety stores no meetings, so it cannot tell an ended one from one that never existed. 503 means that the state is not known now, never that the meeting has ended. 404 with the type urn:meety:conference-not-found means that the key is not a meeting key of this server. Ask about a meeting every 30 seconds at most.",
-        "operationId": "GetMeetingStatus",
+        "summary": "Get a meeting's state",
+        "description": "running with its occurrence and connections, or absent. Meety stores no meetings, so absent cannot tell an ended meeting from one that never existed. 503 means that the state is not known now, never that the meeting has ended. Asking creates nothing and does not keep the meeting alive.",
+        "operationId": "GetMeeting",
         "parameters": [
           {
-            "name": "key",
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
@@ -284,17 +386,67 @@
             }
           },
           "200": {
-            "description": "Whether the meeting is running now.",
+            "description": "running or absent.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IntegrationMeetingStatus"
+                  "$ref": "#/components/schemas/MeetingStatusAnswer"
                 }
               }
             }
           },
-          "404": {
-            "description": "urn:meety:conference-not-found: not a meeting key of this server.",
+          "503": {
+            "description": "Not known or not done now, which never means ended; repeating is safe. urn:meety:server-busy: ask again after Retry-After. urn:meety:media-unavailable: LiveKit did not answer, or not in time.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; sent with urn:meety:server-busy only.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "End a meeting",
+        "description": "Ends the meeting for everybody at once. With occurrence, only that occurrence: a late request cannot end a newer one (best effort: only a recreation in the same instant is hit). 204 also when nothing runs; repeating is safe.",
+        "operationId": "EndMeeting",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "occurrence",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "urn:meety:api-key-invalid: no key, or not one of this server's.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -303,8 +455,30 @@
               }
             }
           },
+          "429": {
+            "description": "urn:meety:rate-limited: too many wrong keys from this address.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until wrong keys from this address are counted again.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Ended, or nothing ran."
+          },
           "503": {
-            "description": "Not known now, which never means ended. urn:meety:server-busy: ask again after Retry-After. urn:meety:media-unavailable: LiveKit did not answer, or not in time.",
+            "description": "Not known or not done now, which never means ended; repeating is safe. urn:meety:server-busy: ask again after Retry-After. urn:meety:media-unavailable: LiveKit did not answer, or not in time.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait; sent with urn:meety:server-busy only.",
@@ -329,17 +503,17 @@
         ]
       }
     },
-    "/integration/v1/meetings/{key}/media-credentials": {
+    "/integration/v1/meetings/{id}/admissions": {
       "post": {
         "tags": [
           "Meetings"
         ],
-        "summary": "Get media credentials for one participant",
-        "description": "For a client that shows the conversation itself, with one of LiveKit's SDKs, instead of opening the meeting's link. The meeting must be running; this starts none. Asking changes nothing: it can be repeated, and credentials that are not used expire. Only when a client enters does it replace an earlier connection of the same participant, which then ends with LiveKit's reason DUPLICATE_IDENTITY. The participant's own earlier connection does not count for a full meeting.",
-        "operationId": "CreateMediaCredentials",
+        "summary": "Admit one connection",
+        "description": "Lets one person enter a running meeting, open or restricted: with a personal link for Meety's page, with media credentials for a client of the application's own, or both. Each admission is one connection; the same admission used again (a reload) replaces its own connection, other admissions of the same participant stay. Refused while the meeting is full (409; best effort) or when the participant has too many connections.",
+        "operationId": "CreateAdmission",
         "parameters": [
           {
-            "name": "key",
+            "name": "id",
             "in": "path",
             "required": true,
             "schema": {
@@ -351,7 +525,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/IntegrationMediaCredentialsRequest"
+                "$ref": "#/components/schemas/AdmissionRequestBody"
               }
             }
           },
@@ -388,17 +562,17 @@
             }
           },
           "200": {
-            "description": "The credentials. Hand them to the participant's client at once; store and log them nowhere.",
+            "description": "The admission: its connection, with the link or the credentials asked for.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IntegrationMediaCredentials"
+                  "$ref": "#/components/schemas/AdmissionAnswer"
                 }
               }
             }
           },
           "400": {
-            "description": "urn:meety:display-name-required, urn:meety:invalid-display-name or urn:meety:invalid-participant; without a type: the body is not valid JSON.",
+            "description": "urn:meety:invalid-admission, with the field that is wrong; without a type: the body is not valid JSON.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -408,7 +582,7 @@
             }
           },
           "404": {
-            "description": "urn:meety:conference-not-found: the meeting is not running, or this is not a meeting key of this server.",
+            "description": "urn:meety:conference-not-found: no such meeting runs now.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -418,7 +592,7 @@
             }
           },
           "409": {
-            "description": "urn:meety:conference-full: no place for a further participant.",
+            "description": "urn:meety:conference-full: no place now (best effort). urn:meety:participant-limit: this participant has the most connections allowed. urn:meety:policies-unknown: Meety cannot read the meeting's settings; end it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -428,7 +602,7 @@
             }
           },
           "413": {
-            "description": "The body is too large.",
+            "description": "The body is too large; nothing was created.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -438,7 +612,7 @@
             }
           },
           "415": {
-            "description": "The body is not JSON.",
+            "description": "The body is not JSON; nothing was created.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -448,7 +622,92 @@
             }
           },
           "503": {
-            "description": "Repeating is safe. urn:meety:server-busy: try again after Retry-After. urn:meety:media-unavailable: LiveKit did not answer, or not in time.",
+            "description": "Not known or not done now, which never means ended; repeating is safe. urn:meety:server-busy: ask again after Retry-After. urn:meety:media-unavailable: LiveKit did not answer, or not in time.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; sent with urn:meety:server-busy only.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ]
+      }
+    },
+    "/integration/v1/meetings/{id}/connections/{connection}": {
+      "delete": {
+        "tags": [
+          "Meetings"
+        ],
+        "summary": "Remove one connection",
+        "description": "Disconnects one connection; the others stay. Meety's page does not reconnect after it. It withdraws nothing: an admission still valid can enter again. 204 also when the connection is not there; repeating is safe.",
+        "operationId": "RemoveConnection",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "connection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "urn:meety:api-key-invalid: no key, or not one of this server's.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "urn:meety:rate-limited: too many wrong keys from this address.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until wrong keys from this address are counted again.",
+                "required": true,
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Disconnected, or the connection was not there."
+          },
+          "503": {
+            "description": "Not known or not done now, which never means ended; repeating is safe. urn:meety:server-busy: ask again after Retry-After. urn:meety:media-unavailable: LiveKit did not answer, or not in time.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait; sent with urn:meety:server-busy only.",
@@ -476,6 +735,129 @@
   },
   "components": {
     "schemas": {
+      "AdmissionAnswer": {
+        "required": [
+          "participant",
+          "connection",
+          "expiresAt",
+          "link",
+          "credentials"
+        ],
+        "type": "object",
+        "properties": {
+          "participant": {
+            "type": "string",
+            "description": "The participant (p_…), as in the meeting's connections."
+          },
+          "connection": {
+            "type": "string",
+            "description": "The connection this admission makes (c_…); used again, it replaces its own earlier connection."
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "Until when the link can be used to enter.",
+            "format": "date-time"
+          },
+          "link": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "With deliver link or both: the personal link. It lets whoever has it enter as this person until\n    expiresAt: give it to that person only."
+          },
+          "credentials": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "With deliver credentials or both.",
+                "$ref": "#/components/schemas/MediaCredentials"
+              }
+            ]
+          }
+        },
+        "description": "An admission: the connection it makes, and what was asked for."
+      },
+      "AdmissionRequestBody": {
+        "type": "object",
+        "properties": {
+          "deliver": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "link (default): a link for Meety's page. credentials: LiveKit's address and a token, for a client of\n    the application's own. both."
+          },
+          "participant": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The application's value for this person in this meeting (1 to 128 characters, for example caller).\n    The same value gives the same participant; without it every admission is a participant of its own."
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name the others see: 1 to 64 characters."
+          },
+          "camera": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Link only: camera on when entering (default false)."
+          },
+          "microphone": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Link only: microphone on when entering (default false)."
+          },
+          "sound": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Link only: the others are heard from the start (default true)."
+          },
+          "joinDirectly": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Link only: enter at once, without the pre-join screen (default false)."
+          },
+          "expiresInSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Link only: how long the link can be used to enter, 1 to 900 (default 300). A connection that\n    exists goes on after it.",
+            "format": "int32"
+          },
+          "onLeave": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Link only: stay (default), close the tab, return to returnUrl, or closeOrReturn."
+          },
+          "returnUrl": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Link only, with return or closeOrReturn: an address within the integration's return origins."
+          }
+        },
+        "description": "Body of an admission: one connection of one person."
+      },
       "ConferenceResponse": {
         "required": [
           "key",
@@ -502,131 +884,105 @@
                 "$ref": "#/components/schemas/ScheduleInfo"
               }
             ]
-          },
-          "launch": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/LaunchOptions"
-              }
-            ]
           }
         },
-        "description": "A meeting's link. `TestMeeting`: the operator's test meeting, whose link keeps working.\n    `Schedule`: only for scheduled meetings. `Launch`: only when the link carries signed\n    launch options (see LaunchLinks)."
+        "description": "A meeting's link. `TestMeeting`: the operator's test meeting, whose link keeps working.\n    `Schedule`: only for scheduled meetings."
       },
-      "IntegrationMediaCredentials": {
+      "ConnectionAnswer": {
         "required": [
-          "serverUrl",
-          "accessToken",
-          "expiresInSeconds"
+          "participant",
+          "connection",
+          "joinedAt"
         ],
         "type": "object",
         "properties": {
-          "serverUrl": {
+          "participant": {
             "type": "string",
-            "description": "LiveKit's address, for the client's connect call."
+            "description": "The participant (p_…), the same for all of its connections in this meeting."
           },
-          "accessToken": {
+          "connection": {
             "type": "string",
-            "description": "The token for the same call. Whoever has it can enter as this participant: give it to that person's client only."
+            "description": "This connection (c_…), one per admission."
           },
-          "expiresInSeconds": {
+          "joinedAt": {
+            "type": "string",
+            "description": "When it joined.",
+            "format": "date-time"
+          }
+        },
+        "description": "One connection in a meeting."
+      },
+      "CreateMeetingRequest": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The application's name for the meeting (1 to 128 of letters, digits and -._~:), for example\n    call:0b6f…. The same reference with the same settings finds the running meeting again; one reference per occurrence."
+          },
+          "access": {
+            "enum": [
+              "open",
+              "restricted"
+            ],
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "open (default): whoever has the meeting's link enters. restricted: only admissions enter."
+          },
+          "createBefore": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Refuse the creation after this time (410): a late repetition creates nothing.",
+            "format": "date-time"
+          },
+          "startTimeoutSeconds": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
+              "null",
               "integer",
               "string"
             ],
-            "description": "How long the token can be used to enter. A connection that exists goes on after it.",
+            "description": "The meeting ends when nobody joins within this time after creation.",
+            "format": "int32"
+          },
+          "departureTimeoutSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "The meeting ends this long after the last connection left, unless somebody comes back.",
+            "format": "int32"
+          },
+          "maxConnections": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "Most connections at the same time, within the server's limit.",
+            "format": "int32"
+          },
+          "maxDurationMinutes": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "description": "The meeting ends at the latest this long after creation, within the server's limit.",
             "format": "int32"
           }
         },
-        "description": "What a LiveKit client needs to enter the meeting."
-      },
-      "IntegrationMediaCredentialsRequest": {
-        "required": [
-          "displayName"
-        ],
-        "type": "object",
-        "properties": {
-          "displayName": {
-            "type": "string",
-            "description": "The name the others see: 1 to 64 characters."
-          },
-          "participant": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "description": "The application's own value for this participant in this meeting, 1 to 128 characters. With the same value a\n    new connection replaces the earlier one of the same participant. Without it every answer is for a further participant."
-          }
-        },
-        "description": "Body of a request for media credentials: who enters the meeting."
-      },
-      "IntegrationMeetingRequest": {
-        "type": "object",
-        "properties": {
-          "camera": {
-            "type": [
-              "null",
-              "boolean"
-            ],
-            "description": "The camera is on when the visitor joins (the browser asks for permission as usual)."
-          },
-          "microphone": {
-            "type": [
-              "null",
-              "boolean"
-            ],
-            "description": "The microphone is on when the visitor joins."
-          },
-          "joinDirectly": {
-            "type": [
-              "null",
-              "boolean"
-            ],
-            "description": "Join at once, without the pre-join screen; a visitor without a saved name gives it first."
-          },
-          "closeOnLeave": {
-            "type": [
-              "null",
-              "boolean"
-            ],
-            "description": "After leaving, the meeting's tab closes; where the browser keeps it, a page says it can be closed."
-          }
-        },
-        "description": "Optional body of an instant-meeting request: how the link opens for everyone who\n    follows it. All default to false; without any of them the link is the plain meeting link."
-      },
-      "IntegrationMeetingStatus": {
-        "required": [
-          "key",
-          "running",
-          "schedule"
-        ],
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "description": "The key that was asked about."
-          },
-          "running": {
-            "type": "boolean",
-            "description": "True while the meeting exists, also while nobody is in it yet. False: there is no such meeting now."
-          },
-          "schedule": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "description": "Scheduled meetings only: the planned times and where the meeting stands now. Null for an ordinary meeting.",
-                "$ref": "#/components/schemas/ScheduleInfo"
-              }
-            ]
-          }
-        },
-        "description": "Whether a meeting is running now."
+        "description": "Body of a meeting request. Every field is optional: an empty body gives an open meeting\n    with a name of Meety's choice and the server's limits."
       },
       "IntegrationScheduleRequest": {
         "required": [
@@ -656,36 +1012,202 @@
         },
         "description": "Body of a scheduled-meeting request: ISO 8601 times with an offset (for example\n    `2026-12-14T09:00:00Z`), rounded down to whole seconds."
       },
-      "LaunchOptions": {
+      "MediaCredentials": {
         "required": [
-          "camera",
-          "microphone",
-          "joinDirectly"
+          "serverUrl",
+          "accessToken",
+          "expiresInSeconds"
         ],
         "type": "object",
         "properties": {
-          "camera": {
-            "type": "boolean"
+          "serverUrl": {
+            "type": "string",
+            "description": "LiveKit's address."
           },
-          "microphone": {
-            "type": "boolean"
+          "accessToken": {
+            "type": "string",
+            "description": "Valid for entering during expiresInSeconds; a connection goes on after it."
           },
-          "joinDirectly": {
-            "type": "boolean"
+          "expiresInSeconds": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "description": "The time to enter.",
+            "format": "int32"
+          }
+        },
+        "description": "What a client of the application's own needs to enter with one of LiveKit's SDKs."
+      },
+      "MeetingAnswer": {
+        "required": [
+          "id",
+          "occurrence",
+          "access",
+          "createdAt",
+          "endsBy",
+          "link"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The meeting's address in this API: the reference, or Meety's choice when none was given."
           },
-          "closeOnLeave": {
-            "type": "boolean",
-            "default": false
+          "occurrence": {
+            "type": "string",
+            "description": "This life of the meeting. A meeting created again under the same id has another occurrence."
           },
-          "expiresAt": {
+          "access": {
+            "enum": [
+              "open",
+              "restricted"
+            ],
+            "type": "string",
+            "description": "open or restricted."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When this occurrence began.",
+            "format": "date-time"
+          },
+          "endsBy": {
+            "type": "string",
+            "description": "When Meety ends it at the latest (within about a minute).",
+            "format": "date-time"
+          },
+          "link": {
             "type": [
               "null",
               "string"
             ],
-            "format": "date-time"
+            "description": "open meetings only: the common link, for everybody, valid while this occurrence runs. Whoever has it\n    enters under a name of their own. Keep it confidential like the meeting itself."
           }
         },
-        "description": "How a meeting link opens for whoever follows it: camera and microphone switched on in\n    advance, joining without the pre-join screen, and closing the page after leaving. Only an\n    integration caller can ask for them. `ExpiresAt`: until when the link applies them (later it\n    opens as any other link)."
+        "description": "A running meeting as created or found again."
+      },
+      "MeetingListAnswer": {
+        "required": [
+          "meetings"
+        ],
+        "type": "object",
+        "properties": {
+          "meetings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeetingSummary"
+            }
+          }
+        },
+        "description": "The integration's running meetings."
+      },
+      "MeetingStatusAnswer": {
+        "required": [
+          "id",
+          "state"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id that was asked about."
+          },
+          "state": {
+            "enum": [
+              "running",
+              "absent"
+            ],
+            "type": "string",
+            "description": "running: the meeting exists (also while nobody is in it). absent: no such meeting now, ended or never created."
+          },
+          "occurrence": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "running only: this life of the meeting."
+          },
+          "createdAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "running only: when this occurrence began.",
+            "format": "date-time"
+          },
+          "policies": {
+            "enum": [
+              "known",
+              "unknown"
+            ],
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "running only: known, or unknown when Meety can no longer read the meeting's settings (after its key\n    ring was replaced); such a meeting can be asked about and ended, but admits nobody."
+          },
+          "access": {
+            "enum": [
+              "open",
+              "restricted"
+            ],
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "running with known policies: open or restricted."
+          },
+          "endsBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "running with known policies: when Meety ends it at the latest.",
+            "format": "date-time"
+          },
+          "connections": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ConnectionAnswer"
+            },
+            "description": "running only: who is connected now."
+          }
+        },
+        "description": "A meeting's state now."
+      },
+      "MeetingSummary": {
+        "required": [
+          "id",
+          "occurrence",
+          "createdAt",
+          "connections"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "occurrence": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "connections": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "description": "One running meeting in the list."
       },
       "ProblemDetails": {
         "type": "object",
@@ -772,7 +1294,7 @@
     "securitySchemes": {
       "ApiKey": {
         "type": "http",
-        "description": "One of the keys in Meety:Integration:ApiKeys. Keep it on servers, never in browsers or apps.",
+        "description": "One of an integration's keys (Meety:Integrations:N:Keys). Keep it on servers, never in browsers or apps.",
         "scheme": "bearer"
       }
     }

@@ -349,9 +349,13 @@ With `state` `absent` only `id` and `state` are set. With `policies`
 A connection has `participant` (`p_…`, the same for one person in one
 meeting), `connection` (`c_…`, one per admission) and `joinedAt`.
 
-`GET /integration/v1/meetings` lists your running meetings with `id`,
+`GET /integration/v1/meetings` lists your running meetings, each with `id`,
 `occurrence`, `createdAt` and the number of `connections`; meetings whose
-policies are unknown are left out.
+policies are unknown are left out:
+
+```json
+{ "meetings": [ { "id": "call:4f1c…", "occurrence": "o_…", "createdAt": "2026-12-24T10:00:00Z", "connections": 2 } ] }
+```
 
 Asking does not start a meeting, change it or keep it alive. Few questions
 are answered at the same time; more get `503` `urn:meety:server-busy`, so
@@ -522,7 +526,7 @@ the visitor's time zone and its state.
 **Before Meety 1.0.0 there is no promise.** A release may change the API so
 that an application has to be changed too. The [changelog](../CHANGELOG.md)
 then says so at the top of the release. Therefore run a fixed version of
-Meety, such as `0.4.3` and not `latest`, and read the changelog before
+Meety, such as `0.5.0` and not `latest`, and read the changelog before
 updating it.
 
 **From Meety 1.0.0 on,** an application written for one release keeps

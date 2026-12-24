@@ -131,10 +131,11 @@ All documents by reader and task: [doc/README.md](doc/README.md).
 
 ## Status
 
-Version 0.4.3 is the current release: meetings for small groups on one server
+Version 0.5.0 is the current release: meetings for small groups on one server
 (Docker Compose, or the Kubernetes example), planned meetings, and an
-optional integration API with which other applications start and plan meetings,
-ask whether one is running, and let people take part with a client of their own.
+optional integration API with which other applications keep meetings of their
+own, let people in one connection at a time (on Meety's page or with a client
+of their own), learn who is connected, and hear about it in signed notifications.
 Changes are listed in [CHANGELOG.md](CHANGELOG.md), with known limitations.
 Release images are on Docker Hub as
 [`russlank/meety`](https://hub.docker.com/r/russlank/meety).

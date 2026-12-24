@@ -6,6 +6,18 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
+Meetings for other applications: each application has its own meetings, lets
+people in one connection at a time, and hears when someone comes or goes.
+
+Upgrading: set `MEETY_VERSION=0.5.0` (Kubernetes: `newTag` in the overlay);
+also on Docker Hub as `docker.io/russlank/meety:0.5.0`. Meetings on Meety's own
+page and scheduled meetings work as before. An application that uses the
+integration API must be changed for it, and configured as an integration
+(`MEETY_INTEGRATION_ID`, `MEETY_INTEGRATION_API_KEY`): Meety Nexus from 0.5.0
+does that.
+
 **The integration API changes incompatibly.** Applications that use
 `/integration/v1/meetings` must be changed; scheduled meetings are unchanged.
 
@@ -56,6 +68,18 @@ All notable changes are recorded here. The format follows
   an admission's delivery). Launch links are gone with the instant meetings,
   and so are `launch` in the scheduled meeting's answer and
   `MEETY_INTEGRATION_LAUNCH_MINUTES`.
+
+### Known limitations
+
+- The `linux/arm64` image has not been run on ARM hardware yet; the
+  application files are the same as in the tested `linux/amd64` image.
+- Admission links (the part after `#`) were tried in Chromium; Firefox,
+  Safari and links opened from phone apps or QR scanners are not checked yet.
+- After a meeting has ended, Meety's page relies on LiveKit's client not to
+  reconnect; a removed connection of a modified client can come back for up
+  to about 10 minutes with its refreshed token.
+- Notifications are hints: one can be lost or come late, so an application
+  reads the status as well.
 
 ## [0.4.3] - 2026-12-16
 

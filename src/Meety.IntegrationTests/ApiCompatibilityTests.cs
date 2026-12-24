@@ -21,20 +21,6 @@ public sealed class ApiCompatibilityTests
     /// as the comparison words them. Empty again after each release.</summary>
     private static readonly string[] Announced =
     [
-        "POST /integration/v1/scheduled-meetings 201.launch: removed",
-        "POST /integration/v1/meetings: operationId changed (generated clients use it as a name)",
-        "POST /integration/v1/meetings body.camera: removed",
-        "POST /integration/v1/meetings body.microphone: removed",
-        "POST /integration/v1/meetings body.joinDirectly: removed",
-        "POST /integration/v1/meetings body.closeOnLeave: removed",
-        "POST /integration/v1/meetings 201.key: removed",
-        "POST /integration/v1/meetings 201.url: removed",
-        "POST /integration/v1/meetings 201.testMeeting: removed",
-        "POST /integration/v1/meetings 201.schedule: removed",
-        "POST /integration/v1/meetings 201.launch: removed",
-        "POST /integration/v1/meetings 503: urn:meety:capacity-reached is no longer named",
-        "GET /integration/v1/meetings/{key}: removed",
-        "POST /integration/v1/meetings/{key}/media-credentials: removed",
     ];
 
     /// <summary>The snapshot equals what the server serves (<see cref="IntegrationReferenceTests"/>).</summary>
@@ -49,7 +35,7 @@ public sealed class ApiCompatibilityTests
     public static TheoryData<string, Action<JsonNode>> Breaking => new()
     {
         { $"POST {Start}: removed", document => document["paths"]!.AsObject().Remove(Start) },
-        { "operationId changed", document => document["paths"]![Start]!["post"]!["operationId"] = "CreateMeeting" },
+        { "operationId changed", document => document["paths"]![Start]!["post"]!["operationId"] = "StartMeeting" },
         { "security changed", document => document["paths"]![Start]!["post"]!["security"] = new JsonArray() },
         { $"POST {Start}: a body is now required", document => document["paths"]![Start]!["post"]!["requestBody"]!["required"] = true },
         { "new required parameter query region", document => document["paths"]![Start]!["post"]!["parameters"] = Parameter("region", required: true) },
@@ -62,9 +48,9 @@ public sealed class ApiCompatibilityTests
         { "201.schedule.state: list of values changed", document => Fields(document, "ScheduleInfo")["state"]!["enum"]!.AsArray().Add("paused") },
         { "201.schedule.startsAt: format or pattern changed", document => Fields(document, "ScheduleInfo")["startsAt"]!["format"] = "date" },
         { "body.opensAt: now required", document => Schemas(document)["IntegrationScheduleRequest"]!["required"]!.AsArray().Add("opensAt") },
-        { "body.camera: removed", document => Fields(document, "IntegrationMeetingRequest").Remove("camera") },
-        { "body.camera: type boolean or null became boolean", document => Fields(document, "IntegrationMeetingRequest")["camera"]!["type"] = "boolean" },
-        { "503: urn:meety:capacity-reached is no longer named", document => Responses(document, Start)["503"]!["description"] = "Try again later." },
+        { "body.access: removed", document => Fields(document, "CreateMeetingRequest").Remove("access") },
+        { "body.access: type null or string became string", document => Fields(document, "CreateMeetingRequest")["access"]!["type"] = "string" },
+        { "503: urn:meety:server-busy is no longer named", document => Responses(document, Start)["503"]!["description"] = "Try again later." },
         { "'maxLength' is not supported by this check", document => Fields(document, "ConferenceResponse")["url"]!["maxLength"] = 10 },
     };
 
@@ -82,9 +68,9 @@ public sealed class ApiCompatibilityTests
     {
         { "new operation", document => document["paths"]!["/integration/v1/other"] = document["paths"]![Start]!.DeepClone() },
         { "new optional parameter", document => document["paths"]![Start]!["post"]!["parameters"] = Parameter("region", required: false) },
-        { "new error status", document => Responses(document, Start)["409"] = Responses(document, Start)["400"]!.DeepClone() },
+        { "new error status", document => Responses(document, Start)["422"] = Responses(document, Start)["400"]!.DeepClone() },
         { "new answer field", document => Fields(document, "ConferenceResponse")["title"] = new JsonObject { ["type"] = "string" } },
-        { "new optional request field", document => Fields(document, "IntegrationMeetingRequest")["title"] = new JsonObject { ["type"] = "string" } },
+        { "new optional request field", document => Fields(document, "CreateMeetingRequest")["title"] = new JsonObject { ["type"] = "string" } },
         { "request field that may now be left out", document => Schemas(document)["IntegrationScheduleRequest"]!["required"] = new JsonArray("startsAt") },
         { "request field that may now be null", document => Fields(document, "IntegrationScheduleRequest")["endsAt"]!["type"] = new JsonArray("null", "string") },
         { "other words", document => document["paths"]![Schedule]!["post"]!["description"] = "Plans a meeting." },
