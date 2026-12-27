@@ -10,6 +10,7 @@ import {
   type Participant,
   type TrackPublication,
 } from 'livekit-client';
+import { PendingTracks } from './pendingTracks';
 import {
   captureCamera,
   captureMicrophone,
@@ -91,6 +92,8 @@ export class LiveKitMeetingSession implements MeetingSession {
   /** One background mute or unmute at a time; a change meanwhile is applied afterwards. */
   private reconciling = false;
   private reconcileAgain = false;
+  /** Captured, not yet published: stopped at once by Leave, a final disconnect or a stop. */
+  private readonly pending = new PendingTracks();
   /** Numbers the camera listings: only the newest one is applied (listings can overlap). */
   private listing = 0;
   /** While a microphone switch runs, the stopped microphone still counts as on. */
@@ -222,6 +225,8 @@ export class LiveKitMeetingSession implements MeetingSession {
   async leave(): Promise<void> {
     this.leaving = true;
     this.closed = true;
+    // Before anything is awaited: a device still waiting for another one's permission stops now.
+    this.pending.stop();
     try {
       await this.room.disconnect(true);
     } catch {
@@ -441,7 +446,7 @@ export class LiveKitMeetingSession implements MeetingSession {
     let pending: LocalTrack[] = [];
     try {
       try {
-        pending = await captureTracks(request);
+        pending = this.pending.hold(await captureTracks(request), deviceOf);
       } catch (error) {
         if (!(request.microphone && request.camera)) throw error;
         for (const device of ['microphone', 'camera'] as const) {
@@ -449,10 +454,13 @@ export class LiveKitMeetingSession implements MeetingSession {
           if (!current(device)) continue;
           try {
             pending.push(
-              ...(await captureTracks({
-                microphone: device === 'microphone',
-                camera: device === 'camera',
-              })),
+              ...this.pending.hold(
+                await captureTracks({
+                  microphone: device === 'microphone',
+                  camera: device === 'camera',
+                }),
+                deviceOf,
+              ),
             );
           } catch (single) {
             failures[device] = deviceFailure(single);
@@ -470,6 +478,7 @@ export class LiveKitMeetingSession implements MeetingSession {
             source: device === 'microphone' ? Track.Source.Microphone : Track.Source.Camera,
           });
           published.push(track);
+          this.pending.handOver(track);
         } catch (error) {
           failures[device] = deviceFailure(error);
           errors.push(describeDeviceError(error, device) ?? '');
@@ -825,7 +834,11 @@ export class LiveKitMeetingSession implements MeetingSession {
    * reconnect cannot republish (and restart) it. Never throws. */
   private async stopSources(...sources: Track.Source[]) {
     for (const source of sources) this.generations[groupOf(source)]++;
-    if (sources.includes(Track.Source.Camera)) this.pausedTrack = null;
+    if (sources.includes(Track.Source.Microphone)) this.pending.stop('microphone');
+    if (sources.includes(Track.Source.Camera)) {
+      this.pending.stop('camera');
+      this.pausedTrack = null;
+    }
     const publications = [...this.room.localParticipant.trackPublications.values()].filter(
       (publication) => sources.includes(publication.source) && publication.track,
     );
@@ -845,7 +858,10 @@ export class LiveKitMeetingSession implements MeetingSession {
     );
     // The SDK stops the track synchronously when the publication exists; an unpublished or
     // still-pending track is stopped here. Both are idempotent.
-    for (const track of tracks) track.stop();
+    for (const track of tracks) {
+      track.stop();
+      this.pending.handOver(track);
+    }
     this.refreshSnapshot();
     await Promise.all(unpublishing);
     this.refreshSnapshot();
@@ -853,6 +869,7 @@ export class LiveKitMeetingSession implements MeetingSession {
 
   private handleDisconnected(reason?: DisconnectReason) {
     this.closed = true;
+    this.pending.stop();
     this.endSession(this.leaving ? 'left' : disconnectReason(reason));
   }
 

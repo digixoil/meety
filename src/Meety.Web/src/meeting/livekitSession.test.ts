@@ -215,6 +215,64 @@ beforeEach(() => {
 });
 
 describe('LiveKitMeetingSession media ownership', () => {
+  describe('a microphone captured while the camera still waits for permission', () => {
+    async function microphoneWaitingForCamera() {
+      const context = await connectedSession();
+      const microphone = new fake.FakeTrack('microphone');
+      const camera = deferred<InstanceType<typeof fake.FakeTrack>[]>();
+      fake.captureTracks
+        .mockRejectedValueOnce(Object.assign(new Error('busy'), { name: 'NotReadableError' }))
+        .mockResolvedValueOnce([microphone])
+        .mockReturnValueOnce(camera.promise);
+      const joining = (
+        context.session as unknown as { startDevices: (choice: object) => Promise<void> }
+      ).startDevices({ microphone: true, camera: true });
+      await vi.waitFor(() => expect(fake.captureTracks).toHaveBeenCalledTimes(3));
+      return { ...context, microphone, camera, joining };
+    }
+
+    it('ends on Leave before the camera prompt is answered, and nothing is published', async () => {
+      const { session, room, microphone, camera, joining } = await microphoneWaitingForCamera();
+
+      await session.leave();
+      expect(microphone.mediaStreamTrack.readyState).toBe('ended');
+
+      camera.reject(permissionDenied());
+      await joining;
+      expect(room.localParticipant.publishTrack).not.toHaveBeenCalled();
+    });
+
+    it('ends when the microphone is turned off meanwhile; a camera allowed later still starts', async () => {
+      const { session, room, microphone, camera, joining } = await microphoneWaitingForCamera();
+
+      await session.setMicrophone(false);
+      expect(microphone.mediaStreamTrack.readyState).toBe('ended');
+
+      const cameraTrack = new fake.FakeTrack('camera');
+      camera.resolve([cameraTrack]);
+      await joining;
+      expect(room.localParticipant.publishTrack).toHaveBeenCalledTimes(1);
+      expect(room.localParticipant.publishTrack).toHaveBeenCalledWith(cameraTrack, {
+        source: 'camera',
+      });
+      expect(cameraTrack.mediaStreamTrack.readyState).toBe('live');
+    });
+
+    it('ends when the connection is lost for good', async () => {
+      const { room, microphone, camera, joining } = await microphoneWaitingForCamera();
+
+      room.state = 'disconnected';
+      room.emit('disconnected', 'SIGNAL_CLOSE');
+      expect(microphone.mediaStreamTrack.readyState).toBe('ended');
+
+      const cameraTrack = new fake.FakeTrack('camera');
+      camera.resolve([cameraTrack]);
+      await joining;
+      expect(cameraTrack.mediaStreamTrack.readyState).toBe('ended');
+      expect(room.localParticipant.publishTrack).not.toHaveBeenCalled();
+    });
+  });
+
   it('stops a captured track when publishing it fails', async () => {
     const { session, room } = await connectedSession();
     const track = new fake.FakeTrack('microphone');

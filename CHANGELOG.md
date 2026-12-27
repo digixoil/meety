@@ -6,6 +6,14 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Leaving while the browser still asked about the camera (after the joint
+  request for microphone and camera failed) kept the microphone running until
+  that question was answered. A captured microphone or camera now stops at
+  once on Leave, when the connection is lost for good, or when that device is
+  turned off, whatever else is still waiting.
+
 ### Added
 
 - Choosing the microphone during a meeting: a small button on the microphone
