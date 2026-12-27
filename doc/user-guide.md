@@ -94,7 +94,7 @@ meeting too.
 | Camera | Turns your camera on or off. Off releases the camera (its light goes off). While it is on and another camera exists, holding the button (on a phone) or a right click on it lists every camera to choose from; the camera stays on. |
 | Choose a microphone (on the microphone button) | Appears on the corner of the microphone button while your microphone is on and another microphone exists, also one connected during the meeting, such as a Bluetooth headset. Opens the list; so does holding the microphone button (on a phone) or a right click on it, which then leaves the microphone on. A picture beside each name shows what it is (Bluetooth, the phone itself, speaker, headset); the microphone in use stops before the chosen one starts. If the chosen one cannot start, the previous one comes back. Meety never changes the microphone by itself. |
 | Switch camera (on your own picture) | Appears on your picture while your camera is on and another camera exists. On a phone it flips between the front and the back camera; on a computer it moves to the other camera, or opens a list when there are three or more. The camera in use stops before the next one starts. |
-| Share screen | Shares a screen, window or tab; the browser asks which each time. Stop with the same button or the browser's own "Stop sharing". Not available on most phones. |
+| Share screen | Shares a screen, window or tab; the browser asks which each time. Stop with the same button or the browser's own "Stop sharing". Not shown where the browser cannot share a screen (most phones). |
 | Sounds | Turns the meeting sounds on or off (see below). This browser remembers the choice. |
 | Copy link | Copies the invitation link again. |
 | Full view | The meeting fills the whole window; this is how a meeting opens. Press it (or Esc) to see the page around the meeting again, and again to go back. |
@@ -137,7 +137,7 @@ bottom:
 
 Click a video to enlarge it; the others float over it as small thumbnails
 (on phones, in a row below it).
-Click a thumbnail to switch, or **Show all** (or Esc) to go back to the grid.
+Click a thumbnail to switch, or **Show all** (the grid button at the top right, or Esc) to go back to the grid.
 When someone shares their screen, it is enlarged automatically.
 
 ![One video enlarged, the others as thumbnails](images/focus-view.png)

@@ -100,13 +100,15 @@ export function MeetingControls({
           onChange={(on) => void session.setCamera(on)}
         />
       </CameraChooser>
-      <Toggle
-        label="Share screen"
-        icon={(on) => <ScreenShareIcon off={!on} />}
-        on={meeting.screenOn}
-        disabled={!meeting.screenOn && !canStart}
-        onChange={(on) => void session.setScreenShare(on)}
-      />
+      {(session.canShareScreen || meeting.screenOn) && (
+        <Toggle
+          label="Share screen"
+          icon={(on) => <ScreenShareIcon off={!on} />}
+          on={meeting.screenOn}
+          disabled={!meeting.screenOn && !canStart}
+          onChange={(on) => void session.setScreenShare(on)}
+        />
+      )}
       <Toggle
         label="Sounds"
         icon={(on) => <BellIcon off={!on} />}

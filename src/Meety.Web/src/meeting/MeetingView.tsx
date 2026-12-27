@@ -11,7 +11,7 @@ import {
   type FocusChoice,
   type TileView,
 } from './layout';
-import { FloatingIcon } from './Icons';
+import { FloatingIcon, GridIcon } from './Icons';
 import { AudioSink } from './Media';
 import { MeetingControls } from './MeetingControls';
 import { MeetingEnded } from './MeetingEnded';
@@ -267,8 +267,14 @@ export function MeetingView({
                 />
               ))}
           </ul>
-          <button type="button" className="secondary show-all" onClick={backToGrid}>
-            Show all
+          <button
+            type="button"
+            className="secondary show-all"
+            aria-label="Show all"
+            title="Show all"
+            onClick={backToGrid}
+          >
+            <GridIcon />
           </button>
         </div>
       )}

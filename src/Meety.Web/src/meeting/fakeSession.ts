@@ -9,6 +9,7 @@ import {
 export class FakeSession implements MeetingSession {
   snapshot: MeetingSnapshot = initialSnapshot;
   readonly calls: string[] = [];
+  canShareScreen = true;
   private readonly listeners = new Set<() => void>();
 
   subscribe(listener: () => void) {

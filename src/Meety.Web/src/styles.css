@@ -854,7 +854,13 @@ button.show-all {
   position: absolute;
   top: 0.75rem;
   right: 0.75rem;
-  background: rgb(0 0 0 / 60%);
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 55%);
   color: #fff;
   border-color: transparent;
   backdrop-filter: blur(2px);

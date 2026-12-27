@@ -32,6 +32,7 @@ import { type MediaPath, type StreamCounters, summarizeStats } from './mediaStat
 import { hasLiveTrack, keepUnchanged, toParticipantView } from './participantProjection';
 import {
   cameraSwitchMode,
+  browserSharesScreens,
   describeDeviceError,
   cameraNotResumedMessage,
   deviceStoppedMessage,
@@ -61,6 +62,7 @@ function groupOf(source: Track.Source): SourceGroup {
 
 /** MeetingSession on livekit-client. */
 export class LiveKitMeetingSession implements MeetingSession {
+  readonly canShareScreen = browserSharesScreens();
   private readonly room = new Room({
     adaptiveStream: true,
     dynacast: true,

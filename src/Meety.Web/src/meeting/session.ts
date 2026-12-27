@@ -89,6 +89,8 @@ export interface MeetingSnapshot {
 
 export interface MeetingSession {
   readonly snapshot: MeetingSnapshot;
+  /** The browser can share a screen (phones mostly cannot: no screen share is offered there). */
+  readonly canShareScreen: boolean;
   subscribe(listener: () => void): () => void;
   connect(): Promise<void>;
   leave(): Promise<void>;
@@ -177,6 +179,11 @@ export function deviceStoppedMessage(device: 'microphone' | 'camera'): string {
 /** The camera, paused in the background, could not be resumed on return: it is off now. */
 export const cameraNotResumedMessage =
   'Your camera could not resume. It is off now; turn it on again.';
+
+/** Whether this browser offers screen sharing at all (Android's and iOS's browsers do not). */
+export function browserSharesScreens(): boolean {
+  return typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+}
 
 /** Maps a getUserMedia/getDisplayMedia failure to a sentence for the user. */
 export function describeDeviceError(

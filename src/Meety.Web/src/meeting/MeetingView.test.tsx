@@ -117,6 +117,17 @@ describe('MeetingView', () => {
     expect(session.calls).toEqual(['connect', 'microphone:false', 'camera:false', 'screen:false']);
   });
 
+  it('offers no screen share where the browser cannot share, but stops one under way', () => {
+    const session = new FakeSession();
+    session.canShareScreen = false;
+    renderMeeting(session);
+    act(() => session.emit(connected));
+    expect(screen.queryByRole('button', { name: /^Share screen/ })).toBeNull();
+
+    act(() => session.emit({ screenOn: true }));
+    expect(screen.getByRole('button', { name: 'Share screen: on' })).toBeInTheDocument();
+  });
+
   it('ignores clicks on a busy toggle and keeps it focusable', async () => {
     const { session } = renderMeeting();
     act(() => session.emit({ ...connected, busy: true }));

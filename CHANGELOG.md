@@ -28,6 +28,13 @@ Upgrading: needs Docker Engine 28.1+ and Docker Compose 2.36+ (until now Engine 
   one comes back, or else the microphone goes off with a message. Diagnostics
   report `microphone.switch` like `camera.switch`.
 
+### Changed
+
+- Share screen is no longer shown where the browser cannot share a screen
+  (Android and iPhone browsers); a share under way can always be stopped.
+- **Show all** in the focused view is a grid button, like the camera switch
+  below it.
+
 ### Fixed
 
 - The microphone in use had no check mark in the list on Android, where the
