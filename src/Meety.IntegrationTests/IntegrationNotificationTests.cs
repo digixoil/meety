@@ -188,6 +188,80 @@ public sealed class IntegrationNotificationTests
         Assert.Contains(factory.Logs.Records, record => record.Contains("|1604|Notification connection.joined dropped after 1 attempts (status 400)", StringComparison.Ordinal));
     }
 
+    /// <summary>Two applications: one never answers (each attempt waits until it is cancelled), the
+    /// other answers at once.</summary>
+    private sealed class TwoReceivers : HttpMessageHandler
+    {
+        public const string Slow = "https://slow.example.test/meety";
+        public const string Healthy = "https://healthy.example.test/meety";
+
+        private int _slowNow;
+        private int _slowMost;
+
+        public Channel<string> Delivered { get; } = Channel.CreateUnbounded<string>();
+
+        /// <summary>The most attempts to the slow application at the same time.</summary>
+        public int SlowMost => Volatile.Read(ref _slowMost);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.ToString() == Slow)
+            {
+                int now = Interlocked.Increment(ref _slowNow);
+                for (int most = Volatile.Read(ref _slowMost); now > most && Interlocked.CompareExchange(ref _slowMost, now, most) != most; most = Volatile.Read(ref _slowMost))
+                {
+                }
+
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _slowNow);
+                }
+            }
+
+            await Delivered.Writer.WriteAsync(await request.Content!.ReadAsStringAsync(cancellationToken), cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
+    }
+
+    [Fact]
+    public async Task ASlowIntegration_DoesNotDelayAnother_AndTakesFewSlots()
+    {
+        TwoReceivers receivers = new();
+        using MeetyFactory factory = new();
+        IntegrationApiTests.Enable(factory);
+        IntegrationApiTests.Enable(factory, "other", "Pq7wE2rT9yU4iO1pA6sD3fG8hJ5kL0zX", index: 1);
+        foreach ((int index, string url) in new[] { (0, TwoReceivers.Slow), (1, TwoReceivers.Healthy) })
+        {
+            factory.Overrides[$"Meety:Integrations:{index}:NotificationUrl"] = url;
+            factory.Overrides[$"Meety:Integrations:{index}:NotificationSecret"] = Secret;
+            factory.Overrides[$"Meety:Integrations:{index}:NotificationKeyId"] = "k2";
+        }
+
+        factory.Overrides["Meety:Observability:LiveKitWebhooks"] = "true";
+        factory.ExtraServices = services => services.AddHttpClient(IntegrationNotifications.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => receivers);
+        using HttpClient slow = IntegrationApiTests.Caller(factory);
+        using HttpClient healthy = IntegrationApiTests.Caller(factory, "Pq7wE2rT9yU4iO1pA6sD3fG8hJ5kL0zX");
+        LiveKitRoom slowRoom = await CreateAsync(factory, slow, "call:slow");
+        (await healthy.PostAsJsonAsync(new Uri("/integration/v1/meetings", UriKind.Relative), new { reference = "call:ok" }, Ct)).EnsureSuccessStatusCode();
+        LiveKitRoom healthyRoom = Assert.Single(await factory.IntegrationRooms.ListRoomsAsync([factory.Services.GetRequiredService<MeetingNames>().For("other", "call:ok")], Ct));
+
+        // More than all shared slots: before, these held every one of them for ten seconds each.
+        for (int index = 0; index < IntegrationNotifications.ConcurrentDeliveries + 4; index++)
+        {
+            (await SendAsync(factory, Event("participant_joined", slowRoom, $"EV_slow{index}", $"p_AAAAAAAAAAAAAAAAAAAAAA.c_{index:D16}"))).Dispose();
+        }
+
+        (await SendAsync(factory, Event("room_finished", healthyRoom, "EV_ok"))).Dispose();
+
+        string delivered = await receivers.Delivered.Reader.ReadAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(3), Ct);
+        Assert.Contains("meeting.ended", delivered, StringComparison.Ordinal);
+        Assert.InRange(receivers.SlowMost, 1, IntegrationNotifications.ConcurrentPerIntegration);
+    }
+
     [Fact]
     public async Task OtherRoomsAndIdentities_AndIntegrationsWithoutNotifications_GetNothing()
     {

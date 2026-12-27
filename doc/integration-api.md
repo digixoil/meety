@@ -283,7 +283,9 @@ Every notification has `id`, `type`, `occurredAt`, `meeting` (the id) and
 - **They are hints.** Answer any `2xx` quickly. Meety tries again for about
   two minutes on other answers (except `4xx` other than 408 and 429), then
   drops it; a restart of Meety, or of the media server, loses them. The same
-  event may come twice with the same `id`. Confirm with a
+  event may come twice with the same `id`. Meety sends at most 4 to your
+  endpoint at a time, and a slow endpoint delays only its own notifications,
+  not those of other integrations. Confirm with a
   [status](#meeting-status) before you rely on one, and ignore types you do
   not know.
 - There is no `meeting.started` and no order across meetings.

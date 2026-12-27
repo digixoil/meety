@@ -12,7 +12,10 @@ namespace Meety.Server.Integrations;
 /// <summary>Notifications to integrations about their meetings, built by Meety from LiveKit's
 /// webhooks: <c>connection.joined</c>, <c>connection.left</c> and <c>meeting.ended</c>. Hints, best
 /// effort: retried in memory for about two minutes, then dropped, and lost on a restart. Each is
-/// signed (<see cref="SignatureHeader"/>). LiveKit's payload is never forwarded, kept or logged: it
+/// signed (<see cref="SignatureHeader"/>). An attempt takes one of <see cref="ConcurrentDeliveries"/>
+/// slots, and at most <see cref="ConcurrentPerIntegration"/> per integration, only while it sends:
+/// a pause before a retry holds none, so a slow or failing integration cannot keep the others
+/// waiting. At most <see cref="Capacity"/> notifications wait or are under way. LiveKit's payload is never forwarded, kept or logged: it
 /// carries the room's TURN password.</summary>
 public sealed class IntegrationNotifications(
     IOptions<MeetyOptions> options, MeetingNames names, MeetingSeal seal, IHttpClientFactory clients, TimeProvider time,
@@ -22,6 +25,7 @@ public sealed class IntegrationNotifications(
     public const string SignatureHeader = "Meety-Signature";
     public const int Capacity = 1000;
     public const int ConcurrentDeliveries = 16;
+    public const int ConcurrentPerIntegration = 4;
 
     /// <summary>Pauses between attempts: five attempts within about two minutes.</summary>
     public static readonly IReadOnlyList<TimeSpan> DefaultRetryDelays =
@@ -36,6 +40,11 @@ public sealed class IntegrationNotifications(
 
     private readonly Channel<Pending> _queue = Channel.CreateBounded<Pending>(new BoundedChannelOptions(Capacity) { FullMode = BoundedChannelFullMode.Wait });
     private readonly SemaphoreSlim _slots = new(ConcurrentDeliveries);
+    private readonly SemaphoreSlim _underWay = new(Capacity);
+    private readonly Dictionary<string, SemaphoreSlim> _perIntegration = options.Value.Integrations.Where(HasNotifications)
+        .GroupBy(client => client.Id, StringComparer.Ordinal)
+        .ToDictionary(group => group.Key, _ => new SemaphoreSlim(ConcurrentPerIntegration), StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Task, byte> _running = new();
     private readonly LiveKitEvents.RecentIds _seen = new(time);
     private readonly IntegrationClient[] _receivers = [.. options.Value.Integrations.Where(HasNotifications)];
 
@@ -112,36 +121,80 @@ public sealed class IntegrationNotifications(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (Pending pending in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+        try
         {
-            await _slots.WaitAsync(stoppingToken).ConfigureAwait(false);
-            _ = Task.Run(
-                async () =>
-                {
-                    try
+            await foreach (Pending pending in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+            {
+                await _underWay.WaitAsync(stoppingToken).ConfigureAwait(false);
+                Task delivery = Task.Run(
+                    async () =>
                     {
-                        await DeliverAsync(pending, stoppingToken).ConfigureAwait(false);
-                    }
-                    finally
-                    {
-                        _slots.Release();
-                    }
-                },
-                CancellationToken.None);
+                        try
+                        {
+                            await DeliverAsync(pending, stoppingToken).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            _underWay.Release();
+                        }
+                    },
+                    CancellationToken.None);
+                _running.TryAdd(delivery, 0);
+                _ = delivery.ContinueWith(done => _running.TryRemove(done, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+        }
+        finally
+        {
+            // On shutdown every delivery ends at once (its attempt or pause is cancelled): wait for them.
+            await Task.WhenAll(_running.Keys).ConfigureAwait(false);
         }
     }
 
     public override void Dispose()
     {
         _slots.Dispose();
+        _underWay.Dispose();
+        foreach (SemaphoreSlim slots in _perIntegration.Values)
+        {
+            slots.Dispose();
+        }
+
         base.Dispose();
     }
 
     private async Task DeliverAsync(Pending pending, CancellationToken cancellationToken)
     {
+        SemaphoreSlim own = _perIntegration[pending.Receiver.Id];
         for (int attempt = 1; ; attempt++)
         {
-            (bool delivered, bool final, string outcome) = await SendAsync(pending, cancellationToken).ConfigureAwait(false);
+            bool delivered, final;
+            string outcome;
+            try
+            {
+                // The integration's own slot first: waiting for it holds none of the shared ones.
+                await own.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await _slots.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        (delivered, final, outcome) = await SendAsync(pending, cancellationToken).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        _slots.Release();
+                    }
+                }
+                finally
+                {
+                    own.Release();
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             if (delivered)
             {
                 logger.NotificationDelivered(pending.Type, attempt);

@@ -21,6 +21,11 @@ All notable changes are recorded here. The format follows
   overdue). The integration guide now says what `endsBy` promises: the meeting
   becomes due to end then and is ended at Meety's next check, about a minute
   later while healthy; until then it runs and admits.
+- Notifications: a slow or failing integration endpoint could hold every one
+  of the 16 sending slots, also through the pauses between attempts, and keep
+  other integrations' notifications waiting. An attempt now holds a slot only
+  while it sends, each integration gets at most 4 at a time, and a shutdown
+  waits for the deliveries under way to stop.
 
 ### Added
 
