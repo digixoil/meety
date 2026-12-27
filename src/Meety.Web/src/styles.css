@@ -558,20 +558,20 @@ input:focus-visible {
   display: inline-flex;
 }
 
-/* A long press opens the microphone list: no text selection or callout on touch screens. */
+/* A long press opens the list of devices: no text selection or callout on touch screens. */
 .device-group > .toggle {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 
-.microphone-switch {
+.device-choose {
   position: absolute;
   top: -0.375rem;
   right: -0.375rem;
 }
 
-.microphone-switch-button {
+.device-choose-button {
   width: 1.5rem;
   height: 1.5rem;
   padding: 0;
@@ -584,11 +584,11 @@ input:focus-visible {
   cursor: pointer;
 }
 
-.microphone-switch-button:hover:not([aria-disabled='true']) {
+.device-choose-button:hover:not([aria-disabled='true']) {
   background: #4b5262;
 }
 
-.microphone-switch-button .icon {
+.device-choose-button .icon {
   width: 0.875rem;
   height: 0.875rem;
 }
@@ -637,14 +637,14 @@ input:focus-visible {
 }
 
 /* The picture of each microphone: what it is, at a glance. */
-.microphone-list-kind {
+.device-list-kind {
   flex-shrink: 0;
   display: grid;
   place-items: center;
   opacity: 0.85;
 }
 
-.microphone-list-kind .icon {
+.device-list-kind .icon {
   width: 1.25rem;
   height: 1.25rem;
 }
@@ -1023,12 +1023,12 @@ html.meety-full-view body {
     aspect-ratio: 1;
   }
 
-  .microphone-switch {
+  .device-choose {
     top: -0.5rem;
     right: -0.25rem;
   }
 
-  .microphone-switch-button {
+  .device-choose-button {
     width: 1.75rem;
     height: 1.75rem;
   }

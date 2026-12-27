@@ -6,44 +6,42 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
-import {
-  BluetoothIcon,
-  CheckIcon,
-  ChevronUpIcon,
-  HeadsetIcon,
-  MicrophoneIcon,
-  PhoneIcon,
-  SpeakerIcon,
-} from './Icons';
-import { microphoneKind, type MicrophoneKind } from './microphoneKind';
-import type { MeetingSession, MeetingSnapshot } from './session';
+import { CheckIcon, ChevronUpIcon } from './Icons';
 
-const kindIcons: Record<MicrophoneKind, () => ReactNode> = {
-  bluetooth: () => <BluetoothIcon />,
-  phone: () => <PhoneIcon />,
-  speaker: () => <SpeakerIcon />,
-  headset: () => <HeadsetIcon />,
-  microphone: () => <MicrophoneIcon />,
-};
-
-/** How long a press on the microphone button lasts before it opens the list instead of toggling. */
+/** How long a press on a device button lasts before it opens the list instead of toggling. */
 export const LONG_PRESS_MS = 500;
 // A finger that moves further than this scrolls or slides; it is no press.
 const PRESS_SLOP_PX = 10;
 
-/** The microphone button (`children`) with the choice of microphone: a small button on its
- * corner, a long press or a right click on it. Offered only while the microphone is on and
- * another microphone exists, such as a headset connected during the meeting. The list opens
- * above the button (the controls are at the bottom). */
-export function MicrophoneSwitch({
-  meeting,
-  session,
+export interface DeviceOption {
+  id: string;
+  label: string;
+}
+
+/** A device button of the controls (`children`, a toggle) with the choice of device: a long press
+ * or a right click on it, and optionally a small button on its corner. Offered only while
+ * `offered` (the device is on and another one exists). The list opens above the button (the
+ * controls are at the bottom); choosing leaves the device on. */
+export function DeviceChooser({
+  name,
+  devices,
+  activeId,
+  offered,
   canStart,
+  cornerButton = false,
+  icon,
+  onChoose,
   children,
 }: {
-  meeting: MeetingSnapshot;
-  session: MeetingSession;
+  /** The list's name and the corner button's ("Microphones", "Choose a microphone"). */
+  name: { list: string; choose: string };
+  devices: DeviceOption[];
+  activeId: string | null;
+  offered: boolean;
   canStart: boolean;
+  cornerButton?: boolean;
+  icon?: (device: DeviceOption) => ReactNode;
+  onChoose: (id: string) => void;
   children: ReactNode;
 }) {
   const [listOpen, setListOpen] = useState(false);
@@ -51,15 +49,14 @@ export function MicrophoneSwitch({
   const [place, setPlace] = useState<CSSProperties>({});
   const rootRef = useRef<HTMLDivElement>(null);
   const press = useRef<{ timer: number; x: number; y: number } | null>(null);
-  // A press that opened the list must not also toggle the microphone when it ends.
+  // A press that opened the list must not also toggle the device when it ends.
   const swallowClick = useRef(false);
-  const shown = meeting.microphoneOn && meeting.microphones.length > 1;
-  const open = listOpen && shown;
-  const choosable = shown && canStart;
+  const open = listOpen && offered;
+  const choosable = offered && canStart;
 
   useEffect(() => {
     if (!open) return;
-    // Anything but the list and its button closes the list, the microphone button too.
+    // Anything but the list and its corner button closes the list, the device button too.
     const close = (event: PointerEvent) => {
       const target = event.target as Element;
       const inside = rootRef.current?.contains(target) && target.closest('.toggle') === null;
@@ -144,13 +141,13 @@ export function MicrophoneSwitch({
       }}
     >
       {children}
-      {shown && (
-        <div className="microphone-switch">
+      {cornerButton && offered && (
+        <div className="device-choose">
           <button
             type="button"
-            className="microphone-switch-button"
-            aria-label="Choose a microphone"
-            title="Choose a microphone"
+            className="device-choose-button"
+            aria-label={name.choose}
+            title={name.choose}
             aria-expanded={open}
             aria-disabled={!canStart}
             onClick={() => {
@@ -164,27 +161,29 @@ export function MicrophoneSwitch({
         </div>
       )}
       {open && (
-        <ul className="camera-list microphone-list" aria-label="Microphones" style={place}>
-          {meeting.microphones.map((microphone) => {
-            const current = microphone.id === meeting.activeMicrophoneId;
+        <ul className="camera-list device-list" aria-label={name.list} style={place}>
+          {devices.map((device) => {
+            const current = device.id === activeId;
             return (
-              <li key={microphone.id}>
+              <li key={device.id}>
                 <button
                   type="button"
                   aria-current={current ? 'true' : undefined}
                   aria-disabled={!canStart}
                   onClick={() => {
                     setListOpen(false);
-                    if (!current && canStart) void session.switchMicrophone(microphone.id);
+                    if (!current && canStart) onChoose(device.id);
                   }}
                 >
                   <span className="camera-list-check" aria-hidden="true">
                     {current && <CheckIcon />}
                   </span>
-                  <span className="microphone-list-kind" aria-hidden="true">
-                    {kindIcons[microphoneKind(microphone.label)]()}
-                  </span>
-                  {microphone.label}
+                  {icon && (
+                    <span className="device-list-kind" aria-hidden="true">
+                      {icon(device)}
+                    </span>
+                  )}
+                  {device.label}
                 </button>
               </li>
             );

@@ -12,7 +12,7 @@ import {
   ScreenShareIcon,
 } from './Icons';
 import { Toggle } from './MeetingParts';
-import { MicrophoneSwitch } from './MicrophoneSwitch';
+import { CameraChooser, MicrophoneChooser } from './DeviceChoosers';
 import type { MeetingSession, MeetingSnapshot } from './session';
 import { setSoundsEnabled, soundsEnabled, unlockSounds } from './sounds';
 import type { FloatingView } from './floating/useFloatingView';
@@ -82,7 +82,7 @@ export function MeetingControls({
           </p>
         )}
       </div>
-      <MicrophoneSwitch meeting={meeting} session={session} canStart={canStart}>
+      <MicrophoneChooser meeting={meeting} session={session} canStart={canStart}>
         <Toggle
           label="Microphone"
           icon={(on) => <MicrophoneIcon off={!on} />}
@@ -90,14 +90,16 @@ export function MeetingControls({
           disabled={!meeting.microphoneOn && !canStart}
           onChange={(on) => void session.setMicrophone(on)}
         />
-      </MicrophoneSwitch>
-      <Toggle
-        label="Camera"
-        icon={(on) => <CameraIcon off={!on} />}
-        on={meeting.cameraOn}
-        disabled={!meeting.cameraOn && !canStart}
-        onChange={(on) => void session.setCamera(on)}
-      />
+      </MicrophoneChooser>
+      <CameraChooser meeting={meeting} session={session} canStart={canStart}>
+        <Toggle
+          label="Camera"
+          icon={(on) => <CameraIcon off={!on} />}
+          on={meeting.cameraOn}
+          disabled={!meeting.cameraOn && !canStart}
+          onChange={(on) => void session.setCamera(on)}
+        />
+      </CameraChooser>
       <Toggle
         label="Share screen"
         icon={(on) => <ScreenShareIcon off={!on} />}

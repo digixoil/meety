@@ -856,6 +856,55 @@ describe('MeetingView camera switch', () => {
 
     expect(session.calls).not.toContain('switchCamera');
   });
+
+  describe('by holding the camera button', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const cameraButton = () => screen.getByRole('button', { name: 'Camera: on' });
+    const controlsList = () =>
+      within(screen.getByRole('toolbar', { name: 'Meeting controls' })).queryByRole('list', {
+        name: 'Cameras',
+      });
+
+    it('lists every camera on a long press, also front and back, and switches to the chosen', () => {
+      vi.useFakeTimers();
+      const { session } = renderMeeting();
+      act(() => session.emit({ ...withCamera, cameras: phoneCameras, activeCameraId: 'front' }));
+
+      fireEvent.pointerDown(cameraButton());
+      act(() => vi.advanceTimersByTime(500));
+      fireEvent.pointerUp(cameraButton());
+      fireEvent.click(cameraButton());
+
+      const list = controlsList();
+      if (!list) throw new Error('no list of cameras');
+      expect(session.calls).not.toContain('camera:false');
+      expect(within(list).getByRole('button', { name: 'Front Camera' })).toHaveAttribute(
+        'aria-current',
+        'true',
+      );
+      fireEvent.click(within(list).getByRole('button', { name: 'Back Camera' }));
+
+      expect(session.calls).toContain('switchCamera:back');
+      expect(controlsList()).toBeNull();
+    });
+
+    it('keeps an ordinary press with a single camera', () => {
+      vi.useFakeTimers();
+      const { session } = renderMeeting();
+      act(() => session.emit({ ...withCamera, cameras: [builtIn], activeCameraId: 'cam-a' }));
+
+      expect(fireEvent.contextMenu(cameraButton())).toBe(true);
+      fireEvent.pointerDown(cameraButton());
+      act(() => vi.advanceTimersByTime(600));
+      fireEvent.click(cameraButton());
+
+      expect(controlsList()).toBeNull();
+      expect(session.calls).toContain('camera:false');
+    });
+  });
 });
 
 describe('MeetingView muted hint', () => {

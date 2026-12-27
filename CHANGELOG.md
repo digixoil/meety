@@ -13,6 +13,9 @@ All notable changes are recorded here. The format follows
   the microphone stays on. Only while another microphone exists.
 - The list of microphones shows what each one is (Bluetooth, the phone itself,
   speaker, headset); on touch screens its rows are taller.
+- The same for the camera: holding the camera button or a right click on it
+  lists every camera (on a phone the front, the back and any other) to choose
+  from; the camera stays on.
 
 ### Fixed
 
