@@ -117,6 +117,10 @@ services:
           udp_port: ${MEETY_RTC_UDP_PORT:-7882}
           use_external_ip: ${MEETY_RTC_USE_EXTERNAL_IP:-false}
           node_ip: "${MEETY_RTC_NODE_IP:-}"
+          # Media only on the edge network: the internal one has no way out, so packets sent from
+          # its address would leave untranslated and never reach browsers.
+          interfaces:
+            includes: [media0]
         room:
           auto_create: false
           empty_timeout: ${MEETY_ROOM_EMPTY_TIMEOUT:-300}
@@ -152,6 +156,8 @@ services:
       internal:
         aliases: ["${COMPOSE_PROJECT_NAME:-meety}-livekit"]
       edge:
+        # A fixed name, whatever order Docker attaches the networks in (rtc.interfaces above).
+        interface_name: media0
     read_only: true
     security_opt:
       - no-new-privileges:true

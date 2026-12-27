@@ -60,7 +60,7 @@ flowchart TD
 | Item | Requirement |
 | --- | --- |
 | Operating system | Linux on x86-64 (`linux/amd64`). Release images also exist for 64-bit ARM (`linux/arm64`), built from the same code but not yet tested on ARM hardware: reports are welcome. Docker Desktop on Windows (WSL 2) or macOS works for local scenarios. |
-| Docker | Docker Engine 24 or later with Compose v2 (`docker compose`, not `docker-compose`). |
+| Docker | Docker Engine 28.1 or later with Docker Compose 2.36 or later (`docker compose`, not `docker-compose`): LiveKit's media interface has a fixed name. |
 | CPU, memory | 2 vCPU and 2 GB RAM for a few small meetings (estimate). Idle, the app uses about 30 MB and LiveKit about 20 MB; LiveKit forwards media without transcoding, so meetings cost bandwidth more than CPU. |
 | Disk | About 0.6 GB for images (app 0.2 GB, LiveKit 0.1 GB, Traefik 0.25 GB); logs are capped at 3 x 10 MB per container. Nothing else grows. |
 | Clock | Synchronized (NTP): admission tokens are valid for minutes. |

@@ -51,7 +51,7 @@ The image carries OCI labels (version, source commit) and a build provenance att
 
 Use the Compose stack from the matching source tag. The application image alone is not a complete meeting server.
 
-Requirements for a public installation: Linux x86-64, Docker Engine 24+ with Compose v2, reachable media ports, suitable upload bandwidth and DNS names for the application, signaling and TURN. The deployment guide explains local testing, NAT, TLS and existing reverse proxies.
+Requirements for a public installation: Linux x86-64, Docker Engine 28.1+ with Compose 2.36+, reachable media ports, suitable upload bandwidth and DNS names for the application, signaling and TURN. The deployment guide explains local testing, NAT, TLS and existing reverse proxies.
 
 ```sh
 git clone --branch v0.5.1 --depth 1 https://github.com/russlank/meety.git

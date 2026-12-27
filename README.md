@@ -62,7 +62,7 @@ meeting itself. Details: [architecture](doc/architecture.md).
 
 | Need | Details |
 | --- | --- |
-| A Linux host with Docker | Docker Engine 24+ with Compose v2; 2 vCPU and 2 GB RAM for a few small meetings |
+| A Linux host with Docker | Docker Engine 28.1+ with Compose 2.36+; 2 vCPU and 2 GB RAM for a few small meetings |
 | Three DNS names | `meet.<domain>`, `rtc.<domain>`, `turn.<domain>` pointing to the host |
 | Open ports | TCP 443 (and 80), UDP 7882, TCP 7881, UDP 3478 |
 | Upload bandwidth | up to 1.7 Mbit/s per video stream the server sends out (less for small tiles) |

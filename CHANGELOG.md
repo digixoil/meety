@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+Upgrading: needs Docker Engine 28.1+ and Docker Compose 2.36+ (until now Engine 24+).
+
 ### Added
 
 - Holding the microphone button (on a phone, where the small button on its
@@ -17,6 +19,14 @@ All notable changes are recorded here. The format follows
 - The same for the camera: holding the camera button or a right click on it
   lists every camera (on a phone the front, the back and any other) to choose
   from; the camera stays on.
+
+- Choosing the microphone during a meeting: a small button on the microphone
+  button opens the list while the microphone is on and another one exists. A
+  device connected during the meeting, such as a Bluetooth headset, is listed
+  as soon as the browser reports it; Meety never switches by itself. The
+  microphone in use stops first; if the chosen one cannot start, the previous
+  one comes back, or else the microphone goes off with a message. Diagnostics
+  report `microphone.switch` like `camera.switch`.
 
 ### Fixed
 
@@ -41,16 +51,9 @@ All notable changes are recorded here. The format follows
   other integrations' notifications waiting. An attempt now holds a slot only
   while it sends, each integration gets at most 4 at a time, and a shutdown
   waits for the deliveries under way to stop.
-
-### Added
-
-- Choosing the microphone during a meeting: a small button on the microphone
-  button opens the list while the microphone is on and another one exists. A
-  device connected during the meeting, such as a Bluetooth headset, is listed
-  as soon as the browser reports it; Meety never switches by itself. The
-  microphone in use stops first; if the chosen one cannot start, the previous
-  one comes back, or else the microphone goes off with a message. Diagnostics
-  report `microphone.switch` like `camera.switch`.
+- Docker Compose: calls could stay at "Connecting" after LiveKit restarted. LiveKit sent media from
+  its address in the internal network, whose packets never reach browsers; it now takes media only
+  on the edge network's interface.
 
 ## [0.5.1] - 2026-12-25
 

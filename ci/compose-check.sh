@@ -57,6 +57,15 @@ for expected in 'Meety__LiveKit__ApiUrl: http://second-livekit:7880' '- second-l
 done
 [ "$failed" = 0 ] && echo "ok    containers call each other by names of their own project"
 
+# LiveKit takes media only on the edge network's interface, never on the internal one.
+rendered="$(cd "$compose_dir" && docker compose --env-file "$work/server-edge.env.example" config)"
+if printf '%s' "$rendered" | grep -qF 'interface_name: media0' && printf '%s' "$rendered" | grep -qF 'includes: [media0]'; then
+  echo "ok    LiveKit media only on the edge interface"
+else
+  echo "FAIL  LiveKit must take media only on the edge interface media0"
+  failed=1
+fi
+
 # The observability preset adds the Grafana stack and turns the app and LiveKit telemetry on.
 rendered="$(cd "$compose_dir" && docker compose --env-file "$work/local-observability.env.example" config)"
 for expected in 'prometheus_port: 6789' 'http://meety-observe-app:8080/system/livekit/webhook' 'Meety__Observability__Profile: Diagnostic' \
