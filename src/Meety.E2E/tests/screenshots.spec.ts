@@ -84,6 +84,10 @@ test('Documentation screenshots', async ({ browser, baseURL }) => {
   const bob = await person('bob', browser, baseURL!, phone, true);
   // Alice has a second camera, so the camera switch shows on her own picture.
   await alice.context.addInitScript(secondCamera);
+  // Bob's browser is a phone's: it cannot share a screen, so the button is not there.
+  await bob.context.addInitScript(() => {
+    delete (MediaDevices.prototype as { getDisplayMedia?: unknown }).getDisplayMedia;
+  });
   try {
     // Start page and pre-join (desktop).
     await alice.page.goto('/');

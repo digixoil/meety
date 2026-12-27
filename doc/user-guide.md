@@ -98,7 +98,7 @@ meeting too.
 | Sounds | Turns the meeting sounds on or off (see below). This browser remembers the choice. |
 | Copy link | Copies the invitation link again. |
 | Full view | The meeting fills the whole window; this is how a meeting opens. Press it (or Esc) to see the page around the meeting again, and again to go back. |
-| Leave | Leaves the meeting; the others stay. |
+| Leave (the red handset) | Leaves the meeting; the others stay. |
 
 Short, quiet tones tell you what happens without looking:
 
@@ -161,6 +161,8 @@ A focused video in full view, after the controls have faded:
 On a phone, full view gives the whole screen to the videos:
 
 ![Full view on a phone](images/full-view-phone.png)
+
+There, notices such as "Sound is off" appear just above the controls.
 
 ### Floating view
 

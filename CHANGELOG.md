@@ -6,7 +6,15 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
+Choosing the microphone and camera during a meeting, controls made for phones, and
+more reliable integration meetings and notifications. The version skips 0.6 so
+that Meety and Meety Nexus share their first two numbers again. The integration
+API is unchanged; only the description of `endsBy` is more precise.
+
 Upgrading: needs Docker Engine 28.1+ and Docker Compose 2.36+ (until now Engine 24+).
+Compare your `.env` with the preset; no setting is new. Known limitations as in 0.5.0, below.
 
 ### Added
 
@@ -1329,7 +1337,8 @@ server, deployed with Docker Compose.
   pass the "meeting full" check; the second is then refused by LiveKit with a
   general message.
 
-[Unreleased]: https://github.com/russlank/meety/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/russlank/meety/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/russlank/meety/compare/v0.5.1...v0.7.0
 [0.5.1]: https://github.com/russlank/meety/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/russlank/meety/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/russlank/meety/compare/v0.4.2...v0.4.3
