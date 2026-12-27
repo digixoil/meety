@@ -30,6 +30,7 @@ Upgrading: needs Docker Engine 28.1+ and Docker Compose 2.36+ (until now Engine 
 
 ### Changed
 
+- Web: the **Leave** button shows a laid-down handset, the usual sign for ending a call.
 - Share screen is no longer shown where the browser cannot share a screen
   (Android and iPhone browsers); a share under way can always be stopped.
 - **Show all** in the focused view is a grid button, like the camera switch

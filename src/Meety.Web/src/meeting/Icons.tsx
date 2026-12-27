@@ -83,9 +83,13 @@ export function CheckIcon() {
 export function LeaveIcon() {
   return (
     <Icon>
-      <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-      <path d="M10 17l-5-5 5-5" />
-      <path d="M5 12h11" />
+      {/* A handset laid down: the usual sign for ending a call. */}
+      <path
+        transform="translate(12 12) scale(1.1 1.4) translate(-12 -11.95)"
+        fill="currentColor"
+        strokeWidth="1.4"
+        d="M4.5 15.7L2.8 14a1.2 1.2 0 0 1 0-1.7C5.5 9.6 8.6 8.2 12 8.2s6.5 1.4 9.2 4.1a1.2 1.2 0 0 1 0 1.7l-1.7 1.7a1 1 0 0 1-1.3.1l-2.4-1.7a1 1 0 0 1-.4-.8v-2.5a12 12 0 0 0-6.8 0v2.5a1 1 0 0 1-.4.8l-2.4 1.7a1 1 0 0 1-1.3-.1z"
+      />
     </Icon>
   );
 }
