@@ -86,10 +86,12 @@ export async function listMicrophones(
   const shown = real.length > 0 ? real : inputs;
   const settings = inUse?.getSettings();
   const used = inputs.find((device) => device.deviceId === settings?.deviceId);
+  // The device in use, else (Android may report an id that is not listed) one with the name of
+  // the track, else for a stand-in the listed device of its group.
   const active =
-    used && !shown.includes(used)
-      ? shown.find((device) => device.groupId && device.groupId === used.groupId)
-      : used;
+    (used && shown.includes(used) ? used : undefined) ??
+    (inUse?.label ? shown.find((device) => device.label === inUse.label) : undefined) ??
+    (used?.groupId ? shown.find((device) => device.groupId === used.groupId) : undefined);
   return {
     microphones: shown.map((device, index) => ({
       id: device.deviceId,

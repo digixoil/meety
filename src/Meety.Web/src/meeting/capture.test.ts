@@ -66,6 +66,21 @@ describe('listMicrophones', () => {
     });
   });
 
+  it('finds the microphone in use by its name where the id is not listed (Android)', async () => {
+    // Android lists its microphones in one group, and the track may report an id of its own.
+    devices([
+      input('speaker', 'Speakerphone', 'g1'),
+      input('earpiece', 'Headset earpiece', 'g1'),
+      input('bt', 'Bluetooth headset', 'g1'),
+    ]);
+    const track = {
+      label: 'Bluetooth headset',
+      getSettings: () => ({ deviceId: 'unlisted' }),
+    } as MediaStreamTrack;
+
+    expect((await listMicrophones(track)).activeId).toBe('bt');
+  });
+
   it('keeps a lone stand-in and names unnamed microphones', async () => {
     devices([input('default', '', 'g1')]);
 

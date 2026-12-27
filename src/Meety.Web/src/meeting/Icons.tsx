@@ -176,3 +176,40 @@ export function MeetySymbol() {
     </svg>
   );
 }
+
+export function BluetoothIcon() {
+  return (
+    <Icon>
+      <path d="m7 7 10 10-5 5V2l5 5L7 17" />
+    </Icon>
+  );
+}
+
+export function PhoneIcon() {
+  return (
+    <Icon>
+      <rect x="7" y="2" width="10" height="20" rx="2" />
+      <path d="M11 18h2" />
+    </Icon>
+  );
+}
+
+export function SpeakerIcon() {
+  return (
+    <Icon>
+      <path d="M11 5 6 9H2v6h4l5 4V5z" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+      <path d="M19 5a10 10 0 0 1 0 14" />
+    </Icon>
+  );
+}
+
+export function HeadsetIcon() {
+  return (
+    <Icon>
+      <path d="M3 14v-2a9 9 0 0 1 18 0v2" />
+      <rect x="2" y="14" width="5" height="7" rx="2" />
+      <rect x="17" y="14" width="5" height="7" rx="2" />
+    </Icon>
+  );
+}

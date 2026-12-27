@@ -11,9 +11,14 @@ All notable changes are recorded here. The format follows
 - Holding the microphone button (on a phone, where the small button on its
   corner is hard to hit) or a right click on it opens the list of microphones;
   the microphone stays on. Only while another microphone exists.
+- The list of microphones shows what each one is (Bluetooth, the phone itself,
+  speaker, headset); on touch screens its rows are taller.
 
 ### Fixed
 
+- The microphone in use had no check mark in the list on Android, where the
+  microphone reports an id the list does not have; it is now also found by its
+  name.
 - Leaving while the browser still asked about the camera (after the joint
   request for microphone and camera failed) kept the microphone running until
   that question was answered. A captured microphone or camera now stops at

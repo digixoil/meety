@@ -6,8 +6,25 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
-import { CheckIcon, ChevronUpIcon } from './Icons';
+import {
+  BluetoothIcon,
+  CheckIcon,
+  ChevronUpIcon,
+  HeadsetIcon,
+  MicrophoneIcon,
+  PhoneIcon,
+  SpeakerIcon,
+} from './Icons';
+import { microphoneKind, type MicrophoneKind } from './microphoneKind';
 import type { MeetingSession, MeetingSnapshot } from './session';
+
+const kindIcons: Record<MicrophoneKind, () => ReactNode> = {
+  bluetooth: () => <BluetoothIcon />,
+  phone: () => <PhoneIcon />,
+  speaker: () => <SpeakerIcon />,
+  headset: () => <HeadsetIcon />,
+  microphone: () => <MicrophoneIcon />,
+};
 
 /** How long a press on the microphone button lasts before it opens the list instead of toggling. */
 export const LONG_PRESS_MS = 500;
@@ -147,7 +164,7 @@ export function MicrophoneSwitch({
         </div>
       )}
       {open && (
-        <ul className="camera-list" aria-label="Microphones" style={place}>
+        <ul className="camera-list microphone-list" aria-label="Microphones" style={place}>
           {meeting.microphones.map((microphone) => {
             const current = microphone.id === meeting.activeMicrophoneId;
             return (
@@ -163,6 +180,9 @@ export function MicrophoneSwitch({
                 >
                   <span className="camera-list-check" aria-hidden="true">
                     {current && <CheckIcon />}
+                  </span>
+                  <span className="microphone-list-kind" aria-hidden="true">
+                    {kindIcons[microphoneKind(microphone.label)]()}
                   </span>
                   {microphone.label}
                 </button>
