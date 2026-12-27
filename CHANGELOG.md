@@ -6,6 +6,12 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Holding the microphone button (on a phone, where the small button on its
+  corner is hard to hit) or a right click on it opens the list of microphones;
+  the microphone stays on. Only while another microphone exists.
+
 ### Fixed
 
 - Leaving while the browser still asked about the camera (after the joint

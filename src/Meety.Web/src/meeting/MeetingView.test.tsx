@@ -602,6 +602,79 @@ describe('MeetingView microphone choice', () => {
     expect(session.calls).toContain('switchMicrophone:mic-b');
     expect(screen.queryByRole('list', { name: 'Microphones' })).toBeNull();
   });
+
+  describe('by holding the microphone button', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const two = { ...withMicrophone, microphones: [builtIn, headset], activeMicrophoneId: 'mic-a' };
+    const microphoneButton = () => screen.getByRole('button', { name: 'Microphone: on' });
+    const list = () => screen.queryByRole('list', { name: 'Microphones' });
+
+    it('opens the list on a long press and leaves the microphone on', () => {
+      vi.useFakeTimers();
+      const { session } = renderMeeting();
+      act(() => session.emit(two));
+
+      fireEvent.pointerDown(microphoneButton());
+      act(() => vi.advanceTimersByTime(499));
+      expect(list()).toBeNull();
+      act(() => vi.advanceTimersByTime(1));
+      expect(list()).not.toBeNull();
+      fireEvent.pointerUp(microphoneButton());
+      fireEvent.click(microphoneButton());
+
+      expect(session.calls).not.toContain('microphone:false');
+      expect(list()).not.toBeNull();
+    });
+
+    it('toggles on a short press, and a press that slides opens nothing', () => {
+      vi.useFakeTimers();
+      const { session } = renderMeeting();
+      act(() => session.emit(two));
+
+      fireEvent.pointerDown(microphoneButton(), { clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(microphoneButton(), { clientX: 40, clientY: 10 });
+      act(() => vi.advanceTimersByTime(600));
+      expect(list()).toBeNull();
+
+      fireEvent.pointerDown(microphoneButton());
+      act(() => vi.advanceTimersByTime(200));
+      fireEvent.pointerUp(microphoneButton());
+      fireEvent.click(microphoneButton());
+      act(() => vi.advanceTimersByTime(600));
+
+      expect(session.calls).toContain('microphone:false');
+      expect(list()).toBeNull();
+    });
+
+    it('opens the list on a right click or the touch menu instead of the browser menu', () => {
+      const { session } = renderMeeting();
+      act(() => session.emit(two));
+
+      const shown = fireEvent.contextMenu(microphoneButton());
+
+      expect(shown).toBe(false); // the browser's menu is prevented
+      expect(list()).not.toBeNull();
+    });
+
+    it('keeps an ordinary press with a single microphone', () => {
+      vi.useFakeTimers();
+      const { session } = renderMeeting();
+      act(() =>
+        session.emit({ ...withMicrophone, microphones: [builtIn], activeMicrophoneId: 'mic-a' }),
+      );
+
+      expect(fireEvent.contextMenu(microphoneButton())).toBe(true);
+      fireEvent.pointerDown(microphoneButton());
+      act(() => vi.advanceTimersByTime(600));
+      fireEvent.click(microphoneButton());
+
+      expect(list()).toBeNull();
+      expect(session.calls).toContain('microphone:false');
+    });
+  });
 });
 
 describe('MeetingView camera switch', () => {

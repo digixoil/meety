@@ -82,7 +82,7 @@ export function MeetingControls({
           </p>
         )}
       </div>
-      <div className="device-group">
+      <MicrophoneSwitch meeting={meeting} session={session} canStart={canStart}>
         <Toggle
           label="Microphone"
           icon={(on) => <MicrophoneIcon off={!on} />}
@@ -90,8 +90,7 @@ export function MeetingControls({
           disabled={!meeting.microphoneOn && !canStart}
           onChange={(on) => void session.setMicrophone(on)}
         />
-        <MicrophoneSwitch meeting={meeting} session={session} canStart={canStart} />
-      </div>
+      </MicrophoneSwitch>
       <Toggle
         label="Camera"
         icon={(on) => <CameraIcon off={!on} />}
