@@ -37,6 +37,8 @@ Upgrading: needs Docker Engine 28.1+ and Docker Compose 2.36+ (until now Engine 
 
 ### Fixed
 
+- Web on phones: a notice such as "Sound is off" is one compact line above the controls in the full view, instead of
+  covering the own picture and **Show all** at the top.
 - The microphone in use had no check mark in the list on Android, where the
   microphone reports an id the list does not have; it is now also found by its
   name.
