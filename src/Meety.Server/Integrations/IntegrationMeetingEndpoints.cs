@@ -29,7 +29,7 @@ public sealed record CreateMeetingRequest(
 /// <param name="Occurrence">This life of the meeting. A meeting created again under the same id has another occurrence.</param>
 /// <param name="Access">open or restricted.</param>
 /// <param name="CreatedAt">When this occurrence began.</param>
-/// <param name="EndsBy">When Meety ends it at the latest (within about a minute).</param>
+/// <param name="EndsBy">When it becomes due to end; Meety ends it at its next check, about a minute later while healthy.</param>
 /// <param name="Link">open meetings only: the common link, for everybody, valid while this occurrence runs. Whoever has it
 /// enters under a name of their own. Keep it confidential like the meeting itself.</param>
 public sealed record MeetingAnswer(string Id, string Occurrence, string Access, DateTimeOffset CreatedAt, DateTimeOffset EndsBy, string? Link);
@@ -81,7 +81,7 @@ public sealed record ConnectionAnswer(string Participant, string Connection, Dat
 /// <param name="Policies">running only: known, or unknown when Meety can no longer read the meeting's settings (after its key
 /// ring was replaced); such a meeting can be asked about and ended, but admits nobody.</param>
 /// <param name="Access">running with known policies: open or restricted.</param>
-/// <param name="EndsBy">running with known policies: when Meety ends it at the latest.</param>
+/// <param name="EndsBy">running with known policies: when it becomes due to end (ended at Meety's next check).</param>
 /// <param name="Connections">running only: who is connected now.</param>
 public sealed record MeetingStatusAnswer(
     string Id, string State, string? Occurrence = null, DateTimeOffset? CreatedAt = null, string? Policies = null,

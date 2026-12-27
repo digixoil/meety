@@ -1074,7 +1074,7 @@
           },
           "endsBy": {
             "type": "string",
-            "description": "When Meety ends it at the latest (within about a minute).",
+            "description": "When it becomes due to end; Meety ends it at its next check, about a minute later while healthy.",
             "format": "date-time"
           },
           "link": {
@@ -1163,7 +1163,7 @@
               "null",
               "string"
             ],
-            "description": "running with known policies: when Meety ends it at the latest.",
+            "description": "running with known policies: when it becomes due to end (ended at Meety's next check).",
             "format": "date-time"
           },
           "connections": {

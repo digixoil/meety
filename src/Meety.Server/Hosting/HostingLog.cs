@@ -161,6 +161,15 @@ internal static partial class HostingLog
     [LoggerMessage(EventId = 1602, Level = LogLevel.Error, Message = "Integration meetings not checked for their end: unexpected failure")]
     public static partial void IntegrationSweepFailed(this ILogger logger, Exception exception);
 
+    [LoggerMessage(EventId = 1606, Level = LogLevel.Warning, Message = "An integration meeting past its latest end was not ended: LiveKit failed; tried again next time")]
+    public static partial void IntegrationMeetingNotEnded(this ILogger logger);
+
+    [LoggerMessage(EventId = 1607, Level = LogLevel.Warning, Message = "Integration meetings: the check for their end stopped after {Failures} failures in a row; the rest next time")]
+    public static partial void IntegrationSweepStopped(this ILogger logger, int failures);
+
+    [LoggerMessage(EventId = 1608, Level = LogLevel.Information, Message = "Integration meetings past their end: {Attempted} found, {Ended} ended, {Failed} failed, the most overdue by {OverdueSeconds} s")]
+    public static partial void IntegrationSweepDone(this ILogger logger, int attempted, int ended, int failed, long overdueSeconds);
+
     [LoggerMessage(EventId = 1603, Level = LogLevel.Debug, Message = "Notification {Type} delivered at attempt {Attempt}")]
     public static partial void NotificationDelivered(this ILogger logger, string type, int attempt);
 

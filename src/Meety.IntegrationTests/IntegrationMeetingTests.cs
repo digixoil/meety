@@ -357,16 +357,101 @@ public sealed class IntegrationMeetingTests
         factory.IntegrationRooms.Add(new LiveKitRoomSpec("r_someone-elses-room", "", 0, 0, 0), factory.Time.GetUtcNow().AddDays(-3));
         IntegrationMeetingSweep sweep = factory.Services.GetRequiredService<IntegrationMeetingSweep>();
 
-        Assert.Equal(0, await sweep.SweepOnceAsync(Ct));
+        Assert.Equal(0, (await sweep.SweepOnceAsync(Ct)).Ended);
         factory.Time.Advance(TimeSpan.FromMinutes(10));
-        Assert.Equal(2, await sweep.SweepOnceAsync(Ct));
+        Assert.Equal(2, (await sweep.SweepOnceAsync(Ct)).Ended);
 
         Assert.Equal([Name(factory, "lost"), Name(factory, "short")], factory.IntegrationRooms.Deleted.Order(StringComparer.Ordinal));
         Assert.Equal("running", (await BodyAsync(await StatusAsync(client, "long"))).GetProperty("state").GetString());
         Assert.Contains(factory.Logs.Records, record => record.Contains("|1600|Ended an integration meeting at its latest end (endsBy)", StringComparison.Ordinal));
 
         factory.IntegrationRooms.Unavailable = true;
-        Assert.Equal(0, await sweep.SweepOnceAsync(Ct));
+        Assert.Equal(SweepResult.NotListed, await sweep.SweepOnceAsync(Ct));
         Assert.Contains(factory.Logs.Records, record => record.Contains("|1601|", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Sweep_OneRoomFailing_StillEndsTheOthers_AndEndsItOnceLiveKitRecovers()
+    {
+        using MeetyFactory factory = Factory();
+        using HttpClient client = IntegrationApiTests.Caller(factory);
+        foreach (string reference in new[] { "one", "two", "three" })
+        {
+            (await CreateAsync(client, new { reference, maxDurationMinutes = 10 })).Dispose();
+        }
+
+        string failing = Name(factory, "two");
+        factory.IntegrationRooms.FailsToDelete = room => room == failing;
+        IntegrationMeetingSweep sweep = factory.Services.GetRequiredService<IntegrationMeetingSweep>();
+        factory.Time.Advance(TimeSpan.FromMinutes(12));
+
+        SweepResult first = await sweep.SweepOnceAsync(Ct);
+        Assert.Equal((true, 3, 2, 1, 120L), (first.Listed, first.Attempted, first.Ended, first.Failed, (long)first.OldestOverdue.TotalSeconds));
+        Assert.Equal(new[] { Name(factory, "one"), Name(factory, "three") }.Order(StringComparer.Ordinal), factory.IntegrationRooms.Deleted.Order(StringComparer.Ordinal));
+        Assert.Contains(factory.Logs.Records, record => record.Contains("|1606|", StringComparison.Ordinal));
+        Assert.Contains(factory.Logs.Records, record => record.Contains("|1608|Integration meetings past their end: 3 found, 2 ended, 1 failed, the most overdue by 120 s", StringComparison.Ordinal));
+
+        factory.IntegrationRooms.FailsToDelete = null;
+        SweepResult again = await sweep.SweepOnceAsync(Ct);
+        Assert.Equal((1, 1, 0), (again.Attempted, again.Ended, again.Failed));
+        Assert.Equal(0, factory.IntegrationRooms.Count);
+    }
+
+    [Fact]
+    public async Task Sweep_FailingForEveryRoom_StopsAfterAFewInARow()
+    {
+        using MeetyFactory factory = Factory();
+        using HttpClient client = IntegrationApiTests.Caller(factory);
+        for (int index = 0; index < 5; index++)
+        {
+            (await CreateAsync(client, new { reference = $"m{index}", maxDurationMinutes = 10 })).Dispose();
+        }
+
+        factory.IntegrationRooms.FailsToDelete = _ => true;
+        factory.Time.Advance(TimeSpan.FromMinutes(11));
+
+        SweepResult result = await factory.Services.GetRequiredService<IntegrationMeetingSweep>().SweepOnceAsync(Ct);
+
+        Assert.Equal((IntegrationMeetingSweep.FailuresInARow, 0, IntegrationMeetingSweep.FailuresInARow), (result.Attempted, result.Ended, result.Failed));
+        Assert.Contains(factory.Logs.Records, record => record.Contains("|1607|", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Sweep_ReadsEachRoomAgain_AReplacedOccurrenceWithALaterEndStays()
+    {
+        using MeetyFactory factory = Factory();
+        using HttpClient client = IntegrationApiTests.Caller(factory);
+        (await CreateAsync(client, new { reference = "again", maxDurationMinutes = 10 })).Dispose();
+        factory.Time.Advance(TimeSpan.FromMinutes(11));
+        // Between the listing and the deletion the meeting ended and was created again.
+        factory.IntegrationRooms.BeforeRead = _ =>
+        {
+            factory.IntegrationRooms.BeforeRead = null;
+            factory.IntegrationRooms.Vanish(Name(factory, "again"));
+            CreateAsync(client, new { reference = "again", maxDurationMinutes = 10 }).GetAwaiter().GetResult().Dispose();
+        };
+
+        SweepResult result = await factory.Services.GetRequiredService<IntegrationMeetingSweep>().SweepOnceAsync(Ct);
+
+        Assert.Equal((1, 0, 0), (result.Attempted, result.Ended, result.Failed));
+        Assert.Empty(factory.IntegrationRooms.Deleted);
+        Assert.Equal("running", (await BodyAsync(await StatusAsync(client, "again"))).GetProperty("state").GetString());
+    }
+
+    [Fact]
+    public async Task Sweep_Cancelled_StopsWithoutDeletingMore()
+    {
+        using MeetyFactory factory = Factory();
+        using HttpClient client = IntegrationApiTests.Caller(factory);
+        (await CreateAsync(client, new { reference = "a", maxDurationMinutes = 10 })).Dispose();
+        (await CreateAsync(client, new { reference = "b", maxDurationMinutes = 10 })).Dispose();
+        factory.Time.Advance(TimeSpan.FromMinutes(11));
+        using CancellationTokenSource stopping = new();
+        factory.IntegrationRooms.BeforeRead = _ => stopping.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            factory.Services.GetRequiredService<IntegrationMeetingSweep>().SweepOnceAsync(stopping.Token));
+
+        Assert.Empty(factory.IntegrationRooms.Deleted);
     }
 }

@@ -176,8 +176,8 @@ sequenceDiagram
 
 - **Creating** is safe to repeat: while the meeting runs, the same request
   finds it. A meeting that nobody joins ends after its start timeout; an
-  empty one after its departure timeout; every meeting at `endsBy` at the
-  latest.
+  empty one after its departure timeout; at `endsBy` every meeting becomes due
+  to end (see [the end](#the-end-of-a-meeting)).
 - **Admitting** gives one person one connection. Admit each person when they
   are about to enter: a link can be used for at most 15 minutes.
 - **Asking** (`GET /meetings/{id}`) says what is true now. Ask only while
@@ -245,7 +245,16 @@ table for programs; the tests check it against the server. An unreadable
 meeting can only be ended: create it again afterwards.
 
 The end shows with a delay: an empty meeting stays until its timeouts have
-passed, and Meety checks `endsBy` every minute.
+passed.
+
+### The end of a meeting
+
+At `endsBy` the meeting becomes due to end. Meety checks at startup and once a
+minute while it is healthy, and then ends it with the people in it; an outage
+of Meety or LiveKit delays this until they are back. A meeting that cannot be
+ended in one check is tried again at the next one, without holding up the
+others. Until it has ended, the meeting answers as running and admissions
+still work: do not rely on `endsBy` as an exact cutoff.
 
 ## Notifications
 
@@ -316,7 +325,7 @@ Location: /integration/v1/meetings/call-42
 | `startTimeoutSeconds` | the server's | How long the meeting waits for its first connection, 1 to 86400 |
 | `departureTimeoutSeconds` | the server's | How long it stays after the last connection has left, 1 to 86400 |
 | `maxConnections` | the operator's limit | At most this many connections, within the operator's limit |
-| `maxDurationMinutes` | the operator's limit (24 hours by default) | The meeting ends at `endsBy` at the latest, also with people in it |
+| `maxDurationMinutes` | the operator's limit (24 hours by default) | The meeting becomes due to end at `endsBy`, also with people in it ([the end](#the-end-of-a-meeting)) |
 
 While a meeting with the reference runs, the same request answers `200` with
 it; other fields answer `409` `urn:meety:reference-conflict` and change

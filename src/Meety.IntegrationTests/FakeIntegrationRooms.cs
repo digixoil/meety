@@ -14,6 +14,12 @@ public sealed class FakeIntegrationRooms(TimeProvider time) : IIntegrationRooms
     /// <summary>Simulates LiveKit being down: every call throws.</summary>
     public bool Unavailable { get; set; }
 
+    /// <summary>A deletion of a room for which it answers true fails as if LiveKit did.</summary>
+    public Func<string, bool>? FailsToDelete { get; set; }
+
+    /// <summary>Runs before a listing of particular rooms (a room replaced meanwhile).</summary>
+    public Action<IReadOnlyList<string>>? BeforeRead { get; set; }
+
     /// <summary>Runs inside every creation before the room is added (a creation racing another).</summary>
     public Action<LiveKitRoomSpec>? BeforeCreate { get; set; }
 
@@ -88,6 +94,12 @@ public sealed class FakeIntegrationRooms(TimeProvider time) : IIntegrationRooms
     public Task<IReadOnlyList<LiveKitRoom>> ListRoomsAsync(IReadOnlyList<string> names, CancellationToken cancellationToken)
     {
         Check();
+        cancellationToken.ThrowIfCancellationRequested();
+        if (names.Count > 0)
+        {
+            BeforeRead?.Invoke(names);
+        }
+
         lock (_lock)
         {
             IEnumerable<Entry> entries = names.Count == 0 ? _rooms.Values : names.Where(_rooms.ContainsKey).Select(name => _rooms[name]);
@@ -107,6 +119,12 @@ public sealed class FakeIntegrationRooms(TimeProvider time) : IIntegrationRooms
     public Task DeleteAsync(string room, CancellationToken cancellationToken)
     {
         Check();
+        cancellationToken.ThrowIfCancellationRequested();
+        if (FailsToDelete?.Invoke(room) == true)
+        {
+            throw new LiveKitUnavailableException("simulated for one room");
+        }
+
         lock (_lock)
         {
             _rooms.Remove(room);

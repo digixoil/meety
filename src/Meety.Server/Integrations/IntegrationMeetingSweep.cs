@@ -16,41 +16,84 @@ public sealed class IntegrationMeetingSweep(
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
 
-    /// <summary>One pass; the number of meetings ended.</summary>
-    public async Task<int> SweepOnceAsync(CancellationToken cancellationToken)
+    /// <summary>After so many failed deletions in a row the pass stops: LiveKit is likely failing for
+    /// every room, and the next pass tries again.</summary>
+    public const int FailuresInARow = 3;
+
+    /// <summary>One pass. A failed listing ends nothing. A room that cannot be deleted does not
+    /// stop the others; each overdue room is read again first, so a replaced occurrence or a
+    /// longer deadline is respected and nothing is deleted on a failed read.</summary>
+    public async Task<SweepResult> SweepOnceAsync(CancellationToken cancellationToken)
     {
         using IServiceScope scope = scopes.CreateScope();
         IIntegrationRooms rooms = scope.ServiceProvider.GetRequiredService<IIntegrationRooms>();
+        IReadOnlyList<LiveKitRoom> listed;
         try
         {
-            DateTimeOffset now = time.GetUtcNow();
-            int ended = 0;
-            foreach (LiveKitRoom room in await rooms.ListRoomsAsync([], cancellationToken).ConfigureAwait(false))
-            {
-                if (!MeetingNames.IsMeetingRoom(room.Name))
-                {
-                    continue;
-                }
-
-                bool readable = seal.TryOpen(room.Metadata, out MeetingRecord record);
-                DateTimeOffset endsBy = readable ? record.EndsBy : room.CreatedAt.AddMinutes(options.Value.Integration.MaxDurationMinutes);
-                if (now < endsBy)
-                {
-                    continue;
-                }
-
-                await rooms.DeleteAsync(room.Name, cancellationToken).ConfigureAwait(false);
-                logger.IntegrationMeetingExpired(readable ? "endsBy" : "creation and the server's maximum");
-                ended++;
-            }
-
-            return ended;
+            listed = await rooms.ListRoomsAsync([], cancellationToken).ConfigureAwait(false);
         }
         catch (LiveKitUnavailableException)
         {
             logger.IntegrationSweepUnavailable();
-            return 0;
+            return SweepResult.NotListed;
         }
+
+        int attempted = 0, ended = 0, failed = 0, inARow = 0;
+        TimeSpan oldest = TimeSpan.Zero;
+        foreach (LiveKitRoom snapshot in listed)
+        {
+            if (!MeetingNames.IsMeetingRoom(snapshot.Name) || Overdue(snapshot) is not { } found)
+            {
+                continue;
+            }
+
+            attempted++;
+            oldest = found.By > oldest ? found.By : oldest;
+            try
+            {
+                // Read again: the snapshot may be old, and LiveKit deletes by name only.
+                LiveKitRoom? room = (await rooms.ListRoomsAsync([snapshot.Name], cancellationToken).ConfigureAwait(false))
+                    .FirstOrDefault(found => string.Equals(found.Name, snapshot.Name, StringComparison.Ordinal));
+                if (room is null || Overdue(room) is not { } overdue)
+                {
+                    inARow = 0;
+                    continue;
+                }
+
+                await rooms.DeleteAsync(room.Name, cancellationToken).ConfigureAwait(false);
+                logger.IntegrationMeetingExpired(overdue.Readable ? "endsBy" : "creation and the server's maximum");
+                ended++;
+                inARow = 0;
+            }
+            catch (LiveKitUnavailableException)
+            {
+                failed++;
+                inARow++;
+                logger.IntegrationMeetingNotEnded();
+                if (inARow >= FailuresInARow)
+                {
+                    logger.IntegrationSweepStopped(FailuresInARow);
+                    break;
+                }
+            }
+        }
+
+        SweepResult result = new(true, attempted, ended, failed, oldest);
+        if (attempted > 0)
+        {
+            logger.IntegrationSweepDone(attempted, ended, failed, (long)oldest.TotalSeconds);
+        }
+
+        return result;
+    }
+
+    /// <summary>How long the room is past its latest end, or null when it is not.</summary>
+    private (TimeSpan By, bool Readable)? Overdue(LiveKitRoom room)
+    {
+        bool readable = seal.TryOpen(room.Metadata, out MeetingRecord record);
+        DateTimeOffset endsBy = readable ? record.EndsBy : room.CreatedAt.AddMinutes(options.Value.Integration.MaxDurationMinutes);
+        TimeSpan by = time.GetUtcNow() - endsBy;
+        return by >= TimeSpan.Zero ? (by, readable) : null;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -75,4 +118,11 @@ public sealed class IntegrationMeetingSweep(
         }
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
     }
+}
+
+/// <summary>What one pass did. <paramref name="Listed"/>: LiveKit listed its rooms;
+/// <paramref name="OldestOverdue"/>: how long past its end the most overdue room found was.</summary>
+public sealed record SweepResult(bool Listed, int Attempted, int Ended, int Failed, TimeSpan OldestOverdue)
+{
+    public static readonly SweepResult NotListed = new(false, 0, 0, 0, TimeSpan.Zero);
 }

@@ -13,6 +13,14 @@ All notable changes are recorded here. The format follows
   that question was answered. A captured microphone or camera now stops at
   once on Leave, when the connection is lost for good, or when that device is
   turned off, whatever else is still waiting.
+- Integration meetings past `endsBy`: a meeting that LiveKit failed to end
+  no longer stops the check for the others; it is tried again at the next
+  check. Each meeting is read again before it is ended, so a meeting created
+  again meanwhile stays. Logs: 1606 a meeting not ended, 1607 a check stopped
+  after three failures in a row, 1608 a summary (found, ended, failed, the most
+  overdue). The integration guide now says what `endsBy` promises: the meeting
+  becomes due to end then and is ended at Meety's next check, about a minute
+  later while healthy; until then it runs and admits.
 
 ### Added
 
