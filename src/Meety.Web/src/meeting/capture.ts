@@ -1,5 +1,5 @@
 import { LocalAudioTrack, LocalVideoTrack, type LocalTrack } from 'livekit-client';
-import type { CameraChoice, CameraFacing } from './session';
+import type { CameraChoice, CameraFacing, MicrophoneChoice } from './session';
 
 /** Browser capture for the meeting session: the only module that calls getUserMedia and
  * enumerateDevices for microphone and camera. The session calls it only after an explicit action.
@@ -56,6 +56,47 @@ export async function captureCamera(target: CameraTarget): Promise<MediaStreamTr
   for (const other of extra) other.stop();
   if (!track) throw Object.assign(new Error('no camera track'), { name: 'NotFoundError' });
   return track;
+}
+
+/** Starts one particular microphone for a switch, with the same processing as on joining. */
+export async function captureMicrophone(deviceId: string): Promise<MediaStreamTrack> {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { ...audioConstraints, deviceId: { exact: deviceId } },
+    video: false,
+  });
+  const [track, ...extra] = stream.getTracks();
+  for (const other of extra) other.stop();
+  if (!track) throw Object.assign(new Error('no microphone track'), { name: 'NotFoundError' });
+  return track;
+}
+
+/** Chrome's stand-ins for whatever the system uses: they repeat a real device of the list. */
+const standIns = new Set(['default', 'communications']);
+
+/** Lists the microphones and finds the one in use; call only while the microphone is on (as for
+ * cameras). Chrome's stand-ins ("Default - …") are left out when the real devices are listed; a
+ * microphone captured through one is found by its group. */
+export async function listMicrophones(
+  inUse: MediaStreamTrack | undefined,
+): Promise<{ microphones: MicrophoneChoice[]; activeId: string | null }> {
+  const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(
+    (device) => device.kind === 'audioinput' && device.deviceId,
+  );
+  const real = inputs.filter((device) => !standIns.has(device.deviceId));
+  const shown = real.length > 0 ? real : inputs;
+  const settings = inUse?.getSettings();
+  const used = inputs.find((device) => device.deviceId === settings?.deviceId);
+  const active =
+    used && !shown.includes(used)
+      ? shown.find((device) => device.groupId && device.groupId === used.groupId)
+      : used;
+  return {
+    microphones: shown.map((device, index) => ({
+      id: device.deviceId,
+      label: device.label || `Microphone ${index + 1}`,
+    })),
+    activeId: active?.deviceId ?? null,
+  };
 }
 
 /** Lists the cameras; call only while a camera is on (names need the permission, and the consent

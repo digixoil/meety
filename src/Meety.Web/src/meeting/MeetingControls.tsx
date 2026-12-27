@@ -12,6 +12,7 @@ import {
   ScreenShareIcon,
 } from './Icons';
 import { Toggle } from './MeetingParts';
+import { MicrophoneSwitch } from './MicrophoneSwitch';
 import type { MeetingSession, MeetingSnapshot } from './session';
 import { setSoundsEnabled, soundsEnabled, unlockSounds } from './sounds';
 import type { FloatingView } from './floating/useFloatingView';
@@ -81,13 +82,16 @@ export function MeetingControls({
           </p>
         )}
       </div>
-      <Toggle
-        label="Microphone"
-        icon={(on) => <MicrophoneIcon off={!on} />}
-        on={meeting.microphoneOn}
-        disabled={!meeting.microphoneOn && !canStart}
-        onChange={(on) => void session.setMicrophone(on)}
-      />
+      <div className="device-group">
+        <Toggle
+          label="Microphone"
+          icon={(on) => <MicrophoneIcon off={!on} />}
+          on={meeting.microphoneOn}
+          disabled={!meeting.microphoneOn && !canStart}
+          onChange={(on) => void session.setMicrophone(on)}
+        />
+        <MicrophoneSwitch meeting={meeting} session={session} canStart={canStart} />
+      </div>
       <Toggle
         label="Camera"
         icon={(on) => <CameraIcon off={!on} />}

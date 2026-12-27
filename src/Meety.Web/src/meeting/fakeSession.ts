@@ -52,6 +52,11 @@ export class FakeSession implements MeetingSession {
     return Promise.resolve();
   }
 
+  switchMicrophone(microphoneId: string) {
+    this.calls.push(`switchMicrophone:${microphoneId}`);
+    return Promise.resolve();
+  }
+
   startAudio() {
     this.calls.push('startAudio');
     return Promise.resolve();

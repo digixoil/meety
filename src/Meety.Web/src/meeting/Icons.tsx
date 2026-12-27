@@ -55,6 +55,14 @@ export function ScreenShareIcon({ off = false }: { off?: boolean }) {
   );
 }
 
+export function ChevronUpIcon() {
+  return (
+    <Icon>
+      <path d="M6 15l6-6 6 6" />
+    </Icon>
+  );
+}
+
 export function LinkIcon() {
   return (
     <Icon>

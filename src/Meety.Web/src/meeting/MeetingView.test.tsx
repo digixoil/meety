@@ -563,6 +563,47 @@ describe('MeetingView sounds and announcements', () => {
   });
 });
 
+describe('MeetingView microphone choice', () => {
+  const builtIn = { id: 'mic-a', label: 'Built-in microphone' };
+  const headset = { id: 'mic-b', label: 'Bluetooth headset' };
+  const withMicrophone = {
+    status: 'connected' as const,
+    microphoneOn: true,
+    participants: [participant({ id: 'me', name: 'Alice', isLocal: true, microphoneOn: true })],
+  };
+
+  it('offers a choice only while the microphone is on and another one exists', () => {
+    const { session } = renderMeeting();
+    act(() =>
+      session.emit({ ...withMicrophone, microphones: [builtIn], activeMicrophoneId: 'mic-a' }),
+    );
+    expect(screen.queryByRole('button', { name: 'Choose a microphone' })).toBeNull();
+    act(() => session.emit({ microphoneOn: false, microphones: [builtIn, headset] }));
+    expect(screen.queryByRole('button', { name: 'Choose a microphone' })).toBeNull();
+  });
+
+  it('switches to a headset chosen from the list', async () => {
+    const { session } = renderMeeting();
+    act(() =>
+      session.emit({
+        ...withMicrophone,
+        microphones: [builtIn, headset],
+        activeMicrophoneId: 'mic-a',
+      }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Choose a microphone' }));
+    const list = screen.getByRole('list', { name: 'Microphones' });
+    expect(within(list).getByRole('button', { name: 'Built-in microphone' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await userEvent.click(within(list).getByRole('button', { name: 'Bluetooth headset' }));
+
+    expect(session.calls).toContain('switchMicrophone:mic-b');
+    expect(screen.queryByRole('list', { name: 'Microphones' })).toBeNull();
+  });
+});
+
 describe('MeetingView camera switch', () => {
   const ownCamera = { id: 'my-cam', attach: () => () => undefined };
   const withCamera = {

@@ -73,6 +73,7 @@ public static class BrowserDiagnostics
         ["device.stop"] = new([], new() { ["device"] = Attribute.OneOf(Devices) }),
         ["device.lost"] = new([], new() { ["device"] = Attribute.OneOf(Devices) }),
         ["camera.switch"] = new(["ok", "restored", "failed", "stale"], new()),
+        ["microphone.switch"] = new(["ok", "restored", "failed", "stale"], new()),
         ["camera.background"] = new(["paused", "resumed", "failed"], new()),
         ["audio.playback"] = new(["blocked", "started"], new()),
         ["participants.changed"] = new([], new() { ["participants"] = Attribute.Between(0, 10_000) }),

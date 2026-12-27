@@ -436,6 +436,7 @@ dropped:
 | `device.start` | `ok`, `denied`, `not_found`, `in_use`, `failed`, `stale` (turned off or left meanwhile), `cancelled` (share picker closed) (with duration) | `device`: `microphone`, `camera`, `screen` |
 | `device.stop`, `device.lost` | — | `device` |
 | `camera.switch` | `ok`, `restored` (back to the previous camera), `failed`, `stale` (with duration) | — |
+| `microphone.switch` | `ok`, `restored` (back to the previous microphone), `failed`, `stale` (with duration) | — |
 | `camera.background` | `paused`, `resumed`, `failed` (phones: the camera paused while the page is hidden) | — |
 | `audio.playback` | `blocked`, `started` (the browser's autoplay rule) | — |
 | `participants.changed` | — | `participants` |

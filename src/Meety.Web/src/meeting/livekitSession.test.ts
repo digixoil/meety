@@ -148,6 +148,11 @@ const fake = vi.hoisted(() => {
       vi.fn<(request: { microphone: boolean; camera: boolean }) => Promise<FakeTrack[]>>(),
     captureCamera: vi.fn<(target: object) => Promise<FakeMediaTrack>>(),
     listCameras: vi.fn<() => Promise<{ id: string; label: string }[]>>(),
+    captureMicrophone: vi.fn<(deviceId: string) => Promise<FakeMediaTrack>>(),
+    listMicrophones:
+      vi.fn<
+        () => Promise<{ microphones: { id: string; label: string }[]; activeId: string | null }>
+      >(),
   };
 });
 
@@ -163,6 +168,8 @@ vi.mock('./capture', async (importOriginal) => {
     captureTracks: fake.captureTracks,
     captureCamera: fake.captureCamera,
     listCameras: fake.listCameras,
+    captureMicrophone: fake.captureMicrophone,
+    listMicrophones: fake.listMicrophones,
   };
 });
 
@@ -202,6 +209,9 @@ beforeEach(() => {
   fake.captureCamera.mockReset();
   fake.listCameras.mockReset();
   fake.listCameras.mockResolvedValue([]);
+  fake.captureMicrophone.mockReset();
+  fake.listMicrophones.mockReset();
+  fake.listMicrophones.mockResolvedValue({ microphones: [], activeId: null });
 });
 
 describe('LiveKitMeetingSession media ownership', () => {
@@ -869,6 +879,119 @@ describe('LiveKitMeetingSession page visibility', () => {
     await second.session.leave();
     show('visible');
     expect(second.track.mediaStreamTrack.enabled).toBe(false);
+  });
+});
+
+describe('LiveKitMeetingSession microphone list and switching', () => {
+  const builtIn = { id: 'mic-a', label: 'Built-in microphone' };
+  const headset = { id: 'mic-b', label: 'Bluetooth headset' };
+  const listed = (activeId: string) => ({ microphones: [builtIn, headset], activeId });
+
+  async function withMicrophone() {
+    const context = await connectedSession();
+    const track = new fake.FakeTrack('microphone', { deviceId: 'mic-a' });
+    fake.captureTracks.mockResolvedValue([track]);
+    await context.session.setMicrophone(true);
+    return { ...context, track };
+  }
+
+  it('lists microphones only while the microphone is on, and again when a headset connects', async () => {
+    const { session, room } = await connectedSession();
+    room.emit('mediaDevicesChanged');
+    await Promise.resolve();
+    expect(fake.listMicrophones).not.toHaveBeenCalled();
+
+    fake.listMicrophones.mockResolvedValue({ microphones: [builtIn], activeId: 'mic-a' });
+    const track = new fake.FakeTrack('microphone', { deviceId: 'mic-a' });
+    fake.captureTracks.mockResolvedValue([track]);
+    await session.setMicrophone(true);
+    expect(session.snapshot).toMatchObject({ microphones: [builtIn], activeMicrophoneId: 'mic-a' });
+
+    fake.listMicrophones.mockResolvedValue(listed('mic-a'));
+    room.emit('mediaDevicesChanged');
+    await vi.waitFor(() => expect(session.snapshot.microphones).toEqual([builtIn, headset]));
+    // Offered, never switched to by itself.
+    expect(fake.captureMicrophone).not.toHaveBeenCalled();
+
+    await session.setMicrophone(false);
+    expect(session.snapshot).toMatchObject({ microphones: [], activeMicrophoneId: null });
+  });
+
+  it('stops the current microphone before starting the chosen one, and stays on meanwhile', async () => {
+    fake.listMicrophones.mockResolvedValue(listed('mic-a'));
+    const { session, track } = await withMicrophone();
+    const first = track.mediaStreamTrack;
+    const next = new fake.FakeMediaTrack({ deviceId: 'mic-b' });
+    const starting = deferred<InstanceType<typeof fake.FakeMediaTrack>>();
+    fake.captureMicrophone.mockReturnValue(starting.promise);
+
+    await session.switchMicrophone('mic-a');
+    expect(fake.captureMicrophone).not.toHaveBeenCalled();
+
+    const switching = session.switchMicrophone('mic-b');
+    await vi.waitFor(() => expect(fake.captureMicrophone).toHaveBeenCalledWith('mic-b'));
+    expect(first.stop).toHaveBeenCalled();
+    expect(session.snapshot).toMatchObject({ microphoneOn: true, busy: true });
+    expect(session.snapshot.participants[0]?.microphoneOn).toBe(true);
+    fake.listMicrophones.mockResolvedValue(listed('mic-b'));
+    starting.resolve(next);
+    await switching;
+
+    expect(track.replaceTrack).toHaveBeenCalledWith(next, { userProvidedTrack: true });
+    expect(session.snapshot).toMatchObject({
+      microphoneOn: true,
+      busy: false,
+      activeMicrophoneId: 'mic-b',
+      deviceError: null,
+    });
+  });
+
+  it('goes back to the previous microphone when the chosen one cannot start', async () => {
+    fake.listMicrophones.mockResolvedValue(listed('mic-a'));
+    const { session, track } = await withMicrophone();
+    const previousAgain = new fake.FakeMediaTrack({ deviceId: 'mic-a' });
+    fake.captureMicrophone
+      .mockRejectedValueOnce(Object.assign(new Error('busy'), { name: 'NotReadableError' }))
+      .mockResolvedValueOnce(previousAgain);
+
+    await session.switchMicrophone('mic-b');
+
+    expect(fake.captureMicrophone).toHaveBeenLastCalledWith('mic-a');
+    expect(track.replaceTrack).toHaveBeenCalledWith(previousAgain, { userProvidedTrack: true });
+    expect(session.snapshot.microphoneOn).toBe(true);
+    expect(session.snapshot.deviceError).toBe('That microphone could not be started.');
+  });
+
+  it('turns the microphone off when neither the chosen nor the previous one starts', async () => {
+    fake.listMicrophones.mockResolvedValue(listed('mic-a'));
+    const { session, room, track } = await withMicrophone();
+    fake.captureMicrophone.mockRejectedValue(
+      Object.assign(new Error('gone'), { name: 'NotFoundError' }),
+    );
+
+    await session.switchMicrophone('mic-b');
+
+    expect(track.stop).toHaveBeenCalled();
+    expect(room.localParticipant.trackPublications.size).toBe(0);
+    expect(session.snapshot).toMatchObject({ microphoneOn: false, busy: false, microphones: [] });
+    expect(session.snapshot.deviceError).toBeTruthy();
+  });
+
+  it('releases the chosen microphone when the session leaves while it starts', async () => {
+    fake.listMicrophones.mockResolvedValue(listed('mic-a'));
+    const { session, room } = await withMicrophone();
+    const next = new fake.FakeMediaTrack({ deviceId: 'mic-b' });
+    const starting = deferred<InstanceType<typeof fake.FakeMediaTrack>>();
+    fake.captureMicrophone.mockReturnValue(starting.promise);
+
+    const switching = session.switchMicrophone('mic-b');
+    await vi.waitFor(() => expect(fake.captureMicrophone).toHaveBeenCalled());
+    await session.leave();
+    starting.resolve(next);
+    await switching;
+
+    expect(next.stop).toHaveBeenCalled();
+    expect(room.localParticipant.trackPublications.size).toBe(0);
   });
 });
 

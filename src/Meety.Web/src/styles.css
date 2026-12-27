@@ -552,6 +552,40 @@ input:focus-visible {
   height: 1rem;
 }
 
+/* The microphone toggle with its chooser on the corner: the bar keeps one button per device. */
+.device-group {
+  position: relative;
+  display: inline-flex;
+}
+
+.microphone-switch {
+  position: absolute;
+  top: -0.375rem;
+  right: -0.375rem;
+}
+
+.microphone-switch-button {
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgb(20 22 28);
+  display: grid;
+  place-items: center;
+  background: #3a3f4b;
+  color: #fff;
+  cursor: pointer;
+}
+
+.microphone-switch-button:hover:not([aria-disabled='true']) {
+  background: #4b5262;
+}
+
+.microphone-switch-button .icon {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
 .camera-list {
   list-style: none;
   margin: 0;
@@ -940,6 +974,34 @@ html.meety-full-view body {
     gap: 0.25rem;
     padding: 0.375rem;
     padding-bottom: calc(0.375rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .controls > .device-group {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 4.5rem;
+  }
+
+  .controls > .device-group > .icon-button {
+    width: 100%;
+    height: clamp(44px, 3rem, 64px);
+    border-radius: 0.875rem;
+  }
+
+  .controls > .device-group > .icon-button .icon {
+    width: min(1.5rem, 70%);
+    height: auto;
+    aspect-ratio: 1;
+  }
+
+  .microphone-switch {
+    top: -0.5rem;
+    right: -0.25rem;
+  }
+
+  .microphone-switch-button {
+    width: 1.75rem;
+    height: 1.75rem;
   }
 
   .controls > .icon-button {

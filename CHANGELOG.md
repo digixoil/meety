@@ -6,6 +6,16 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Choosing the microphone during a meeting: a small button on the microphone
+  button opens the list while the microphone is on and another one exists. A
+  device connected during the meeting, such as a Bluetooth headset, is listed
+  as soon as the browser reports it; Meety never switches by itself. The
+  microphone in use stops first; if the chosen one cannot start, the previous
+  one comes back, or else the microphone goes off with a message. Diagnostics
+  report `microphone.switch` like `camera.switch`.
+
 ## [0.5.1] - 2026-12-25
 
 Corrections from the review of 0.5.0: admission links that can always be

@@ -19,6 +19,7 @@ export type DiagnosticName =
   | 'device.stop'
   | 'device.lost'
   | 'camera.switch'
+  | 'microphone.switch'
   | 'camera.background'
   | 'audio.playback'
   | 'participants.changed'

@@ -14,7 +14,7 @@ vi.mock('livekit-client', async (importOriginal) => {
   return { ...actual, LocalVideoTrack: FailingVideoTrack, LocalAudioTrack: AudioTrack };
 });
 
-const { captureTracks } = await import('./capture');
+const { captureTracks, listMicrophones } = await import('./capture');
 
 describe('captureTracks', () => {
   it('stops every captured device when wrapping a track fails', async () => {
@@ -31,5 +31,47 @@ describe('captureTracks', () => {
 
     expect(audio.stop).toHaveBeenCalled();
     expect(video.stop).toHaveBeenCalled();
+  });
+});
+
+describe('listMicrophones', () => {
+  const devices = (list: object[]) =>
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { enumerateDevices: vi.fn(() => Promise.resolve(list)) },
+    });
+  const input = (deviceId: string, label: string, groupId: string) => ({
+    kind: 'audioinput',
+    deviceId,
+    label,
+    groupId,
+  });
+  const inUse = (deviceId: string) => ({ getSettings: () => ({ deviceId }) }) as MediaStreamTrack;
+
+  it('leaves out Chrome\'s stand-ins and finds the microphone behind "Default"', async () => {
+    devices([
+      input('default', 'Default - Headset', 'g2'),
+      input('communications', 'Communications - Headset', 'g2'),
+      input('built-in', 'Built-in microphone', 'g1'),
+      input('headset', 'Headset', 'g2'),
+      { kind: 'videoinput', deviceId: 'cam', label: 'Camera', groupId: 'g3' },
+    ]);
+
+    expect(await listMicrophones(inUse('default'))).toEqual({
+      microphones: [
+        { id: 'built-in', label: 'Built-in microphone' },
+        { id: 'headset', label: 'Headset' },
+      ],
+      activeId: 'headset',
+    });
+  });
+
+  it('keeps a lone stand-in and names unnamed microphones', async () => {
+    devices([input('default', '', 'g1')]);
+
+    expect(await listMicrophones(inUse('default'))).toEqual({
+      microphones: [{ id: 'default', label: 'Microphone 1' }],
+      activeId: 'default',
+    });
   });
 });

@@ -10,7 +10,15 @@ import {
   type Participant,
   type TrackPublication,
 } from 'livekit-client';
-import { captureCamera, captureTracks, facingOf, listCameras, type CameraTarget } from './capture';
+import {
+  captureCamera,
+  captureMicrophone,
+  captureTracks,
+  facingOf,
+  listCameras,
+  listMicrophones,
+  type CameraTarget,
+} from './capture';
 import {
   createDiagnostics,
   deviceFailure,
@@ -39,6 +47,7 @@ import {
 
 /** The camera list while the camera is off: one value, so an unchanged snapshot stays the same. */
 const noCameras: MeetingSnapshot['cameras'] = [];
+const noMicrophones: MeetingSnapshot['microphones'] = [];
 
 type Device = 'microphone' | 'camera';
 type SourceGroup = Device | 'screen';
@@ -84,6 +93,10 @@ export class LiveKitMeetingSession implements MeetingSession {
   private reconcileAgain = false;
   /** Numbers the camera listings: only the newest one is applied (listings can overlap). */
   private listing = 0;
+  /** While a microphone switch runs, the stopped microphone still counts as on. */
+  private microphoneSwitching = false;
+  /** Numbers the microphone listings, as for cameras. */
+  private microphoneListing = 0;
   private readonly join: JoinParameters;
   private readonly devicesOnJoin: DeviceChoice;
   /** Reports what happens here to the server when it asks for it (see diagnostics.ts). */
@@ -129,8 +142,12 @@ export class LiveKitMeetingSession implements MeetingSession {
           void this.stopSources(Track.Source.ScreenShareAudio);
         }
       })
-      // The SDK lists devices itself on a device change; cameras are re-listed only while on.
-      .on(RoomEvent.MediaDevicesChanged, () => void this.updateCameras())
+      // The SDK lists devices itself on a device change; cameras and microphones are re-listed
+      // only while on. A new device is offered, never switched to by itself.
+      .on(RoomEvent.MediaDevicesChanged, () => {
+        void this.updateCameras();
+        void this.updateMicrophones();
+      })
       .on(RoomEvent.SignalReconnecting, () => this.noteReconnecting('signal'))
       .on(RoomEvent.Reconnecting, () => this.noteReconnecting('full'))
       .on(RoomEvent.Reconnected, () => this.noteReconnected())
@@ -249,17 +266,17 @@ export class LiveKitMeetingSession implements MeetingSession {
       // A track stopped by the page fires no "ended", so this is not taken for a lost device.
       previous.stop();
       try {
-        await this.replaceCamera(track, target, current);
+        await this.replaceCapture(track, () => captureCamera(target), current);
       } catch (error) {
         if (!current()) {
           switchOutcome = 'stale';
-          await this.dropStaleCamera(track);
+          await this.dropStale(track);
           return;
         }
         // Back to the camera that was in use; if even that fails, the camera goes off.
         try {
           if (!previousId) throw error;
-          await this.replaceCamera(track, { deviceId: previousId }, current);
+          await this.replaceCapture(track, () => captureCamera({ deviceId: previousId }), current);
           switchOutcome = 'restored';
           this.updateSnapshot({
             deviceError: 'That camera could not be started.',
@@ -283,6 +300,56 @@ export class LiveKitMeetingSession implements MeetingSession {
       // The page may have been hidden or shown during the switch: apply that now.
       void this.reconcileCamera();
       await this.updateCameras();
+    }
+  }
+
+  async switchMicrophone(microphoneId: string): Promise<void> {
+    const track = this.localTrackFor(Track.Source.Microphone);
+    if (!track || !this.canStartDevices()) return;
+    const previousId = this.state.activeMicrophoneId;
+    if (microphoneId === previousId) return;
+    // Stale once the microphone is turned off, the session leaves or the connection drops.
+    const generation = this.generations.microphone;
+    const current = () =>
+      this.canPublish() && this.generations.microphone === generation && this.ownsTrack(track);
+    this.microphoneSwitching = true;
+    this.updateSnapshot({ busy: true, deviceError: null });
+    const started = performance.now();
+    let outcome = 'ok';
+    try {
+      // Phones capture one microphone at a time: the current one stops first. A track stopped by
+      // the page fires no "ended", so this is not taken for a lost device.
+      track.mediaStreamTrack.stop();
+      try {
+        await this.replaceCapture(track, () => captureMicrophone(microphoneId), current);
+      } catch (error) {
+        if (!current()) {
+          outcome = 'stale';
+          await this.dropStale(track);
+          return;
+        }
+        try {
+          if (!previousId) throw error;
+          await this.replaceCapture(track, () => captureMicrophone(previousId), current);
+          outcome = 'restored';
+          this.updateSnapshot({ deviceError: 'That microphone could not be started.' });
+        } catch (restoreError) {
+          outcome = 'failed';
+          await this.releaseTracks(track);
+          this.updateSnapshot({ deviceError: describeDeviceError(restoreError, 'microphone') });
+        }
+      }
+      if (outcome === 'ok' && !current()) outcome = 'stale';
+    } finally {
+      this.report({
+        name: 'microphone.switch',
+        outcome,
+        durationMs: performance.now() - started,
+      });
+      this.microphoneSwitching = false;
+      this.updateSnapshot({ busy: false });
+      this.refreshSnapshot();
+      await this.updateMicrophones();
     }
   }
 
@@ -435,6 +502,7 @@ export class LiveKitMeetingSession implements MeetingSession {
       });
       this.refreshSnapshot();
       await this.updateCameras();
+      await this.updateMicrophones();
     }
   }
 
@@ -447,15 +515,19 @@ export class LiveKitMeetingSession implements MeetingSession {
     if (!this.closed) this.updateSnapshot({ deviceError: deviceStoppedMessage(device) });
   }
 
-  /** Starts the target camera and swaps it into the published track, checking after each step
-   * that the switch is still current. The SDK makes the new camera the track's own only after the
-   * swap completes, so a stop or leave during the swap stops the old camera: the new one is
-   * stopped here instead of being left running. */
-  private async replaceCamera(track: LocalTrack, target: CameraTarget, current: () => boolean) {
-    const replacement = await captureCamera(target);
+  /** Starts the target device and swaps it into the published track, checking after each step
+   * that the switch is still current. The SDK makes the new capture the track's own only after the
+   * swap completes, so a stop or leave during the swap stops the old one: the new one is stopped
+   * here instead of being left running. */
+  private async replaceCapture(
+    track: LocalTrack,
+    start: () => Promise<MediaStreamTrack>,
+    current: () => boolean,
+  ) {
+    const replacement = await start();
     if (!current()) {
       replacement.stop();
-      await this.dropStaleCamera(track);
+      await this.dropStale(track);
       return;
     }
     try {
@@ -466,13 +538,13 @@ export class LiveKitMeetingSession implements MeetingSession {
     }
     if (!current()) {
       replacement.stop();
-      await this.dropStaleCamera(track);
+      await this.dropStale(track);
     }
   }
 
-  /** After a stale switch: when only the connection dropped, the stopped camera must not stay
+  /** After a stale switch: when only the connection dropped, the stopped device must not stay
    * published; it goes off (turning it on starts afresh). Left or turned off: nothing to do. */
-  private async dropStaleCamera(track: LocalTrack) {
+  private async dropStale(track: LocalTrack) {
     if (!this.closed && this.ownsTrack(track)) await this.releaseTracks(track);
   }
 
@@ -509,6 +581,22 @@ export class LiveKitMeetingSession implements MeetingSession {
       activeCameraId: track.mediaStreamTrack.getSettings().deviceId ?? null,
       cameraFacing: facingOf(track.mediaStreamTrack),
     });
+  }
+
+  /** Lists the microphones while the microphone is on (never before: see the consent rules). */
+  private async updateMicrophones() {
+    const track = this.localTrackFor(Track.Source.Microphone);
+    if (!track || this.closed || this.microphoneSwitching) return;
+    const listing = ++this.microphoneListing;
+    let found: Awaited<ReturnType<typeof listMicrophones>> = { microphones: [], activeId: null };
+    try {
+      found = await listMicrophones(track.mediaStreamTrack);
+    } catch {
+      // Not listed: choosing is not offered, the microphone keeps running.
+    }
+    if (listing !== this.microphoneListing || this.closed || this.microphoneSwitching) return;
+    if (this.localTrackFor(Track.Source.Microphone) !== track || !this.state.microphoneOn) return;
+    this.updateSnapshot({ microphones: found.microphones, activeMicrophoneId: found.activeId });
   }
 
   /** Phones stop sending the own camera while the page is in the background: the SDK disables
@@ -804,7 +892,7 @@ export class LiveKitMeetingSession implements MeetingSession {
     const local = room.localParticipant;
     const switching = this.switching;
     const participants = keepUnchanged(this.state.participants, [
-      toParticipantView(local, true, switching),
+      toParticipantView(local, true, switching || this.microphoneSwitching),
       ...[...room.remoteParticipants.values()].map((remote) =>
         toParticipantView(remote, false, false),
       ),
@@ -815,15 +903,22 @@ export class LiveKitMeetingSession implements MeetingSession {
       Track.Source.Camera,
       switching || this.pausedTrack !== null,
     );
+    const microphoneOn = hasLiveTrack(
+      local.trackPublications.values(),
+      Track.Source.Microphone,
+      this.microphoneSwitching,
+    );
     this.updateSnapshot({
       status: this.state.endReason ? 'disconnected' : status,
       participants,
-      microphoneOn: hasLiveTrack(local.trackPublications.values(), Track.Source.Microphone),
+      microphoneOn,
       cameraOn,
       screenOn: hasLiveTrack(local.trackPublications.values(), Track.Source.ScreenShare),
       canPlayAudio: room.canPlaybackAudio,
       // The camera list exists only while the camera is on.
       ...(cameraOn ? {} : { cameras: noCameras, activeCameraId: null, cameraFacing: null }),
+      // So does the microphone list.
+      ...(microphoneOn ? {} : { microphones: noMicrophones, activeMicrophoneId: null }),
     });
   }
 

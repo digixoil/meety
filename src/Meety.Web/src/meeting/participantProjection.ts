@@ -18,18 +18,23 @@ export function hasLiveTrack(
 }
 
 /** A track counts as on only while it captures: a stopped or ended track is off even while its
- * publication still exists (for example during a reconnect). The exception is the own camera
- * during a switch: the old camera is stopped on purpose until the next one runs. */
+ * publication still exists (for example during a reconnect). The exception is the own camera or
+ * microphone during a switch: the old device is stopped on purpose until the next one runs. */
 function isLive(publication: TrackPublication, switching = false): boolean {
   const track = publication.track;
   if (!track) return false;
-  if (switching && publication.source === Track.Source.Camera) return true;
+  if (
+    switching &&
+    (publication.source === Track.Source.Camera || publication.source === Track.Source.Microphone)
+  ) {
+    return true;
+  }
   if (publication.isMuted) return false;
   return track.mediaStreamTrack?.readyState !== 'ended';
 }
 
 /** A participant as the meeting view shows it: only live tracks count; the own audio is never
- * played back. `switching`: the own camera is between two cameras (counts as on). */
+ * played back. `switching`: the own camera or microphone is between two devices (counts as on). */
 export function toParticipantView(
   participant: Participant,
   isLocal: boolean,

@@ -11,9 +11,10 @@
  * a full disconnect the user rejoins with everything off.
  *
  * Devices chosen on the pre-join page are only an intent: nothing is captured before the meeting
- * connects, then the chosen devices start with one permission request. Cameras are listed only
- * while the camera is on (device names need the permission). Switching cameras stops the current
- * one before the next starts. A device that stops by itself (unplugged, access withdrawn) is turned
+ * connects, then the chosen devices start with one permission request. Cameras and microphones
+ * are listed only while they are on (device names need the permission), and listed again when
+ * devices change (a headset connected). Switching a camera or microphone stops the current one
+ * before the next starts. A device that stops by itself (unplugged, access withdrawn) is turned
  * off with a message; capture never moves to another device the user did not choose. */
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
@@ -48,6 +49,12 @@ export interface CameraChoice {
 
 export type CameraFacing = 'user' | 'environment';
 
+export interface MicrophoneChoice {
+  id: string;
+  /** Device name from the browser (known once microphone access is granted). */
+  label: string;
+}
+
 /** Devices to start once the meeting is connected (the pre-join switches). */
 export interface DeviceChoice {
   microphone: boolean;
@@ -74,6 +81,10 @@ export interface MeetingSnapshot {
   activeCameraId: string | null;
   /** Front or back camera, when the device says so (phones, tablets); null on most computers. */
   cameraFacing: CameraFacing | null;
+  /** Connected microphones, listed only while the microphone is on; empty otherwise. */
+  microphones: MicrophoneChoice[];
+  /** The microphone in use, while it is on. */
+  activeMicrophoneId: string | null;
 }
 
 export interface MeetingSession {
@@ -87,6 +98,10 @@ export interface MeetingSession {
   /** Switches the camera while it is on: to the given camera, or else to the other side (phones)
    * or the next camera. The current camera stops first. */
   switchCamera(cameraId?: string): Promise<void>;
+  /** Switches the microphone while it is on, to the given one. The current microphone stops
+   * first; if the new one cannot start, the previous one comes back, or else the microphone goes
+   * off. */
+  switchMicrophone(microphoneId: string): Promise<void>;
   startAudio(): Promise<void>;
   clearDeviceError(): void;
 }
@@ -114,6 +129,8 @@ export const initialSnapshot: MeetingSnapshot = {
   cameras: [],
   activeCameraId: null,
   cameraFacing: null,
+  microphones: [],
+  activeMicrophoneId: null,
 };
 
 /** How the camera can be switched right now: not at all, front/back in one tap (phones), to the
