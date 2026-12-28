@@ -81,18 +81,32 @@ steps:
 
   # One message per pipeline in a Nexus channel (secret nexus_notification_url, a webhook address):
   # failures here; successes only where publish.yaml does not follow and tell.
+  # Woodpecker refuses a dependency on a step that its conditions leave out, so there are two: for pushes and tags
+  # without `image-build`, and for pull requests and manual runs with it.
   notify:
+    image: python:3.15.2-alpine3.24
+    depends_on: [dotnet, web, compose, turn-scope, kubernetes]
+    failure: ignore
+    when:
+      - event: [push, tag]
+        status: [failure]
+      - event: push
+        status: [success]
+        branch:
+          exclude: [main, feature/**, fix/**, integration/**]
+    environment:
+      NEXUS_NOTIFICATION_URL:
+        from_secret: nexus_notification_url
+    commands:
+      - python3 ci/notify.py "$${CI_PIPELINE_STATUS}" CI
+
+  notify-check:
     image: python:3.15.2-alpine3.24
     depends_on: [dotnet, web, compose, turn-scope, kubernetes, image-build]
     failure: ignore
     when:
-      - status: [failure]
-      - status: [success]
-        event: [pull_request, manual]
-      - status: [success]
-        event: push
-        branch:
-          exclude: [main, feature/**, fix/**, integration/**]
+      - event: [pull_request, manual]
+        status: [success, failure]
     environment:
       NEXUS_NOTIFICATION_URL:
         from_secret: nexus_notification_url
