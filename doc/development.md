@@ -155,5 +155,10 @@ with the "Read, Write, Delete" scope, which changing the overview needs), and
 for GitHub releases `meety_github_release_token`. A manual run publishes only
 the Docker Hub overview. A failed overview update or GitHub release does not
 fail the release; the image copy does.
+With the secret `nexus_notification_url`, a webhook address of a Nexus channel,
+each pipeline posts its outcome there once (`ci/notify.py`): the gates their
+failures, and their success where no publishing follows; publishing its own
+outcome. The address is never printed, and a message that cannot be sent fails
+nothing.
 The scripts in `ci/` contain all logic, so another CI provider only needs to
 call them.

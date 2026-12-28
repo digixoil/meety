@@ -78,3 +78,23 @@ steps:
         SOURCE_REVISION_ID: ${CI_COMMIT_SHA}
         SOURCE_BRANCH: ${CI_COMMIT_REF}
         REPOSITORY_URL: ${CI_REPO_URL}
+
+  # One message per pipeline in a Nexus channel (secret nexus_notification_url, a webhook address):
+  # failures here; successes only where publish.yaml does not follow and tell.
+  notify:
+    image: python:3.15.2-alpine3.24
+    depends_on: [dotnet, web, compose, turn-scope, kubernetes, image-build]
+    failure: ignore
+    when:
+      - status: [failure]
+      - status: [success]
+        event: [pull_request, manual]
+      - status: [success]
+        event: push
+        branch:
+          exclude: [main, feature/**, fix/**, integration/**]
+    environment:
+      NEXUS_NOTIFICATION_URL:
+        from_secret: nexus_notification_url
+    commands:
+      - python3 ci/notify.py "$${CI_PIPELINE_STATUS}" CI
